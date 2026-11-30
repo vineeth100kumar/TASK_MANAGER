@@ -9,12 +9,12 @@ import { MakerStatus, POST_EVENT, Post, mediaUrl, postsApi, postsAvailable } fro
 import { NewPostScreen } from '../posts/NewPostScreen';
 import { PostPage } from '../posts/PostPage';
 import { timeAgo } from '../../services/radar';
-import { drawAtText, inScope, scopeProjectId, NO_PROJECT } from '../../services/contentPieces';
+import { drawAtText, inScope, inSide, scopeProjectId, NO_PROJECT, type ContentSide } from '../../services/contentPieces';
 import { openAddContent } from '../content/AddContent';
 
 type Screen = { name: 'list' } | { name: 'new' } | { name: 'post'; id: string } | { name: 'edit'; post: Post };
 
-export function PostsView({ projectId = '', focus }: { projectId?: string; focus?: { postId?: string; newPost?: boolean; nonce: number } | null }) {
+export function PostsView({ projectId = '', side, focus }: { projectId?: string; side?: ContentSide; focus?: { postId?: string; newPost?: boolean; nonce: number } | null }) {
   const [screen, setScreen] = useState<Screen>({ name: 'list' });
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [status, setStatus] = useState<MakerStatus | null>(null);
@@ -24,13 +24,14 @@ export function PostsView({ projectId = '', focus }: { projectId?: string; focus
   const load = useCallback(async () => {
     try {
       const data = await postsApi.list(scopeProjectId(projectId), archived);
-      setPosts(data.posts.filter(p => inScope(p.projectId, projectId)));
+      const projects = api.sync.getState().projects.filter(Boolean) as Project[];
+      setPosts(data.posts.filter(p => inScope(p.projectId, projectId) && (!side || inSide(p.projectId, side, projects))));
       setStatus(data.status);
       setError('');
     } catch (e: any) {
       setError(e.message || "Can't reach the Pi");
     }
-  }, [projectId, archived]);
+  }, [projectId, archived, side]);
 
   useEffect(() => { if (postsAvailable()) load(); }, [load]);
   useEffect(() => {
@@ -104,7 +105,7 @@ export function PostsView({ projectId = '', focus }: { projectId?: string; focus
           <ImagePlus size={28} className="mx-auto text-purple-500" />
           <p className="text-[15px] font-semibold text-gray-900 dark:text-white">No posts yet</p>
           <p className="text-[13px] text-gray-500">Paste a script (or try the example) and get Instagram slides in about 30 seconds.</p>
-          <button onClick={() => openAddContent(scopeProjectId(projectId))} className="h-10 px-5 rounded-xl bg-purple-600 text-white text-[14px] font-semibold">Add the first one</button>
+          <button onClick={() => openAddContent(scopeProjectId(projectId), side === 'commercial' ? 'post' : undefined)} className="h-10 px-5 rounded-xl bg-purple-600 text-white text-[14px] font-semibold">Add the first one</button>
         </div>
       )}
       <ul className="space-y-2">

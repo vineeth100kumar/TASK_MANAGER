@@ -8,12 +8,12 @@ import { Reel, reelsApi, reelsAvailable, REEL_EVENT, openReels } from '../../ser
 import { api } from '../../services/api';
 import type { Project } from '../../services/types';
 import { useToast } from '../../context/ToastContext';
-import { Piece, columnOf, inScope, isApproved, moveToDay, scopeProjectId, toLocalInput, toPiece, weekStart, whenText } from '../../services/contentPieces';
+import { ContentSide, Piece, columnOf, inScope, inSide, isApproved, moveToDay, scopeProjectId, toLocalInput, toPiece, weekStart, whenText } from '../../services/contentPieces';
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const timeText = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-export function ContentCalendar({ projectId = '' }: { projectId?: string }) {
+export function ContentCalendar({ projectId = '', side }: { projectId?: string; side?: ContentSide }) {
   const { showToast } = useToast();
   const [pieces, setPieces] = useState<Piece[] | null>(null);
   const [error, setError] = useState('');
@@ -33,12 +33,12 @@ export function ContentCalendar({ projectId = '' }: { projectId?: string }) {
         postsAvailable() ? postsApi.list(scopeProjectId(projectId), false).then(d => d.posts) : Promise.resolve([] as Post[]),
         reelsAvailable() ? reelsApi.list(scopeProjectId(projectId), false).then(d => d.reels) : Promise.resolve([] as Reel[]),
       ]);
-      setPieces([...p.map(x => toPiece('post', x)), ...r.map(x => toPiece('reel', x))].filter(x => !x.archived && inScope(x.projectId, projectId)));
+      setPieces([...p.map(x => toPiece('post', x)), ...r.map(x => toPiece('reel', x))].filter(x => !x.archived && inScope(x.projectId, projectId) && (!side || inSide(x.projectId, side, projects))));
       setError('');
     } catch (e: any) {
       setError(e.message || "Can't reach the Pi");
     }
-  }, [projectId]);
+  }, [projectId, side]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {

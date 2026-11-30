@@ -10,8 +10,8 @@ import { StepBar } from './StepBar';
 
 export const ADD_CONTENT_EVENT = 'sage:add-content';
 /** Open the Add flow for a content page. */
-export function openAddContent(projectId = ''): void {
-  window.dispatchEvent(new CustomEvent(ADD_CONTENT_EVENT, { detail: { projectId } }));
+export function openAddContent(projectId = '', only?: 'post'): void {
+  window.dispatchEvent(new CustomEvent(ADD_CONTENT_EVENT, { detail: { projectId, only } }));
 }
 
 export const ADD_STEPS = ['What', 'Guide', 'Script', 'Look', 'When'];
@@ -21,7 +21,11 @@ export function AddContent() {
   const [kind, setKind] = useState<'post' | 'reel' | null>(null);
 
   useEffect(() => {
-    const on = (e: Event) => { setKind(null); setOpen({ projectId: (e as CustomEvent<{ projectId?: string }>).detail?.projectId || '' }); };
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ projectId?: string; only?: 'post' }>).detail;
+      setKind(d?.only === 'post' ? 'post' : null);  // commercial pages make posts only: skip the post-or-reel step
+      setOpen({ projectId: d?.projectId || '' });
+    };
     window.addEventListener(ADD_CONTENT_EVENT, on);
     return () => window.removeEventListener(ADD_CONTENT_EVENT, on);
   }, []);

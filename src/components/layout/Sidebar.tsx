@@ -105,18 +105,20 @@ export function Sidebar({
   const [newProjType, setNewProjType] = useState('other');
   // Content projects only: makes carousel posts with Auto Content (Posts tab on the project).
   const [newProjAuto, setNewProjAuto] = useState(false);
+  // Content projects only: personal, or commercial (a client or shop; posts only, always uses the post maker).
+  const [newProjKind, setNewProjKind] = useState<'personal' | 'commercial'>('personal');
   // Set while the project form edits an existing project instead of making one.
   const [showCompleted, setShowCompleted] = useState(false);
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
   const openNewProject = () => {
     setEditingProjId(null);
-    setNewProjName(''); setNewProjKey(''); setNewProjColor('bg-indigo-500'); setNewProjType('other'); setNewProjAuto(false);
+    setNewProjName(''); setNewProjKey(''); setNewProjColor('bg-indigo-500'); setNewProjType('other'); setNewProjAuto(false); setNewProjKind('personal');
     setIsAddProjectOpen(true);
   };
   const openEditProject = (project: Project) => {
     setEditingProjId(project.id);
     setNewProjName(project.name || ''); setNewProjKey(project.key || ''); setNewProjColor(project.color || 'bg-indigo-500');
-    setNewProjType(projectTypeId(project)); setNewProjAuto(Boolean(project.autoContent));
+    setNewProjType(projectTypeId(project)); setNewProjAuto(Boolean(project.autoContent)); setNewProjKind(project.contentKind === 'commercial' ? 'commercial' : 'personal');
     setIsAddProjectOpen(true);
   };
   // The project page's Edit button asks for the form by id.
@@ -197,7 +199,8 @@ export function Sidebar({
           key: newProjKey.trim().toUpperCase(),
           color: newProjColor,
           type: newProjType,
-          autoContent: newProjType === 'content' && newProjAuto
+          autoContent: newProjType === 'content' && (newProjAuto || newProjKind === 'commercial'),
+          contentKind: newProjType === 'content' ? newProjKind : undefined
         });
         setIsAddProjectOpen(false);
         setEditingProjId(null);
@@ -210,7 +213,8 @@ export function Sidebar({
         key: newProjKey.trim().toUpperCase(),
         color: newProjColor,
         type: newProjType,
-        autoContent: newProjType === 'content' && newProjAuto
+        autoContent: newProjType === 'content' && (newProjAuto || newProjKind === 'commercial'),
+        contentKind: newProjType === 'content' ? newProjKind : undefined
       });
       setNewProjName('');
       setNewProjKey('');
@@ -677,6 +681,18 @@ export function Sidebar({
                   <ProjectTypePicker value={newProjType} onChange={setNewProjType} projects={projects} />
                 </div>
                 {newProjType === 'content' && (
+                  <div>
+                    <label className="field-label mb-1.5">Content kind</label>
+                    <div className="flex items-center gap-1 p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/10 w-fit" role="radiogroup" aria-label="Content kind">
+                      {(['personal', 'commercial'] as const).map(k => (
+                        <button key={k} type="button" role="radio" aria-checked={newProjKind === k} onClick={() => setNewProjKind(k)}
+                          className={`h-9 px-4 rounded-[10px] text-[13px] font-semibold capitalize ${newProjKind === k ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500'}`}>{k}</button>
+                      ))}
+                    </div>
+                    {newProjKind === 'commercial' && <p className="text-[12px] text-gray-500 mt-1.5">Commercial projects make posts only, and always use the post maker.</p>}
+                  </div>
+                )}
+                {newProjType === 'content' && newProjKind === 'personal' && (
                   <label className="flex items-start gap-3 rounded-2xl bg-black/[0.03] dark:bg-white/5 p-3 cursor-pointer">
                     <input type="checkbox" checked={newProjAuto} onChange={e => setNewProjAuto(e.target.checked)} className="mt-1 w-4 h-4 accent-purple-600" />
                     <span className="text-[13px] leading-snug">

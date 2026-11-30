@@ -4,15 +4,16 @@ import { useMemo, useState } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Project } from '../../services/types';
+import { sideOfProject } from '../../services/contentPieces';
 import { useToast } from '../../context/ToastContext';
 import { Select } from './Select';
 
-export function ProjectLink({ projectId, onChange }: { projectId: string | null; onChange: (projectId: string) => Promise<unknown> }) {
+export function ProjectLink({ projectId, onChange, kind = 'post' }: { projectId: string | null; onChange: (projectId: string) => Promise<unknown>; kind?: 'post' | 'reel' }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const projects = useMemo(
-    () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent),
-    [],
+    () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent && (kind === 'post' || sideOfProject(p) !== 'commercial')),
+    [kind],
   );
   const current = projects.find(p => p.id === projectId);
   if (projects.length === 0 && !current) return null;

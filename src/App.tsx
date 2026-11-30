@@ -19,6 +19,7 @@ import { VoiceAssistant } from './components/layout/VoiceAssistant';
 import { RingingBanner } from './components/layout/RingingBanner';
 import { DashboardView } from './components/views/DashboardView';
 import { useScheduledContent } from './services/contentCalendar';
+import type { ContentSide } from './services/contentPieces';
 import { InboxView } from './components/views/InboxView';
 import { FocusView } from './components/views/FocusView';
 import { WaitingForView } from './components/views/WaitingForView';
@@ -63,6 +64,15 @@ function MainApp() {
   // Content section: its project filter ('' every project, NO_PROJECT none, else a project id), and a
   // post or New post to open (nonce makes a repeat tap count).
   const [contentScope, setContentScope] = useState('');
+  const [contentSide, setContentSideState] = useState<ContentSide>(() => {
+    try { return localStorage.getItem('sage.contentSide') === 'commercial' ? 'commercial' : 'personal'; } catch { return 'personal'; }
+  });
+  const setContentSide = (s: ContentSide) => {
+    setContentSideState(s);
+    setContentScope('');  // the project list changes with the side
+    try { localStorage.setItem('sage.contentSide', s); } catch { /* private window: the choice just isn't remembered */ }
+    if (s === 'commercial' && activeView === 'reels') setActiveView('posts');  // commercial has no Reels tab
+  };
   const [postsFocus, setPostsFocus] = useState<{ postId?: string; newPost?: boolean; nonce: number } | null>(null);
   const [reelsFocus, setReelsFocus] = useState<{ reelId?: string; newReel?: boolean; nonce: number } | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState('all'); 
@@ -549,6 +559,7 @@ function MainApp() {
             ) : (activeView === 'posts' || activeView === 'reels' || activeView === 'contentweek') ? (
               <ContentHub tab={activeView} onTab={setActiveView}
                 scope={contentScope} onScope={setContentScope}
+                side={contentSide} onSide={setContentSide}
                 postsFocus={postsFocus} reelsFocus={reelsFocus} />
             ) : activeView === 'recordings' ? (
               <RecordingsView />

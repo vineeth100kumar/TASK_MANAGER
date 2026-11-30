@@ -10,12 +10,12 @@ import { REEL_EVENT, Reel, ReelMakerStatus, formatSeconds, posterUrl, reelsApi, 
 import { NewReelScreen } from '../reels/NewReelScreen';
 import { ReelPage } from '../reels/ReelPage';
 import { timeAgo } from '../../services/radar';
-import { drawAtText, inScope, scopeProjectId, NO_PROJECT } from '../../services/contentPieces';
+import { drawAtText, inScope, inSide, scopeProjectId, NO_PROJECT, type ContentSide } from '../../services/contentPieces';
 import { openAddContent } from '../content/AddContent';
 
 type Screen = { name: 'list' } | { name: 'new' } | { name: 'reel'; id: string } | { name: 'edit'; reel: Reel };
 
-export function ReelsView({ projectId = '', focus }: { projectId?: string; focus?: { reelId?: string; newReel?: boolean; nonce: number } | null }) {
+export function ReelsView({ projectId = '', side, focus }: { projectId?: string; side?: ContentSide; focus?: { reelId?: string; newReel?: boolean; nonce: number } | null }) {
   const [screen, setScreen] = useState<Screen>({ name: 'list' });
   const [reels, setReels] = useState<Reel[] | null>(null);
   const [status, setStatus] = useState<ReelMakerStatus | null>(null);
@@ -25,13 +25,14 @@ export function ReelsView({ projectId = '', focus }: { projectId?: string; focus
   const load = useCallback(async () => {
     try {
       const data = await reelsApi.list(scopeProjectId(projectId), archived);
-      setReels(data.reels.filter(r => inScope(r.projectId, projectId)));
+      const projects = api.sync.getState().projects.filter(Boolean) as Project[];
+      setReels(data.reels.filter(r => inScope(r.projectId, projectId) && (!side || inSide(r.projectId, side, projects))));
       setStatus(data.status);
       setError('');
     } catch (e: any) {
       setError(e.message || "Can't reach the Pi");
     }
-  }, [projectId, archived]);
+  }, [projectId, archived, side]);
 
   useEffect(() => { if (reelsAvailable()) load(); }, [load]);
   useEffect(() => {
