@@ -1276,6 +1276,8 @@ async def create_reel(args: Any) -> dict:
     if not isinstance(args, dict):
         raise ApiError(400, "Send {script}")
     project = _post_project(args.get("project"))
+    if project and project.get("contentKind") == "commercial":
+        raise ApiError(400, f"{project.get('name')} is a commercial project: it makes posts only, not reels.")
     state = await asyncio.to_thread(reels.status)
     if not state["ready"]:
         raise ApiError(503, "The reel maker isn't ready on the Pi: " + " ".join(state["problems"]))
