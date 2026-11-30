@@ -62,6 +62,32 @@ class Save(unittest.TestCase):
         with self.assertRaises(ValueError):
             posts.save_pictures("p1", SCRIPT, [("a.png", png())] * 21)
 
+    def test_only_as_many_as_the_script_names(self):
+        with self.assertRaises(ValueError):          # a picture the script doesn't name
+            posts.save_pictures("p2", SCRIPT, [("other.png", png())])
+        with self.assertRaises(ValueError):          # a script with no picture lines takes none
+            posts.save_pictures("p2", "# T\n", [("a.png", png())])
+        posts.save_pictures("p2", SCRIPT, [("bottle.png", png())])
+        posts.save_pictures("p2", SCRIPT, [("Bottle.PNG", png())])   # same picture again: replaces, not a third
+        self.assertEqual(posts.uploaded_names("p2"), ["Bottle.png"])
+        posts.save_pictures("p2", SCRIPT, [("milk-cup.png", png())])
+        self.assertEqual(len(posts.uploaded_names("p2")), 2)
+
+    def test_remove_one_then_replace_it(self):
+        posts.save_pictures("p3", SCRIPT, [("bottle.png", png()), ("milk-cup.jpg", png())])
+        self.assertTrue(posts.remove_picture("p3", "Bottle.png"))
+        self.assertFalse(posts.remove_picture("p3", "Bottle.png"))
+        self.assertFalse(posts.remove_picture("p3", "../../etc/passwd"))
+        self.assertEqual(posts.uploaded_names("p3"), ["milk-cup.jpg"])
+        posts.save_pictures("p3", SCRIPT, [("bottle.png", png())])
+        self.assertEqual(posts.uploaded_names("p3"), ["Bottle.png", "milk-cup.jpg"])
+        posts.save_pictures("p3", SCRIPT, [("milk-cup.png", png())])   # another extension replaces the old file
+        self.assertEqual(posts.uploaded_names("p3"), ["Bottle.png", "milk-cup.png"])
+
+    def test_shop_item_pictures_are_named(self):
+        shop = "## collection\nitem: a.jpg | Frock | 100\nitem: b.png | Set | 200\nimage: c.jpg\n"
+        self.assertEqual(posts.picture_names(shop), ["a.jpg", "b.png", "c.jpg"])
+
     def test_check_missing_and_unused(self):
         r = posts.check(SCRIPT, ["Bottle.png", "extra.png"])
         codes = {i["code"] for i in r["issues"]}

@@ -464,11 +464,17 @@ def _engine_on_path() -> None:
 _IMAGE_LINE = re.compile(r"^\s*(?:image|photo|picture)\s*:\s*(.+?)\s*$", re.I | re.M)
 
 
+_ITEM_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:item|product)\s*:\s*([^|\n]+?)\s*\|", re.I | re.M)
+
+
 def picture_names(script: str) -> List[str]:
-    """File names a script asks for with image:/photo:/picture: lines (bare names only, no links, no search phrases), in order, once each."""
+    """File names a script asks for with image:/photo:/picture: lines and shop `item: file.jpg | Name | ...` lines
+    (bare names only, no links, no search phrases), in order of appearance, once each."""
     out: List[str] = []
-    for m in _IMAGE_LINE.finditer(script or ""):
-        ref = m.group(1).strip().strip("\"'<>")
+    hits = [(m.start(), m.group(1)) for m in _IMAGE_LINE.finditer(script or "")]
+    hits += [(m.start(), m.group(1)) for m in _ITEM_LINE.finditer(script or "") if Path(m.group(1).strip()).suffix.lower() in PICTURE_EXTS]
+    for _, found in sorted(hits):
+        ref = found.strip().strip("\"'<>")
         if not ref or "/" in ref or "\\" in ref or re.match(r"^[a-z]+:", ref, re.I) or ref.lower().startswith("www."):
             continue
         if Path(ref).suffix.lower() not in PICTURE_EXTS and "." in ref:
@@ -549,7 +555,9 @@ class Busy(Exception):
 
 def save_pictures(post_id: str, script: str, files: List[tuple], replace: bool = False) -> List[str]:
     """Save uploaded pictures for a post under the exact spelling the script uses (extension kept from the
-    upload when the script leaves it off). files = [(upload name, bytes)]. Returns the saved names."""
+    upload when the script leaves it off). files = [(upload name, bytes)]. Returns the saved names.
+    A post keeps only as many pictures as its script names: a picture the script doesn't name, or one too many,
+    is refused, and a new upload of a picture the post already has takes its place."""
     from PIL import Image
     if len(files) > MAX_PICTURES:
         raise ValueError(f"At most {MAX_PICTURES} pictures at a time.")
@@ -571,18 +579,36 @@ def save_pictures(post_id: str, script: str, files: List[tuple], replace: bool =
         except Exception:
             raise ValueError(f"{base} is not a readable picture.") from None
         hit = _match_picture(base, wanted)
-        name = base
-        if hit:
-            name = hit if Path(hit).suffix.lower() in PICTURE_EXTS else hit + ext
-        staged.append((name, data))
+        if not hit:
+            raise ValueError(f"{base}: the script doesn't name that picture. "
+                             + (f"It names: {', '.join(wanted)}." if wanted else "It has no image: lines yet."))
+        staged.append((hit if Path(hit).suffix.lower() in PICTURE_EXTS else hit + ext, data))
     if not staged:
         return []
+    final = {Path(n).stem.lower() for n in ([] if replace else uploaded_names(post_id))}
+    final |= {Path(n).stem.lower() for n, _ in staged}
+    if len(final) > len(wanted):
+        raise ValueError(f"The script names {len(wanted)} picture{'s' if len(wanted) != 1 else ''} "
+                         f"({', '.join(wanted)}); that would make {len(final)}. Remove one first.")
     if replace:
         shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in staged:
+        for old in list(folder.iterdir()):          # same picture, another extension: the new one takes its place
+            if old.is_file() and old.name != name and Path(old.name).stem.lower() == Path(name).stem.lower():
+                old.unlink()
         (folder / name).write_bytes(data)
     return [n for n, _ in staged]
+
+
+def remove_picture(post_id: str, name: str) -> bool:
+    """Delete one uploaded picture of a post (exact file name). True when it was there."""
+    base = Path(name or "").name
+    path = PICTURES_DIR / post_id / base
+    if base and path.is_file():
+        path.unlink()
+        return True
+    return False
 
 
 def _has_shared(name: str) -> bool:
@@ -1397,6 +1423,42 @@ async def posts_create_with_pictures(request: Request):
     return {"success": True, "post": with_media(post)}
 
 
+@router.get("/api/posts/{post_id}/pictures")
+def posts_pictures_list(post_id: str):
+    if not get(post_id):
+        return _missing()
+    return {"success": True, "pictures": uploaded_names(post_id)}
+
+
+@router.post("/api/posts/{post_id}/pictures")
+async def posts_pictures_add(post_id: str, request: Request):
+    """Add pictures (multipart files `pictures`) without touching the others; one that the post already has is replaced.
+    Refused when the script names fewer pictures than that would make."""
+    post = get(post_id)
+    if not post:
+        return _missing()
+    form = await request.form()
+    files = []
+    for f in form.getlist("pictures"):
+        if hasattr(f, "read"):
+            files.append((getattr(f, "filename", "") or "", await f.read()))
+    try:
+        save_pictures(post_id, post["script"], files)
+    except ValueError as e:
+        return _bad(str(e))
+    return {"success": True, "pictures": uploaded_names(post_id)}
+
+
+@router.delete("/api/posts/{post_id}/pictures/{name}")
+def posts_pictures_remove(post_id: str, name: str):
+    """Remove one uploaded picture; redraw the post after adding the right one."""
+    if not get(post_id):
+        return _missing()
+    if not remove_picture(post_id, name):
+        return _bad("That picture isn't on this post.", 404)
+    return {"success": True, "pictures": uploaded_names(post_id)}
+
+
 @router.put("/api/posts/{post_id}/pictures")
 async def posts_pictures_put(post_id: str, request: Request):
     """Replace a post's uploaded pictures (multipart files `pictures`); redraw it afterwards."""
@@ -1416,12 +1478,13 @@ async def posts_pictures_put(post_id: str, request: Request):
 
 
 @router.get("/api/posts/format")
-def posts_format():
-    """The post script format guide (POST_FORMAT.md), as a file to download."""
-    guide = ENGINE_DIR / "POST_FORMAT.md"
+def posts_format(kind: str = ""):
+    """The post script format guide (POST_FORMAT.md; SHOP_FORMAT.md with kind=shop), as a file to download."""
+    name = "SHOP_FORMAT.md" if kind == "shop" else "POST_FORMAT.md"
+    guide = ENGINE_DIR / name
     if not guide.is_file():
         return JSONResponse({"success": False, "error": "The format guide isn't on this Pi."}, status_code=404)
-    return FileResponse(guide, media_type="text/markdown; charset=utf-8", filename="POST_FORMAT.md")
+    return FileResponse(guide, media_type="text/markdown; charset=utf-8", filename=name)
 
 
 @router.get("/api/posts/{post_id}")

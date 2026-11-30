@@ -127,6 +127,17 @@ export const postsApi = {
     files.forEach(x => f.append('pictures', x, x.name));
     return call<{ pictures: string[] }>(`/api/posts/${enc(id)}/pictures`, { method: 'PUT', body: f }).then(d => d.pictures);
   },
+  /** The pictures a post has on the Pi. */
+  pictures: (id: string) => call<{ pictures: string[] }>(`/api/posts/${enc(id)}/pictures`).then(d => d.pictures),
+  /** Add pictures to a post without touching the others (one with the same name takes its place). */
+  addPictures: (id: string, files: File[]) => {
+    const f = new FormData();
+    files.forEach(x => f.append('pictures', x, x.name));
+    return call<{ pictures: string[] }>(`/api/posts/${enc(id)}/pictures`, { method: 'POST', body: f }).then(d => d.pictures);
+  },
+  /** Remove one uploaded picture from a post. */
+  removePicture: (id: string, name: string) =>
+    call<{ pictures: string[] }>(`/api/posts/${enc(id)}/pictures/${enc(name)}`, { method: 'DELETE' }).then(d => d.pictures),
   create: (body: { script: string; title?: string; style?: string; format?: string; projectId?: string; scheduledFor?: string }) =>
     call<{ post: Post }>('/api/posts', { method: 'POST', body: JSON.stringify(body) }).then(d => d.post),
   get: (id: string) => call<{ post: Post; status: MakerStatus }>(`/api/posts/${enc(id)}`),
@@ -151,20 +162,20 @@ export const postsApi = {
 
 /** A file from the Pi as a Blob (slides, the ZIP, the QR code). */
 /** The post script format guide as text, to show inside the app. */
-export async function fetchPostFormat(): Promise<string> {
-  const res = await fetch(`${piBackendUrl()}/api/posts/format`, { headers: piHeaders({}) });
+export async function fetchPostFormat(shop = false): Promise<string> {
+  const res = await fetch(`${piBackendUrl()}/api/posts/format${shop ? '?kind=shop' : ''}`, { headers: piHeaders({}) });
   if (!res.ok) throw new Error(`The Pi answered ${res.status}`);
   return res.text();
 }
 
 /** Download the post script format guide (POST_FORMAT.md) from the Pi. */
-export async function downloadPostFormat(): Promise<void> {
-  const res = await fetch(`${piBackendUrl()}/api/posts/format`, { headers: piHeaders({}) });
+export async function downloadPostFormat(shop = false): Promise<void> {
+  const res = await fetch(`${piBackendUrl()}/api/posts/format${shop ? '?kind=shop' : ''}`, { headers: piHeaders({}) });
   if (!res.ok) throw new Error(`The Pi answered ${res.status}`);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'POST_FORMAT.md';
+  a.download = shop ? 'SHOP_FORMAT.md' : 'POST_FORMAT.md';
   document.body.appendChild(a);
   a.click();
   a.remove();
