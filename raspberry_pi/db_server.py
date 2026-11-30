@@ -111,6 +111,7 @@ app.add_middleware(
     allow_credentials=CORS_ORIGINS != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Range", "Content-Length", "Accept-Ranges"],   # a page on another address must read them to fetch a video in slices
 )
 
 
@@ -269,7 +270,8 @@ async def require_login(request, call_next):
 @app.middleware("http")
 async def record_requests(request, call_next):
     path = request.url.path
-    watched = path.startswith("/api/") or path.startswith("/mcp/")
+    media = path.startswith(reels.MEDIA_PREFIX)   # finished reel videos: only the failed or slow ones are worth a line
+    watched = path.startswith("/api/") or path.startswith("/mcp/") or media
     if not watched or request.method == "OPTIONS":
         return await call_next(request)
     # A short id on every watched request: it is in the log line and in the
@@ -292,7 +294,7 @@ async def record_requests(request, call_next):
     # /api/health is a liveness ping (install scripts, monitors, and the
     # diagnostics self-probe) — counted above, but kept out of the log so it
     # doesn't bury the real requests.
-    if path != "/api/health":
+    if path != "/api/health" and not (media and status < 400 and ms < SLOW_MS):
         level = "error" if status >= 500 else "warn" if status >= 400 else "info"
         logstore.log(level, "request", f"{request.method} {path} -> {status} ({ms}ms) [{rid}]")
         if ms >= SLOW_MS:

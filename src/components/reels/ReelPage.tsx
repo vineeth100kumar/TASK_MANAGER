@@ -283,7 +283,7 @@ export function ReelPage({ reelId, onBack, onEdit, onDeleted }: Props) {
               poster={posterUrl(reel)}
               controls
               playsInline
-              preload="metadata"
+              preload={phoneCanShare() ? 'none' : 'metadata'}   // on a phone the page already fetches the file itself; two downloads of it starve each other
               className="w-full max-w-[340px] aspect-[9/16] rounded-3xl bg-black border border-black/10 dark:border-white/10"
             /> : <p className="text-[13px] text-gray-500">The video file is missing on the Pi. Press Make again.</p>}
           </div>
