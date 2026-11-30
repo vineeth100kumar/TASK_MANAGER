@@ -240,9 +240,13 @@ def _send_email(run: dict, start: datetime.datetime, tz) -> bool:
 
 
 def _mark(kind: str, item: dict) -> None:
+    """Save the archive fields onto the freshest copy, so an edit made while packing is not lost."""
     import posts
     import reels
-    (posts if kind == "post" else reels).save(item)
+    mod = posts if kind == "post" else reels
+    fresh = mod.get(item["id"]) or item
+    fresh.update(archivedIn=item["archivedIn"], archivedFilesAt=item["archivedFilesAt"])
+    mod.save(fresh)
 
 
 def run_due(db_path: str, posts_dir: Path, reels_dir: Path) -> List[dict]:

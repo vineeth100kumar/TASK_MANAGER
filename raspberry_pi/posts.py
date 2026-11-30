@@ -608,7 +608,7 @@ def brand_kit(project: Optional[dict]) -> Optional[dict]:
     d = BRAND_LOGOS_DIR / pid if re.match(r"^[A-Za-z0-9_-]{1,64}$", pid) else None
     if d is not None and d.is_dir():      # the newest uploaded logo (a cancelled edit may leave the record one version behind)
         files = sorted(d.glob("logo-*"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
-        if files and (brand.get("logo") or files):
+        if files:
             kit["logo"] = str(files[-1])
     return kit
 

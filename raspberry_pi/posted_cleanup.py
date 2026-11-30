@@ -69,6 +69,8 @@ def _prune_pictures(item: dict, others: List[dict], images_dir: Path) -> int:
         if o.get("posted") or o.get("wontPost") or o.get("archived"):
             continue
         mine -= {Path(n).name for n in (o.get("pictures") or [])}
+        script = (o.get("script") or "").lower()
+        mine = {n for n in mine if n.lower() not in script and Path(n).stem.lower() not in script}   # named by a post not drawn yet
     freed = 0
     for name in mine:
         freed += _remove(images_dir / name)

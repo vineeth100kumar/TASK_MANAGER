@@ -101,6 +101,15 @@ class PostedCleanup(unittest.TestCase):
         self.assertTrue((shared / "b.jpg").exists())       # still wanted by an unposted post
         self.assertEqual(json.loads((shared / "_picks.json").read_text()), {"q b": "b.jpg"})
 
+    def test_picture_named_by_undrawn_post_is_kept(self):
+        root = Path(tempfile.mkdtemp())
+        shared = root / "shared"
+        shared.mkdir()
+        (shared / "a.jpg").write_bytes(b"x")
+        other = {"id": "p2", "posted": False, "pictures": [], "script": "## image\nimage: a.jpg\n"}
+        pc._prune_pictures({"pictures": ["a.jpg"]}, [other], shared)
+        self.assertTrue((shared / "a.jpg").exists())
+
     def test_reel_prunes_pictures(self):
         root = Path(tempfile.mkdtemp())
         folder = root / "r1"

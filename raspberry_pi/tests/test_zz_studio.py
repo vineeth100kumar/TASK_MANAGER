@@ -74,6 +74,11 @@ class Parsing(unittest.TestCase):
         self.assertEqual(fb["type"], "point")
         self.assertEqual(len(fb["bullets"]), 2)
 
+    def test_old_tip_without_steps_is_a_point(self):
+        sp = spec("## tip\nheadline: Save early\nbody: Small amounts add up.\n")
+        self.assertEqual(errors(sp), [])
+        self.assertEqual(sp.slides[0]["type"], "point")
+
     def test_fallback_with_picture_is_an_image_slide(self):
         sl = spec("## hero\nheadline: Dress\nimage: lavender-dress.jpg\nprice: 1499\n").slides[0]
         self.assertEqual(studio_fallback(sl)["type"], "image")

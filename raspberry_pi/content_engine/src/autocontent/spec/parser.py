@@ -787,6 +787,8 @@ def _design_fields(slide: Dict[str, Any], vals: Dict[str, str], field_lines: Dic
 
 def _parse_slide(sec: _Section, slide_n: int, issues: List[SpecIssue], stype: str, kind_hint: Optional[str],
                  fallback_headline: str = "") -> Dict[str, Any]:
+    if stype == "tip" and not any(re.match(r"^\s*(?:[-*]\s+)?step\s*:", r, re.I) for _, r in sec.lines):
+        stype = "point"       # an older `## tip` slide (a point slide); the studio tip has step: lines
     if stype in STUDIO_TYPES:
         def _issue(sev, code, msg, ln, fld=None, hint=None):
             issues.append(SpecIssue(sev, code, msg, slide=slide_n, line=ln, field=fld, hint=hint))
