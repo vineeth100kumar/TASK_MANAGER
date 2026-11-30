@@ -29,6 +29,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 MAX_PARTS = 600
 MAX_CUES = 10
+LABEL_MAX, SUB_MAX, VALUE_MAX = 28, 36, 12   # longer text is still fitted (smaller, wrapped or cut with …) but the check warns
 ENGINES = ("grid", "line", "space", "ring", "tree", "nest")
 STATES = ("base", "on", "warn", "ghost")
 # keys that may be given more than once (each line adds one); every other key keeps its last value
@@ -88,8 +89,45 @@ def palette(theme: str = "light", accent: Optional[str] = None) -> Dict[str, str
             "tint": mix(acc, bg, 0.84), "white": "#FFFFFF"}
 
 
+def text_w(s: str, size: float, ls: float = 0) -> float:
+    """A safe over-estimate of how wide `s` draws, in bold: capitals are wider than lower case."""
+    return len(s) * (size * (0.68 if s.isupper() else 0.6) + ls)
+
+
+def fit_text(s: str, size: float, maxw: Optional[float], ls: float = 0, lo: float = 0.62) -> Tuple[str, float]:
+    """Shrink `s` toward `lo` x its size to fit `maxw`; what still doesn't fit is cut with an ellipsis."""
+    if not maxw or text_w(s, size, ls) <= maxw:
+        return s, size
+    size = max(size * lo, min(size, maxw / max(1, len(s)) / (0.68 if s.isupper() else 0.6) - ls))
+    while len(s) > 1 and text_w(s, size, ls) > maxw:
+        s = s[:-2].rstrip() + "…" if s.endswith("…") else s[:-1].rstrip() + "…"
+    return s, size
+
+
+def wrap_lines(s: str, size: float, maxw: float, lo: float = 0.8, lines: int = 2) -> List[str]:
+    """`s` on one line if it fits by shrinking to `lo`; else split at a space into at most `lines` lines."""
+    if text_w(s, size * lo) <= maxw or " " not in s:
+        return [s]
+    words, out, cur = s.split(), [], ""
+    for wd in words:
+        if cur and text_w(cur + " " + wd, size * lo) > maxw and len(out) < lines - 1:
+            out.append(cur)
+            cur = wd
+        else:
+            cur = (cur + " " + wd).strip()
+    return out + [cur]
+
+
 def T(x: float, y: float, s: str, size: float = 28, w: int = 800, fill: str = "#111", anchor: str = "start",
-      ls: float = 0, op: float = 1.0) -> str:
+      ls: float = 0, op: float = 1.0, maxw: Optional[float] = None, bound: Optional[Tuple[float, float]] = None) -> str:
+    """One line of text. `maxw` shrinks then cuts it to that width; `bound` (left, right) slides it back inside the frame."""
+    if bound:
+        maxw = min(maxw or 1e9, bound[1] - bound[0])
+    s, size = fit_text(s, size, maxw, ls)
+    if bound:
+        tw = text_w(s, size, ls)
+        lo_x, hi_x = (0, tw) if anchor == "start" else (tw, 0) if anchor == "end" else (tw / 2, tw / 2)
+        x = min(max(x, bound[0] + lo_x), bound[1] - hi_x)
     return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:.1f}" font-weight="{w}" fill="{fill}" '
             f'text-anchor="{anchor}" letter-spacing="{ls}" font-family="{FONT}"'
             + (f' opacity="{op}"' if op != 1 else "") + f'>{esc(s)}</text>')
@@ -276,12 +314,16 @@ class Diagram:
         self.legend = False
         self.legend_h = 0.0
         self.fs = w / 880.0
+        self.long_text: List[str] = []         # labels too long to read comfortably; the script check warns about them
 
     def add(self, kind: str, x: float, y: float, w: float, h: float, **kw) -> Part:
         if len(self.parts) >= MAX_PARTS:
             raise DiagramError(f"This diagram has more than {MAX_PARTS} parts.",
                                "Use fewer cells or rows; a reel is too small to read more anyway.")
         p = Part(len(self.parts) + 1, kind, x, y, w, h, **kw)
+        for text, cap in ((p.label, LABEL_MAX), (p.sub, SUB_MAX), (p.value, VALUE_MAX)):
+            if len(text) > cap and text not in self.long_text:
+                self.long_text.append(text)
         self.parts.append(p)
         return p
 
@@ -330,7 +372,7 @@ class Diagram:
             out.append(_draw_connector(c, pal, on, self.fs))
         for p in self.parts:
             if p.id not in hidden:
-                out.append(_draw_part(p, state[p.id], pal, self.fs))
+                out.append(_draw_part(p, state[p.id], pal, self.fs, self.w))
         for m in self.marks:
             if (not m.cue or m.cue in have) and not (m.ids & hidden):
                 out.append(_draw_mark(m, by_id, pal, self.fs, self.w, self.h))
@@ -361,7 +403,8 @@ class Diagram:
             out.append(f'<rect x="{x:.1f}" y="{y - sw + 4 * fs:.1f}" width="{sw:.1f}" height="{sw:.1f}" rx="{4 * fs:.1f}" '
                        f'fill="{style["fill"]}" stroke="{style["stroke"]}" stroke-width="{style["sw"]}"'
                        + (' stroke-dasharray="5 4"' if d.kind == "ghost" else "") + '/>')
-            out.append(T(x + sw + 10 * fs, y, text, sz, 800, pal["ink"] if d.kind != "base" else pal["grey"]))
+            out.append(T(x + sw + 10 * fs, y, text, sz, 800, pal["ink"] if d.kind != "base" else pal["grey"],
+                         maxw=max(60 * fs, self.w - x - sw - 14 * fs), bound=(0, self.w)))
             x += sw + 10 * fs + len(text) * sz * 0.62 + 34 * fs
         return "".join(out)
 
@@ -391,7 +434,8 @@ def _badge(cx: float, cy: float, r: float, pal: Dict[str, str]) -> str:
             f'stroke="#fff" stroke-width="{r * 0.28:.1f}" stroke-linecap="round"/>')
 
 
-def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
+def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float, W: Optional[float] = None) -> str:
+    Tb = (lambda *a, **k: T(*a, bound=(0, W), **k)) if W else T
     st = _style(state, pal)
     ghost = state == "ghost"
     k = p.kind
@@ -413,18 +457,19 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         return head + (f' opacity="{st["op"]}"' if st["op"] != 1 else "") + "/>" + body
     if k == "tcell":
         size = fit_size(p.label, w - 12 * fs, 34 * fs)
-        return _rect(x, y, w, h, st, 8 * fs, ghost) + T(x + w / 2, y + h / 2 + size * 0.36, p.label, size, 900, st["text"], "middle", op=st["op"])
+        return _rect(x, y, w, h, st, 8 * fs, ghost) + Tb(x + w / 2, y + h / 2 + size * 0.36, p.label, size, 900, st["text"], "middle", op=st["op"], maxw=w - 12 * fs)
     if k == "box":
         out = _rect(x, y, w, h, st, 12 * fs, ghost)
         two = bool(p.sub) and h >= 70 * fs
         size = fit_size(p.label.upper(), w * (0.55 if p.value else 0.9), min(40 * fs, h * 0.36) if two else 40 * fs)
         base_y = y + (h * 0.45 if two else h / 2 + size * 0.36)
-        out += T(x + 24 * fs, base_y, p.label.upper(), size, 900, st["text"], ls=0.4, op=st["op"])
+        out += Tb(x + 24 * fs, base_y, p.label.upper(), size, 900, st["text"], ls=0.4, op=st["op"],
+                 maxw=w * (0.62 if p.value else 1) - 44 * fs)
         if p.sub and two:
-            out += T(x + 24 * fs, y + h * 0.82, p.sub, min(26 * fs, h * 0.22), 600, st["sub"], op=st["op"])
+            out += Tb(x + 24 * fs, y + h * 0.82, p.sub, min(26 * fs, h * 0.22), 600, st["sub"], op=st["op"], maxw=w - 44 * fs)
         if p.value:
             vs = fit_size(p.value, w * 0.38, 34 * fs)
-            out += T(x + w - 20 * fs, y + h / 2 + vs * 0.36, p.value, vs, 900, st["text"], "end", op=st["op"])
+            out += Tb(x + w - 20 * fs, y + h / 2 + vs * 0.36, p.value, vs, 900, st["text"], "end", op=st["op"], maxw=w * 0.38)
         if state == "warn" and ex.get("badge", True):
             r = min(h * 0.32, 26 * fs)
             cx = x + w + r + 10 * fs
@@ -438,8 +483,9 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         lx = ex.get("lx", x - 14 * fs)
         anchor = "start" if k == "lane" else "end"
         size = fit_size(p.label.upper(), ex.get("lw", 260 * fs), 32 * fs)
-        out += T(lx, y + h / 2 + size * 0.36, p.label.upper(), size, 900,
-                 pal["acc"] if state in ("on", "warn") else pal["ink"], anchor, op=st["op"])
+        out += Tb(lx, y + h / 2 + size * 0.36, p.label.upper(), size, 900,
+                 pal["acc"] if state in ("on", "warn") else pal["ink"], anchor, op=st["op"],
+                 maxw=ex.get("lw", 260 * fs))
         if p.value:
             vs = 30 * fs
             inside = k == "lane" and w > len(p.value) * vs * 0.7 + 20 * fs
@@ -447,7 +493,7 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
             left = not inside and x + w + tw > ex.get("W", 1e9)
             vx = x + 14 * fs if inside else (x - 12 * fs if left else x + w + 12 * fs)
             col = (pal["bg"] if lane_base else st["text"]) if inside else (pal["acc"] if state in ("on", "warn") else pal["grey"])
-            out += T(vx, y + h / 2 + vs * 0.36, p.value, vs, 900, col, "end" if left else "start", op=st["op"])
+            out += Tb(vx, y + h / 2 + vs * 0.36, p.value, vs, 900, col, "end" if left else "start", op=st["op"], maxw=150 * fs)
         if state == "warn" and ex.get("badge", True):
             r = min(h * 0.34, 22 * fs)
             out += _badge(min(x + w + 40 * fs + len(p.value) * 30 * fs * 0.62, ex.get("W", 1e9) - r - 4 * fs), y + h / 2, r, pal)
@@ -462,10 +508,18 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         out += f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{col}"/>'
         up = ex.get("up", True)
         big = 36 * fs if state in ("on", "warn") else 30 * fs
-        yy = cy - 44 * fs if up else cy + 64 * fs
-        out += T(cx, yy, p.label, big, 900, col if state != "base" else pal["ink"], "middle", op=st["op"])
+        span = ex.get("span") or (0, W or 1e9)
+        lw = span[1] - span[0] - 8 * fs
+        lines = wrap_lines(p.label, big, lw)
+        if any(text_w(ln, big) > lw for ln in lines):
+            big *= 0.8                       # wrapped or squeezed: the lines were measured at this size
+        gap = big * 1.05
+        yy = (cy - 44 * fs - (len(lines) - 1) * gap) if up else cy + 64 * fs
+        for j, ln in enumerate(lines):
+            out += T(cx, yy + j * gap, ln, big, 900, col if state != "base" else pal["ink"], "middle", op=st["op"], bound=span)
         if p.sub:
-            out += T(cx, yy + (28 * fs if up else 30 * fs), p.sub, 24 * fs, 600, pal["grey"], "middle", op=st["op"])
+            out += T(cx, yy + (len(lines) - 1) * gap + (28 * fs if up else 30 * fs), p.sub, 24 * fs, 600, pal["grey"], "middle",
+                     op=st["op"], bound=span)
         return out
     if k == "marker":
         cx, cy = x + w / 2, y + h / 2
@@ -473,16 +527,16 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         col = pal["acc"] if state in ("on", "warn") else (pal["mut"] if ghost else pal["ink"])
         out = f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{col}"/>'
         size = fit_size(p.label.upper(), ex.get("lw", 200 * fs), 24 * fs, 12)
-        return out + T(cx, cy + r + size + 6 * fs, p.label.upper(), size, 900, col if state != "base" else pal["grey"], "middle", op=st["op"])
+        return out + Tb(cx, cy + r + size + 6 * fs, p.label.upper(), size, 900, col if state != "base" else pal["grey"], "middle", op=st["op"], maxw=ex.get("lw", 200 * fs))
     if k == "node":
         cx, cy, r = x + w / 2, y + h / 2, w / 2
         out = (f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{st["fill"] if state != "base" else pal["bg"]}" '
                f'stroke="{st["stroke"] if state != "base" else pal["ink"]}" stroke-width="{st["sw"] + (.5 if state == "base" else 0)}"'
                + (' stroke-dasharray="6 5"' if ghost else "") + (f' opacity="{st["op"]}"' if st["op"] != 1 else "") + '/>')
         size = fit_size(p.label.upper(), r * 1.7, 28 * fs, 11)
-        out += T(cx, cy + size * 0.36 - (8 * fs if p.sub else 0), p.label.upper(), size, 900, st["text"] if state != "base" else pal["ink"], "middle", op=st["op"])
+        out += Tb(cx, cy + size * 0.36 - (8 * fs if p.sub else 0), p.label.upper(), size, 900, st["text"] if state != "base" else pal["ink"], "middle", op=st["op"], maxw=r * 1.8)
         if p.sub:
-            out += T(cx, cy + size * 0.36 + 16 * fs, p.sub, 20 * fs, 600, st["sub"], "middle", op=st["op"])
+            out += Tb(cx, cy + size * 0.36 + 16 * fs, p.sub, 20 * fs, 600, st["sub"], "middle", op=st["op"], maxw=r * 1.8)
         return out
     if k == "disc":
         cx, cy, r = x + w / 2, y + h / 2, w / 2
@@ -492,9 +546,10 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
                + (' stroke-dasharray="7 6"' if ghost else "") + '/>')
         lx, ly = ex.get("lx", cx), ex.get("ly", cy)
         size = fit_size(p.label.upper(), ex.get("lw", r * 1.1), 34 * fs, 13)
-        out += T(lx, ly, p.label.upper(), size, 900, pal["acc"] if state in ("on", "warn") else pal["ink"], "middle", op=st["op"])
+        out += Tb(lx, ly, p.label.upper(), size, 900, pal["acc"] if state in ("on", "warn") else pal["ink"], "middle", op=st["op"],
+                  maxw=ex.get("lw", r * 1.1) * 1.6)
         if p.sub:
-            out += T(lx, ly + 28 * fs, p.sub, 22 * fs, 600, pal["grey"], "middle", op=st["op"])
+            out += Tb(lx, ly + 28 * fs, p.sub, 22 * fs, 600, pal["grey"], "middle", op=st["op"], maxw=ex.get("lw", r * 1.1) * 1.6)
         return out
     if k == "lens":
         ids = ex["clip"]
@@ -506,20 +561,20 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
                      f'<g clip-path="url(#{cid})">{inner}</g>')
         size = fit_size(p.label.upper(), w, 24 * fs, 12)
         tcol = pal["white"] if state in ("on", "warn") else pal["ink"]
-        out = inner + T(x + w / 2, y + h / 2 - 2 * fs, p.label.upper(), size, 900, tcol, "middle")
+        out = inner + Tb(x + w / 2, y + h / 2 - 2 * fs, p.label.upper(), size, 900, tcol, "middle", maxw=w)
         if p.value:
-            out += T(x + w / 2, y + h / 2 + 34 * fs, p.value, 38 * fs, 900, tcol, "middle")
+            out += Tb(x + w / 2, y + h / 2 + 34 * fs, p.value, 38 * fs, 900, tcol, "middle", maxw=w)
         return out
     if k == "slab":
         out = _rect(x, y, w, h, st, 10 * fs, ghost)
         two = bool(p.sub) and h >= 70 * fs
         size = fit_size(p.label.upper(), w * 0.62, min(36 * fs, h * 0.36) if two else 36 * fs)
-        out += T(x + 24 * fs, y + (h * 0.45 if two else h / 2 + size * 0.36), p.label.upper(), size, 900, st["text"], op=st["op"])
+        out += Tb(x + 24 * fs, y + (h * 0.45 if two else h / 2 + size * 0.36), p.label.upper(), size, 900, st["text"], op=st["op"], maxw=w * (0.66 if p.value else 1) - 42 * fs)
         if two:
-            out += T(x + 24 * fs, y + h * 0.82, p.sub, min(24 * fs, h * 0.22), 600, st["sub"], op=st["op"])
+            out += Tb(x + 24 * fs, y + h * 0.82, p.sub, min(24 * fs, h * 0.22), 600, st["sub"], op=st["op"], maxw=w - 42 * fs)
         if p.value:
             vs = min(52 * fs, h * 0.7)
-            out += T(x + w - 18 * fs, y + h / 2 + vs * 0.36, p.value, vs, 900,
+            out += Tb(x + w - 18 * fs, y + h / 2 + vs * 0.36, p.value, vs, 900,
                      st["text"] if state in ("on", "warn") else pal["grey"], "end", op=st["op"])
         return out
     if k == "square":
@@ -527,21 +582,21 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         out = (f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{6 * fs:.1f}" fill="{col}"'
                + (f' stroke="{pal["mut"]}" stroke-width="2" stroke-dasharray="7 6"' if ghost else "") + '/>')
         size = fit_size(p.label.upper(), ex.get("lw", w + 40 * fs), 24 * fs, 12)
-        return out + T(x + w / 2, y + h + size + 8 * fs, p.label.upper(), size, 900,
-                       pal["acc"] if state in ("on", "warn") else pal["grey"], "middle", op=st["op"])
+        return out + Tb(x + w / 2, y + h + size + 8 * fs, p.label.upper(), size, 900,
+                       pal["acc"] if state in ("on", "warn") else pal["grey"], "middle", op=st["op"], maxw=ex.get("lw", w + 40 * fs))
     if k == "meter":
         col = pal["ink"] if state == "base" and ex.get("calm") else pal["acc"]
         out = (f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{12 * fs:.1f}" fill="{col}"/>')
-        return out + T(x + 22 * fs, y + h / 2 + 12 * fs, p.label, 36 * fs, 900, pal["white"])
+        return out + Tb(x + 22 * fs, y + h / 2 + 12 * fs, p.label, 36 * fs, 900, pal["white"], maxw=w - 44 * fs)
     if k == "text":
         col = pal["acc"] if state in ("on", "warn") else (pal["grey"] if state in ("ghost", "base") and ex.get("quiet") else pal["ink"])
-        return T(x, y, p.label, ex.get("size", 30 * fs), ex.get("weight", 800), col, ex.get("anchor", "middle"), op=st["op"])
+        return Tb(x, y, p.label, ex.get("size", 30 * fs), ex.get("weight", 800), col, ex.get("anchor", "middle"), op=st["op"], maxw=ex.get("maxw"))
     if k in ("arrow", "line"):
         x2, y2 = ex["x2"], ex["y2"]
         col = pal["acc"] if state in ("on", "warn") else (pal["mut"] if ghost else pal["ink"])
         out = _arrow_svg(x, y, x2, y2, col, 4 * fs, k == "arrow", fs)
         if p.label:
-            out += T((x + x2) / 2, (y + y2) / 2 - 14 * fs, p.label, 26 * fs, 800, col, "middle")
+            out += Tb((x + x2) / 2, (y + y2) / 2 - 14 * fs, p.label, 26 * fs, 800, col, "middle", maxw=max(abs(x2 - x), 200 * fs))
         return out
     if k == "leader":
         x2, y2 = ex["x2"], ex["y2"]
@@ -549,8 +604,8 @@ def _draw_part(p: Part, state: str, pal: Dict[str, str], fs: float) -> str:
         out = (f'<path d="M{x:.1f} {y:.1f} L{x2:.1f} {y2:.1f}" stroke="{col}" stroke-width="{3 * fs:.1f}"/>'
                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{6 * fs:.1f}" fill="{col}"/>')
         size = fit_size(p.label.upper(), ex.get("lw", 220 * fs), 28 * fs, 14)
-        return out + T(x2, y2 - 12 * fs, p.label.upper(), size, 900, pal["acc"] if state == "on" else pal["ink"],
-                       "end" if x2 > x else "start")
+        return out + Tb(x2, y2 - 12 * fs, p.label.upper(), size, 900, pal["acc"] if state == "on" else pal["ink"],
+                       "end" if x2 > x else "start", maxw=ex.get("lw", 220 * fs))
     return ""
 
 
@@ -600,7 +655,7 @@ def _draw_mark(m: Mark, by_id: Dict[int, Part], pal: Dict[str, str], fs: float, 
         ty = y1 + size + 8 * fs                  # under the outline, or over it when there is no room below
         if ty > height:
             ty = y0 - 12 * fs
-        out += T(max(x0, 4), ty, m.label.upper(), size, 900, pal["ink"])
+        out += T(max(x0, 4), ty, m.label.upper(), size, 900, pal["ink"], bound=(0, width))
     return out
 
 
@@ -661,7 +716,7 @@ def build_grid(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> No
         d.furniture.append(lambda pal, a=gw0, b=gw1, t=label, top=top: (
             f'<path d="M{a:.1f} {top - 22 * fs:.1f} Q {(a + b) / 2:.1f} {top - 64 * fs:.1f} {b:.1f} {top - 22 * fs:.1f}" '
             f'stroke="{pal["ink"]}" stroke-width="{9 * fs:.1f}" fill="none" stroke-linecap="round"/>'
-            + T((a + b) / 2, top - 62 * fs if top > 70 * fs else 24 * fs, t.upper(), 26 * fs, 900, pal["ink"], "middle", 5 * fs)))
+            + T((a + b) / 2, top - 62 * fs if top > 70 * fs else 24 * fs, t.upper(), 26 * fs, 900, pal["ink"], "middle", 5 * fs, bound=(0, d.w))))
 
 
 def _table(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> None:
@@ -713,11 +768,17 @@ def build_line(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> No
         pad = 70 * fs
         d.furniture.append(lambda pal: f'<path d="M{pad / 2:.1f} {ys:.1f} H{d.w - pad / 2:.1f}" stroke="{pal["mut"]}" '
                                        f'stroke-width="{6 * fs:.1f}" stroke-linecap="round"/>')
+        xs: List[float] = []
         for i, it in enumerate(items):
             f = (vals[i] - min(vals)) / (max(vals) - min(vals)) if numeric else i / (n - 1)
-            cx = pad + f * (d.w - 2 * pad)
-            d.add("tick", cx - 20 * fs, ys - 20 * fs, 40 * fs, 40 * fs, label=it[0], sub=it[1] if len(it) > 1 else "",
-                  idx=i + 1, extra={"up": i % 2 == 0})
+            xs.append(pad + f * (d.w - 2 * pad))
+        for i, it in enumerate(items):
+            # a label gets the room up to halfway to its neighbours on the same side of the line
+            side = [xs[j] for j in range(n) if j % 2 == i % 2]
+            left = max([(xs[i] + v) / 2 for v in side if v < xs[i]], default=0)
+            right = min([(xs[i] + v) / 2 for v in side if v > xs[i]], default=d.w)
+            d.add("tick", xs[i] - 20 * fs, ys - 20 * fs, 40 * fs, 40 * fs, label=it[0], sub=it[1] if len(it) > 1 else "",
+                  idx=i + 1, extra={"up": i % 2 == 0, "span": (left, right)})
         return
     if lay in ("swimlane", "gantt"):
         starts, t = [], 0.0
@@ -794,8 +855,8 @@ def build_space(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> N
         d.furniture.append(lambda pal: (
             f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{S:.1f}" height="{S:.1f}" rx="{10 * fs:.1f}" fill="none" stroke="{pal["mut"]}" stroke-width="{3 * fs:.1f}"/>'
             f'<path d="M{x0 + S / 2:.1f} {y0:.1f} V{y0 + S:.1f} M{x0:.1f} {y0 + S / 2:.1f} H{x0 + S:.1f}" stroke="{pal["mut"]}" stroke-width="{3 * fs:.1f}"/>'
-            + (T(x0 + S / 2, y0 + S + 40 * fs, o["x"].upper() + " →", 26 * fs, 900, pal["grey"], "middle", 2) if o.get("x") else "")
-            + (T(x0 - 18 * fs, y0 + S / 2, "↑ " + o["y"].upper(), 26 * fs, 900, pal["grey"], "end", 2) if o.get("y") else "")))
+            + (T(x0 + S / 2, y0 + S + 40 * fs, o["x"].upper() + " →", 26 * fs, 900, pal["grey"], "middle", 2, bound=(0, d.w)) if o.get("x") else "")
+            + (T(x0 - 18 * fs, y0 + S / 2, "↑ " + o["y"].upper(), 26 * fs, 900, pal["grey"], "end", 2, bound=(0, d.w)) if o.get("y") else "")))
         for i, v in enumerate(lists.get("point", [])):
             f = split_fields(v)
             px, py = _xy(f[0], 2, "point")
@@ -819,7 +880,7 @@ def build_space(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> N
             ltxt = o.get("limit_label", f"LIMIT {fmt(lim)}{unit}")
             d.furniture.append(lambda pal: (
                 f'<path d="M{lx:.1f} {y - 36 * fs:.1f} V{y + bh + 36 * fs:.1f}" stroke="{pal["ink"]}" stroke-width="{5 * fs:.1f}" stroke-dasharray="12 9"/>'
-                + T(min(lx + 14 * fs, W), y - 46 * fs, ltxt.upper(), 26 * fs, 900, pal["ink"], "end" if lx > W * 0.7 else "start")))
+                + T(min(lx + 14 * fs, W), y - 46 * fs, ltxt.upper(), 26 * fs, 900, pal["ink"], "end" if lx > W * 0.7 else "start", bound=(0, d.w))))
         if o.get("note"):
             d.add("text", 0, y + bh + 100 * fs, 0, 0, label=o["note"].upper(), idx=2,
                   extra={"size": 32 * fs, "anchor": "start", "weight": 900})
@@ -1017,7 +1078,7 @@ def build_nest(d: Diagram, o: Dict[str, str], lists: Dict[str, List[str]]) -> No
     total_h = H - note_h - gap * (len(items) - 1) - 40 * fs
     y = 40 * fs
     if o.get("title"):
-        d.furniture.append(lambda pal: T(0, 24 * fs, o["title"].upper(), 26 * fs, 900, pal["grey"]))
+        d.furniture.append(lambda pal: T(0, 24 * fs, o["title"].upper(), 26 * fs, 900, pal["grey"], bound=(0, d.w)))
     for i, it in enumerate(items):
         h = max(48 * fs, total_h * weights[i] / sum(weights))
         d.add("slab", W * 0.04, y, W * 0.92, h, label=it[0], value=it[1] if len(it) > 1 else "",
