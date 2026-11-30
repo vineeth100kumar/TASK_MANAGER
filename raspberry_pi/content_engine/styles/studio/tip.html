@@ -1,0 +1,10 @@
+{% extends "_base.html" %}
+{% block main %}
+  <div class="kicker">{{ st.kicker or 'Tip' }}</div>
+  <h1 data-fit="972,300,48,88">{{ st.headline }}</h1>
+  <div class="body">
+    <ol>{% for step in st.steps %}<li><i>{{ loop.index }}</i><div><b>{{ step.title }}</b><span>{{ step.text }}</span></div></li>{% endfor %}</ol>
+    {% if st.image_url %}<div class="card cover"><img src="{{ st.image_url }}" alt="{{ st.alt }}"></div>{% endif %}
+  </div>
+  <div class="save">🔖 {{ st.save or 'Save this for later' }}</div>
+{% endblock %}

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .parser import SpecIssue, parse_value, SLIDE_TYPES, MAX_SLIDES, plain
+from .studio import STUDIO_TYPES
 
 # (type, field): (soft words, soft chars, hard words, hard chars)
 LIMITS = {
@@ -326,9 +327,10 @@ def check_slides(slides: List[Dict[str, Any]], base_dirs: Iterable[Path] = (), a
     if len(slides) > MAX_SLIDES:
         out.append(SpecIssue("ERROR", "TOO_MANY_SLIDES", f"The post has {len(slides)} slides; Instagram allows {MAX_SLIDES}.",
                              hint="Remove or merge slides."))
-    if slides[0].get("type") != "cover":
+    studio = slides[0].get("type") in STUDIO_TYPES
+    if slides[0].get("type") != "cover" and not studio:
         out.append(_issue("WARN", "FIRST_NOT_COVER", "The first slide is not a cover; the first slide is the hook people see.", 1))
-    if len(slides) > 1 and slides[-1].get("type") != "cta":
+    if len(slides) > 1 and slides[-1].get("type") != "cta" and not studio:
         out.append(_issue("WARN", "NO_CTA", "The last slide is not a cta (follow / save) slide.", len(slides)))
 
     for n, s in enumerate(slides, start=1):
@@ -336,6 +338,8 @@ def check_slides(slides: List[Dict[str, Any]], base_dirs: Iterable[Path] = (), a
         if stype not in SLIDE_TYPES:
             out.append(_issue("ERROR", "UNKNOWN_TYPE", f"Unknown slide type {stype!r}.", n))
             continue
+        if stype in STUDIO_TYPES:
+            continue        # read and limited by spec/studio.py
         for fld in REQUIRED[stype]:
             if fld == "image" and stype == "image" and (s.get("image_prompt") or s.get("image_search")):
                 continue  # a prompt or a search stands in for the picture until it is supplied

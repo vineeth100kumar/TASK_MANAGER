@@ -1,0 +1,32 @@
+{
+  "name": "studio",
+  "display_name": "Studio (shop ads)",
+  "canvas": {"width": 1080, "height": 1350},
+  "colors": {
+    "background": "#F6EFE4",
+    "ink_black": "#1D1D1B",
+    "body_ink": "#1D1D1B",
+    "accent": "#C81D63",
+    "accent_text": "#FFFFFF",
+    "pill_dark": "#1D1D1B"
+  },
+  "fonts": {
+    "headline": "Fredoka",
+    "headline_weight": 700,
+    "accent_style": "normal",
+    "body": "Inter",
+    "body_weight": 500,
+    "header_footer": "Inter"
+  },
+  "layout": {
+    "margin_left": 54,
+    "margin_right": 54,
+    "content_width": 972,
+    "header_y": 54,
+    "footer_y": 1260
+  },
+  "supported_slide_types": [
+    "hero", "offer", "collection", "details", "proof", "tip", "byage", "gift",
+    "cover", "point", "list", "stat", "quote", "chart", "table", "image", "statement", "compare", "cta"
+  ]
+}

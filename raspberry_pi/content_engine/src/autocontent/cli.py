@@ -157,7 +157,8 @@ def run(
     format: Optional[str] = typer.Option(None, "--format", "-f", help="Canvas format preset: portrait (1080x1350, default) | square (1080x1080) | reel (1080x1920)"),
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Custom output directory"),
     open_folder: bool = typer.Option(False, "--open", help="Open the output folder when done"),
-    as_spec: bool = typer.Option(False, "--spec", help="Treat the file as a post spec even if it has no 'autocontent: post' header")
+    as_spec: bool = typer.Option(False, "--spec", help="Treat the file as a post spec even if it has no 'autocontent: post' header"),
+    brand: Optional[Path] = typer.Option(None, "--brand", help="Brand kit JSON for the studio style (colours, fonts, logo, footer); for this run only"),
 ):
     """Generate Instagram carousel PNGs from a business report, or build one exactly from a post spec (.md)."""
     if not file_path.exists():
@@ -166,7 +167,7 @@ def run(
         _fail(f"Unsupported file type '{file_path.suffix}'.", f"Use one of: {', '.join(sorted(SUPPORTED_INPUTS))}")
     from .spec import is_spec_file
     if as_spec or is_spec_file(file_path):
-        _run_spec(file_path, style, format, tag, out, open_folder, require_marker=not as_spec)
+        _run_spec(file_path, style, format, tag, out, open_folder, require_marker=not as_spec, brand_file=brand)
         return
     style = style or "beige_grain"
     format = format or "portrait"
@@ -265,15 +266,24 @@ def _render_spec_deck(data: dict, out_folder: Path) -> list:
 
 
 def _run_spec(file_path: Path, style: Optional[str], canvas_format: Optional[str], tag: Optional[str],
-              out: Optional[Path], open_folder: bool, require_marker: bool = True) -> None:
+              out: Optional[Path], open_folder: bool, require_marker: bool = True, brand_file: Optional[Path] = None) -> None:
     """`run` for a post spec: parse, check, write the deck folder, render, audit. No AI."""
     from .spec.build import build_from_spec, SpecError
     if style or canvas_format:
         _check_style_and_format(style or "grid_pill", canvas_format)
     typer.echo(f"Post spec detected: {file_path} (built exactly as written; no AI)")
+    studio_brand = None
+    if brand_file is not None:
+        import json as _json
+        try:
+            studio_brand = _json.loads(Path(brand_file).read_text(encoding="utf-8"))
+            if not isinstance(studio_brand, dict):
+                raise ValueError("it is not a JSON object")
+        except (OSError, ValueError) as e:
+            _fail(f"Could not read the brand file {brand_file}: {e}")
     try:
         out_folder, data, issues = build_from_spec(file_path, out_dir=out, style=style, canvas_format=canvas_format,
-                                                   tag=tag, require_marker=require_marker)
+                                                   tag=tag, require_marker=require_marker, studio_brand=studio_brand)
     except SpecError as e:
         typer.secho("The post spec has errors; nothing was rendered:", fg=typer.colors.RED, err=True)
         _print_spec_issues([i for i in e.issues if i.severity == "ERROR"])

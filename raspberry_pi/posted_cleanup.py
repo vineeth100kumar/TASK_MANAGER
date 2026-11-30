@@ -59,7 +59,31 @@ def _record(freed: int) -> None:
         pass
 
 
-def clean_reel(reel: dict, folder: Path, others: Iterable[dict], videos_dir: Path) -> int:
+def _prune_pictures(item: dict, others: List[dict], images_dir: Path) -> int:
+    """Delete the shared-folder pictures (stock or downloaded) a posted post/reel used, unless another
+    item that is still wanted lists them. Drops their entries from _picks.json and _credits.json."""
+    mine = {Path(n).name for n in (item.get("pictures") or [])}
+    if not mine or not images_dir.is_dir():
+        return 0
+    for o in others:
+        if o.get("posted") or o.get("wontPost") or o.get("archived"):
+            continue
+        mine -= {Path(n).name for n in (o.get("pictures") or [])}
+    freed = 0
+    for name in mine:
+        freed += _remove(images_dir / name)
+    for fname in ("_picks.json", "_credits.json"):
+        f = images_dir / fname
+        try:
+            d = json.loads(f.read_text())
+            d = {k: v for k, v in d.items() if (v if fname == "_picks.json" else k) not in mine}
+            f.write_text(json.dumps(d, indent=2))
+        except (OSError, ValueError):
+            pass
+    return freed
+
+
+def clean_reel(reel: dict, folder: Path, others: Iterable[dict], videos_dir: Path, images_dir: Path = None) -> int:
     """Delete a posted reel's working files. `others` = every other reel record."""
     freed = 0
     try:
@@ -74,7 +98,10 @@ def clean_reel(reel: dict, folder: Path, others: Iterable[dict], videos_dir: Pat
         for p in list(out.iterdir()):
             if p.name not in REEL_KEEP_OUT:
                 freed += _remove(p)
-        freed += _prune_footage(reel, list(others), videos_dir)
+        others = list(others)
+        freed += _prune_footage(reel, others, videos_dir)
+        if images_dir is not None:
+            freed += _prune_pictures(reel, others, images_dir)
         _record(freed)
     except Exception as e:  # never break marking as posted
         logstore.warn("posts", f"Posted cleanup of reel {reel.get('id')} failed: {e}")
@@ -106,7 +133,8 @@ def _prune_footage(reel: dict, others: List[dict], videos_dir: Path) -> int:
     return freed
 
 
-def clean_post(post: dict, folder: Path) -> int:
+def clean_post(post: dict, folder: Path, others: Iterable[dict] = (), images_dir: Path = None, uploads_dir: Path = None) -> int:
+    """A posted post keeps slides, copies, ZIP and script; its uploaded and shared source pictures go."""
     freed = 0
     try:
         if not post.get("posted"):
@@ -115,6 +143,12 @@ def clean_post(post: dict, folder: Path) -> int:
             p = folder / "out" / name
             if p.is_file():
                 freed += _remove(p)
+        if (folder / "images").is_dir():
+            freed += _remove(folder / "images")
+        if uploads_dir is not None and uploads_dir.is_dir():
+            freed += _remove(uploads_dir)
+        if images_dir is not None:
+            freed += _prune_pictures(post, list(others), images_dir)
         _record(freed)
     except Exception as e:
         logstore.warn("posts", f"Posted cleanup of post {post.get('id')} failed: {e}")

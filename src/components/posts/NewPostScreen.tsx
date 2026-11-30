@@ -40,6 +40,8 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
   const [step, setStep] = useState(0);
   const at = (n: number) => !linear || step === n;
   const file = useRef<HTMLInputElement>(null);
+  const picInput = useRef<HTMLInputElement>(null);
+  const [pics, setPics] = useState<File[]>([]);   // pictures added here; the script names them with image: lines
 
   const projects = useMemo(
     () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent),
@@ -51,10 +53,10 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
     if (!script.trim()) { setCheck(null); return; }
     setChecking(true);
     const timer = setTimeout(() => {
-      postsApi.check(script).then(setCheck).catch(() => setCheck(null)).finally(() => setChecking(false));
+      postsApi.check(script, pics.length ? pics.map(f => f.name) : undefined).then(setCheck).catch(() => setCheck(null)).finally(() => setChecking(false));
     }, 600);
     return () => clearTimeout(timer);
-  }, [script]);
+  }, [script, pics]);
 
   const paste = async () => {
     try {
@@ -70,7 +72,8 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
     setScript(await f.text());
   };
 
-  const effectiveStyle = style || check?.style || 'grid_pill';
+  const commercial = projects.find(p => p.id === project)?.contentKind === 'commercial';
+  const effectiveStyle = style || check?.style || (commercial ? 'studio' : 'grid_pill');
   const effectiveFormat = format || check?.format || 'portrait';
   const blocked = !status?.ready || !script.trim() || (check ? !check.ok : false) || busy;
   const errors = check?.issues.filter(i => i.severity === 'ERROR') || [];
@@ -80,10 +83,12 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
     setBusy(true);
     try {
       if (edit) {
+        if (pics.length) await postsApi.replacePictures(edit.id, pics);
         const post = await postsApi.rerender(edit.id, { script, style: effectiveStyle, format: effectiveFormat });
         onMade(post.id);
       } else {
-        const post = await postsApi.create({ script, style: effectiveStyle, format: effectiveFormat, projectId: project, ...(postAt ? { scheduledFor: new Date(postAt).toISOString() } : {}) });
+        const body = { script, style: effectiveStyle, format: effectiveFormat, projectId: project, ...(postAt ? { scheduledFor: new Date(postAt).toISOString() } : {}) };
+        const post = pics.length ? await postsApi.createWithPictures(body, pics) : await postsApi.create(body);
         onMade(post.id);
       }
     } catch (e: any) {
@@ -138,6 +143,21 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
           spellCheck={false}
           className="field font-mono text-[13px] leading-relaxed min-h-[260px] md:min-h-[340px] resize-y"
         />
+        <div className="space-y-1.5">
+          <button type="button" onClick={() => picInput.current?.click()} className="flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-black/[0.05] dark:bg-white/10 text-[13px] font-semibold text-gray-800 dark:text-gray-100">
+            Add pictures{pics.length ? ` (${pics.length})` : ''}
+          </button>
+          <input ref={picInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden"
+            onChange={e => { setPics(Array.from(e.target.files || [])); e.target.value = ''; }} />
+          {(check?.pictures?.length || pics.length > 0) ? (
+            <ul className="text-[12px] space-y-0.5">
+              {(check?.pictures || []).map(n => {
+                const have = pics.some(f => f.name.toLowerCase() === n.toLowerCase() || f.name.toLowerCase().replace(/\.[^.]+$/, '') === n.toLowerCase().replace(/\.[^.]+$/, ''));
+                return <li key={n} className={have ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}>{have ? 'Added' : pics.length ? 'Missing' : 'Needs a picture'}: {n}</li>;
+              })}
+            </ul>
+          ) : null}
+        </div>
         <div className="flex items-center justify-between text-[12px] text-gray-400">
           <span>{script.length.toLocaleString()} / {(status?.maxScript || 60000).toLocaleString()} characters</span>
           {checking && <span className="flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" /> Checking</span>}

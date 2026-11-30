@@ -60,7 +60,13 @@ import posts_copies
 DB_PATH = "sage_sync.db"
 ENGINE_DIR = Path(__file__).resolve().parent / "content_engine"
 POSTS_DIR = notifier.DATA_DIR / "sage_posts"
-STYLES = ("grid_pill", "beige_grain")
+STYLES = ("grid_pill", "beige_grain", "studio")
+BRAND_LOGOS_DIR = notifier.DATA_DIR / "sage_brand_logos"   # <projectId>/logo-<v>.<ext>: read only here, never changed (see project logo routes)
+PICTURES_DIR = notifier.DATA_DIR / "sage_post_pictures"   # uploaded pictures, kept per post; copied into the draw folder each draw
+PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+MAX_PICTURE_BYTES = 15 * 1024 * 1024
+MAX_PICTURES = 20
+PICTURE_USED = re.compile(r"PICTURE USED:\s*(.+)$")
 FORMATS = ("portrait", "square")
 MAX_SCRIPT = 60_000          # characters
 MAX_QUEUE = 5                # posts waiting or drawing at once
@@ -455,7 +461,39 @@ def _engine_on_path() -> None:
         sys.path.insert(0, src)
 
 
-def check(script: str) -> dict:
+_IMAGE_LINE = re.compile(r"^\s*(?:image|photo|picture)\s*:\s*(.+?)\s*$", re.I | re.M)
+
+
+def picture_names(script: str) -> List[str]:
+    """File names a script asks for with image:/photo:/picture: lines (bare names only, no links, no search phrases), in order, once each."""
+    out: List[str] = []
+    for m in _IMAGE_LINE.finditer(script or ""):
+        ref = m.group(1).strip().strip("\"'<>")
+        if not ref or "/" in ref or "\\" in ref or re.match(r"^[a-z]+:", ref, re.I) or ref.lower().startswith("www."):
+            continue
+        if Path(ref).suffix.lower() not in PICTURE_EXTS and "." in ref:
+            continue
+        if ref.lower() not in {n.lower() for n in out}:
+            out.append(ref)
+    return out
+
+
+def uploaded_names(post_id: str) -> List[str]:
+    d = PICTURES_DIR / post_id
+    return sorted(p.name for p in d.iterdir() if p.is_file()) if d.is_dir() else []
+
+
+def _match_picture(want: str, names: List[str]) -> Optional[str]:
+    """The uploaded file a script name means: same name, any case, extension optional."""
+    w = want.lower()
+    stem = Path(want).stem.lower() if Path(want).suffix.lower() in PICTURE_EXTS else w
+    for n in names:
+        if n.lower() == w or Path(n).stem.lower() == stem:
+            return n
+    return None
+
+
+def check(script: str, pictures: Optional[List[str]] = None) -> dict:
     """Parse the script the way the engine will: every error and warning with its
     line and slide number, plus the slides, caption and hashtags it found."""
     _engine_on_path()
@@ -472,8 +510,25 @@ def check(script: str) -> dict:
             "title": str(s.get("headline") or s.get("number") or s.get("body") or s.get("image") or "")[:90],
         })
     meta = dict(spec.meta or {})
+    wanted = picture_names(script)
+    if pictures is not None:
+        have = list(pictures)
+        used = set()
+        for w in wanted:
+            hit = _match_picture(w, have)
+            if hit:
+                used.add(hit)
+            elif not _has_shared(w):
+                issues.append({"severity": "ERROR", "code": "PICTURE_MISSING", "line": None, "slide": None,
+                               "message": f"The script names the picture {w} but none was added with that name.",
+                               "hint": "Add pictures and pick that file."})
+        for h in have:
+            if h not in used:
+                issues.append({"severity": "WARN", "code": "PICTURE_UNUSED", "line": None, "slide": None,
+                               "message": f"The picture {h} is not named in the script.", "hint": "Name it with an image: line or remove it."})
     return {
-        "ok": bool(spec.ok),
+        "pictures": wanted,
+        "ok": bool(spec.ok) and not any(i["code"] == "PICTURE_MISSING" for i in issues),
         "errors": sum(1 for i in issues if i["severity"] == "ERROR"),
         "warnings": sum(1 for i in issues if i["severity"] != "ERROR"),
         "issues": issues,
@@ -492,11 +547,78 @@ class Busy(Exception):
     pass
 
 
+def save_pictures(post_id: str, script: str, files: List[tuple], replace: bool = False) -> List[str]:
+    """Save uploaded pictures for a post under the exact spelling the script uses (extension kept from the
+    upload when the script leaves it off). files = [(upload name, bytes)]. Returns the saved names."""
+    from PIL import Image
+    if len(files) > MAX_PICTURES:
+        raise ValueError(f"At most {MAX_PICTURES} pictures at a time.")
+    wanted = picture_names(script)
+    folder = PICTURES_DIR / post_id
+    staged: List[tuple] = []
+    for upload, data in files:
+        base = Path(upload or "").name
+        if not base:
+            continue
+        ext = Path(base).suffix.lower()
+        if ext not in PICTURE_EXTS:
+            raise ValueError(f"{base}: only JPG, PNG or WEBP pictures.")
+        if len(data) > MAX_PICTURE_BYTES:
+            raise ValueError(f"{base} is larger than 15 MB.")
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                im.verify()
+        except Exception:
+            raise ValueError(f"{base} is not a readable picture.") from None
+        hit = _match_picture(base, wanted)
+        name = base
+        if hit:
+            name = hit if Path(hit).suffix.lower() in PICTURE_EXTS else hit + ext
+        staged.append((name, data))
+    if not staged:
+        return []
+    if replace:
+        shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in staged:
+        (folder / name).write_bytes(data)
+    return [n for n, _ in staged]
+
+
+def _has_shared(name: str) -> bool:
+    """True when the name is a picture already in the engine's shared images folder (a stock pick)."""
+    d = ENGINE_DIR / "images"
+    return d.is_dir() and _match_picture(name, [p.name for p in d.iterdir() if p.is_file()]) is not None
+
+
+def _default_style(project_id: str) -> str:
+    """Commercial content projects draw in the studio style; everything else keeps grid_pill."""
+    project = _find_record("projects", project_id) if (project_id and _find_record) else None
+    return "studio" if project and project.get("contentKind") == "commercial" else "grid_pill"
+
+
+def brand_kit(project: Optional[dict]) -> Optional[dict]:
+    """The project's brand kit for the engine's --brand file, with the stored logo's absolute path. None when it has none."""
+    brand = (project or {}).get("brand")
+    if not isinstance(brand, dict) or not brand:
+        return None
+    kit = {k: brand[k] for k in ("name", "bg", "ink", "accent", "soft", "fontPair", "footer", "whatsapp", "handle", "logoBackground") if brand.get(k)}
+    kit.setdefault("name", (project or {}).get("name") or "")
+    logo = brand.get("logo") or {}
+    fname = Path(str(logo.get("file") or "")).name
+    if fname and (project or {}).get("id"):
+        path = BRAND_LOGOS_DIR / str(project["id"]) / fname
+        if path.is_file():
+            kit["logo"] = str(path)
+    return kit
+
+
 def _clean_script(script: str) -> str:
     return (script or "").replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿")
 
 
-def start(script: str, title: str = "", style: str = "", fmt: str = "", project_id: str = "", scheduled_for: str = "") -> dict:
+def start(script: str, title: str = "", style: str = "", fmt: str = "", project_id: str = "", scheduled_for: str = "",
+          pictures: Optional[List[tuple]] = None) -> dict:
     """Save a script and draw it now, or (with scheduled_for) keep it "planned" until content_schedule draws it ahead of that time."""
     script = _clean_script(script)
     if not script.strip():
@@ -507,20 +629,30 @@ def start(script: str, title: str = "", style: str = "", fmt: str = "", project_
         raise ValueError(f"Style must be one of {', '.join(STYLES)}.")
     if fmt and fmt not in FORMATS:
         raise ValueError(f"Size must be one of {', '.join(FORMATS)}.")
-    report = check(script)
+    post_id = uuid.uuid4().hex[:12]
+    if pictures:
+        try:
+            save_pictures(post_id, script, pictures)
+        except ValueError:
+            shutil.rmtree(PICTURES_DIR / post_id, ignore_errors=True)
+            raise
+    report = check(script, uploaded_names(post_id) if pictures else None)
     if not report["ok"]:
+        shutil.rmtree(PICTURES_DIR / post_id, ignore_errors=True)
         first = next((i for i in report["issues"] if i["severity"] == "ERROR"), None)
         where = f" (line {first['line']})" if first and first.get("line") else ""
         raise ValueError(f"The script has {report['errors']} error(s); fix them first. {first['message'] if first else ''}{where}".strip())
     planned_for = parse_schedule(scheduled_for) if scheduled_for else None
     if not planned_for and queue_length() >= MAX_QUEUE:
+        shutil.rmtree(PICTURES_DIR / post_id, ignore_errors=True)
         raise Busy(f"{MAX_QUEUE} posts are already waiting. Try again in a minute.")
     post = {
-        "id": uuid.uuid4().hex[:12],
+        "id": post_id,
+        "pictures": [],         # shared-folder pictures (stock or downloaded) the engine used; deleted when posted
         "createdAt": _utc(),
         "title": (title or report["title"] or "Untitled post").strip()[:120],
         "script": script,
-        "style": style or report["style"] or "grid_pill",
+        "style": style or report["style"] or _default_style(project_id),
         "format": fmt or report["format"] or "portrait",
         "projectId": project_id or None,
         "taskId": None,
@@ -582,7 +714,7 @@ def restart(post: dict, script: str = "", style: str = "", fmt: str = "") -> dic
         script = _clean_script(script)
         if len(script) > MAX_SCRIPT:
             raise ValueError(f"That script is {len(script):,} characters; the limit is {MAX_SCRIPT:,}.")
-        report = check(script)
+        report = check(script, uploaded_names(post["id"]) if (PICTURES_DIR / post["id"]).is_dir() else None)
         if not report["ok"]:
             raise ValueError(f"The script has {report['errors']} error(s); fix them first.")
         post["script"] = script
@@ -669,6 +801,13 @@ async def _run(post: dict) -> None:
         (folder / "out").mkdir(parents=True, exist_ok=True)
         script_file = folder / "script.md"
         script_file.write_text(post["script"], encoding="utf-8")
+        up = PICTURES_DIR / post["id"]
+        if up.is_dir():   # the draw folder was just wiped: bring the uploaded pictures back in
+            (folder / "images").mkdir(parents=True, exist_ok=True)
+            for f in up.iterdir():
+                if f.is_file():
+                    shutil.copy2(f, folder / "images" / f.name)
+        post["pictures"] = []
         post["status"] = "running"
         post["slides"], post["slideCount"] = [], 0
         _note(post, "Started")
@@ -735,6 +874,12 @@ COPIES_TIMEOUT = 300  # seconds for one post's JPEG copies
 async def _draw(post: dict, folder: Path, script_file: Path) -> int:
     argv = [sys.executable, "-m", "autocontent", "run", str(script_file), "--spec",
             "-o", str(folder / "out"), "--style", post["style"], "--format", post["format"]]
+    if post.get("style") == "studio" or re.search(r"(?im)^\s*style\s*:\s*studio\b", post.get("script") or ""):
+        kit = brand_kit(_project(post))
+        if kit:
+            brand_file = folder / "brand.json"
+            brand_file.write_text(json.dumps(kit, ensure_ascii=False), encoding="utf-8")
+            argv += ["--brand", str(brand_file)]
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=str(ENGINE_DIR), env=_engine_env(),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
@@ -755,6 +900,12 @@ async def _draw(post: dict, folder: Path, script_file: Path) -> int:
                 continue
             m = PROGRESS.match(line)
             text = m.group(3) if m else line
+            used = PICTURE_USED.search(text)
+            if used:
+                name = Path(used.group(1).strip()).name
+                if name not in post.setdefault("pictures", []):
+                    post["pictures"].append(name)
+                continue
             if not m and not re.search(r"error|fail|warn|AUDIT|problem|not found|Traceback", line, re.I):
                 continue  # keep the log to the engine's progress lines and anything alarming
             errors.append(text)
@@ -1098,6 +1249,14 @@ def qr_svg(url: str) -> str:
     return buf.getvalue().decode("utf-8")
 
 
+def _other_posts(post_id: str) -> List[dict]:
+    conn = _db()
+    try:
+        return [json.loads(r[0]) for r in conn.execute("SELECT payload FROM posts WHERE id != ?", (post_id,))]
+    finally:
+        conn.close()
+
+
 def delete(post_id: str) -> bool:
     conn = _db()
     try:
@@ -1107,6 +1266,7 @@ def delete(post_id: str) -> bool:
         conn.close()
     _hot.invalidate(post_id)
     shutil.rmtree(POSTS_DIR / post_id, ignore_errors=True)
+    shutil.rmtree(PICTURES_DIR / post_id, ignore_errors=True)
     return cur.rowcount > 0
 
 
@@ -1126,6 +1286,8 @@ router = APIRouter()
 
 class CheckBody(BaseModel):
     script: str
+    pictures: Optional[List[str]] = None   # file names chosen but not uploaded yet
+    postId: str = ""                       # an existing post: use its uploaded pictures
 
 
 class NewPost(BaseModel):
@@ -1190,7 +1352,8 @@ def posts_check(body: CheckBody):
     if len(body.script) > MAX_SCRIPT:
         return _bad(f"That script is {len(body.script):,} characters; the limit is {MAX_SCRIPT:,}.")
     try:
-        return {"success": True, "check": check(_clean_script(body.script))}
+        names = body.pictures if body.pictures is not None else (uploaded_names(body.postId) if body.postId else None)
+        return {"success": True, "check": check(_clean_script(body.script), names)}
     except Exception as e:
         return _bad(f"Couldn't read that script: {str(e)[:200]}")
 
@@ -1206,6 +1369,44 @@ async def posts_create(body: NewPost):
     except Busy as e:
         return _bad(str(e), 429)
     return {"success": True, "post": with_media(post)}
+
+
+@router.post("/api/posts/with-pictures")
+async def posts_create_with_pictures(request: Request):
+    """Same as POST /api/posts, but multipart: fields script, title, style, format, projectId, scheduledFor and files `pictures`."""
+    if not status()["ready"]:
+        return _bad("The slide maker isn't ready on this Pi. " + " ".join(status()["problems"]), 503)
+    form = await request.form()
+    files = []
+    for f in form.getlist("pictures"):
+        if hasattr(f, "read"):
+            files.append((getattr(f, "filename", "") or "", await f.read()))
+    g = lambda k: str(form.get(k) or "")
+    try:
+        post = start(g("script"), g("title"), g("style"), g("format"), g("projectId"), g("scheduledFor"), pictures=files)
+    except ValueError as e:
+        return _bad(str(e))
+    except Busy as e:
+        return _bad(str(e), 429)
+    return {"success": True, "post": with_media(post)}
+
+
+@router.put("/api/posts/{post_id}/pictures")
+async def posts_pictures_put(post_id: str, request: Request):
+    """Replace a post's uploaded pictures (multipart files `pictures`); redraw it afterwards."""
+    post = get(post_id)
+    if not post:
+        return _missing()
+    form = await request.form()
+    files = []
+    for f in form.getlist("pictures"):
+        if hasattr(f, "read"):
+            files.append((getattr(f, "filename", "") or "", await f.read()))
+    try:
+        save_pictures(post_id, post["script"], files, replace=True)
+    except ValueError as e:
+        return _bad(str(e))
+    return {"success": True, "pictures": uploaded_names(post_id)}
 
 
 @router.get("/api/posts/format")
@@ -1256,7 +1457,8 @@ async def posts_posted(post_id: str, undo: bool = False):
     else:
         await _move_task(post, "published", "done")
         await instagram_link.start("post", post, get, save_async)
-        posted_cleanup.clean_post(post, POSTS_DIR / post["id"])
+        posted_cleanup.clean_post(post, POSTS_DIR / post["id"], _other_posts(post["id"]),
+                                  ENGINE_DIR / "images", PICTURES_DIR / post["id"])
     return {"success": True, "post": with_media(post)}
 
 

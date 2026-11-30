@@ -41,7 +41,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from .imagefx import STYLE_FIELDS, merge_styles, parse_image_style
 
 SPEC_VERSION = 1
-SLIDE_TYPES = ("cover", "point", "list", "stat", "quote", "table", "chart", "image", "statement", "compare", "cta")
+from .studio import STUDIO_TYPES, parse_studio_slide, FIELDS as STUDIO_FIELDS
+SLIDE_TYPES = ("cover", "point", "list", "stat", "quote", "table", "chart", "image", "statement", "compare", "cta") + STUDIO_TYPES
 EXTRA_SECTIONS = ("caption", "hashtags")
 CHART_KINDS = ("bar", "pie", "line")
 # Slides that carry information and can show a source line above the footer
@@ -68,7 +69,7 @@ TYPE_ALIASES: Dict[str, Tuple[str, Optional[str]]] = {
     "hook": ("cover", None), "title": ("cover", None), "intro": ("cover", None), "opening": ("cover", None),
     "bullets": ("point", None), "points": ("point", None), "pointers": ("point", None), "bullet": ("point", None),
     "bullet_points": ("point", None), "key_points": ("point", None), "highlights": ("point", None),
-    "text": ("point", None), "content": ("point", None), "tip": ("point", None), "insight": ("point", None),
+    "text": ("point", None), "content": ("point", None), "insight": ("point", None),
     "steps": ("list", None), "numbered": ("list", None), "takeaways": ("list", None), "numbered_list": ("list", None),
     "checklist": ("list", None), "ranking": ("list", None),
     "number": ("stat", None), "big_number": ("stat", None), "metric": ("stat", None), "kpi": ("stat", None),
@@ -91,6 +92,10 @@ TYPE_ALIASES: Dict[str, Tuple[str, Optional[str]]] = {
     "photo": ("image", None), "picture": ("image", None), "img": ("image", None), "visual": ("image", None),
     "follow": ("cta", None), "outro": ("cta", None), "end": ("cta", None), "closing": ("cta", None),
     "call_to_action": ("cta", None), "closer": ("cta", None), "thanks": ("cta", None), "follow_us": ("cta", None),
+    **{t: (t, None) for t in STUDIO_TYPES},
+    "new_arrival": ("hero", None), "just_in": ("hero", None), "launch": ("hero", None),
+    "deal": ("offer", None), "sale": ("offer", None), "review": ("proof", None), "testimonial_card": ("proof", None),
+    "shop_by_age": ("byage", None), "by_age": ("byage", None), "gift_picker": ("gift", None),
     "tags": ("hashtags", None), "hash_tags": ("hashtags", None), "hashtag": ("hashtags", None),
     "instagram_caption": ("caption", None), "post_caption": ("caption", None), "caption_text": ("caption", None),
 }
@@ -163,6 +168,7 @@ ALLOWED_FIELDS: Dict[str, set] = {
     "cta": {"headline", "pill", "subtext", "accent"},
 }
 ALLOWED_FIELDS = {k: v | DESIGN_FIELDS for k, v in ALLOWED_FIELDS.items()}
+ALLOWED_FIELDS.update({t: set(STUDIO_FIELDS[t]) for t in STUDIO_TYPES})
 
 META_KEYS = {
     "autocontent": "autocontent", "title": "title", "style": "style", "format": "format", "size": "format",
@@ -181,7 +187,7 @@ META_KEYS = {
 STYLE_ALIASES = {"grid_pill": "grid_pill", "grid": "grid_pill", "grid_and_pill": "grid_pill", "pill": "grid_pill",
                  "white": "grid_pill", "clean": "grid_pill", "modern": "grid_pill",
                  "beige_grain": "beige_grain", "beige": "beige_grain", "paper": "beige_grain", "grain": "beige_grain",
-                 "warm": "beige_grain", "cream": "beige_grain"}
+                 "warm": "beige_grain", "cream": "beige_grain", "studio": "studio", "shop": "studio", "commercial": "studio"}
 FORMAT_ALIASES = {"portrait": "portrait", "4:5": "portrait", "4x5": "portrait", "1080x1350": "portrait",
                   "feed": "portrait", "vertical": "portrait", "tall": "portrait",
                   "square": "square", "1:1": "square", "1x1": "square", "1080x1080": "square",
@@ -781,6 +787,10 @@ def _design_fields(slide: Dict[str, Any], vals: Dict[str, str], field_lines: Dic
 
 def _parse_slide(sec: _Section, slide_n: int, issues: List[SpecIssue], stype: str, kind_hint: Optional[str],
                  fallback_headline: str = "") -> Dict[str, Any]:
+    if stype in STUDIO_TYPES:
+        def _issue(sev, code, msg, ln, fld=None, hint=None):
+            issues.append(SpecIssue(sev, code, msg, slide=slide_n, line=ln, field=fld, hint=hint))
+        return parse_studio_slide(sec.lines, stype, slide_n, _issue, sec.line, fallback_headline)
     slide: Dict[str, Any] = {"type": stype}
     allowed = ALLOWED_FIELDS[stype]
     fields: Dict[str, str] = {}

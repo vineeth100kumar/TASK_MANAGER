@@ -165,7 +165,7 @@ def cleanup_posted(reel: dict) -> int:
         others = [json.loads(r["payload"]) for r in conn.execute("SELECT payload FROM reels WHERE id != ?", (reel["id"],))]
     finally:
         conn.close()
-    return posted_cleanup.clean_reel(reel, REELS_DIR / reel["id"], others, ENGINE_DIR / "images" / "videos")
+    return posted_cleanup.clean_reel(reel, REELS_DIR / reel["id"], others, ENGINE_DIR / "images" / "videos", ENGINE_DIR / "images")
 
 
 def get(reel_id: str) -> Optional[dict]:

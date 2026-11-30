@@ -1,0 +1,12 @@
+{% extends "_base.html" %}
+{% block main %}
+  {% if st.kicker %}<div class="kicker">{{ st.kicker }}</div>{% endif %}
+  <h1 data-fit="972,230,52,96">{{ st.headline }}</h1>
+  <div class="stage">
+    <div class="blob"></div>
+    <div class="card">{% if st.image_url %}<img src="{{ st.image_url }}" alt="{{ st.alt }}">{% else %}<div class="placeholder">Picture needed</div>{% endif %}</div>
+    <div class="badge">{% if st.price.was %}<s>{{ st.price.was }}</s>{% endif %}<b>{{ st.price.now }}</b></div>
+    {% if st.until %}<div class="until">⏰ {{ st.until }}</div>{% endif %}
+    {% if st.legal %}<div class="legal">{{ st.legal }}</div>{% endif %}
+  </div>
+{% endblock %}
