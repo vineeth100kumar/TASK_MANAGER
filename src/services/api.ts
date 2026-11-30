@@ -705,6 +705,7 @@ export const api = {
         type: payload.type || 'other',
         ...(payload.autoContent ? { autoContent: true } : {}),
         ...(payload.contentKind === 'commercial' ? { contentKind: 'commercial' as const } : {}),
+        ...(payload.brand ? { brand: payload.brand } : {}),
         description: payload.description || '',
         createdAt: now,
         updatedAt: now

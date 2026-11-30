@@ -604,12 +604,12 @@ def brand_kit(project: Optional[dict]) -> Optional[dict]:
         return None
     kit = {k: brand[k] for k in ("name", "bg", "ink", "accent", "soft", "fontPair", "footer", "whatsapp", "handle", "logoBackground") if brand.get(k)}
     kit.setdefault("name", (project or {}).get("name") or "")
-    logo = brand.get("logo") or {}
-    fname = Path(str(logo.get("file") or "")).name
-    if fname and (project or {}).get("id"):
-        path = BRAND_LOGOS_DIR / str(project["id"]) / fname
-        if path.is_file():
-            kit["logo"] = str(path)
+    pid = str((project or {}).get("id") or "")
+    d = BRAND_LOGOS_DIR / pid if re.match(r"^[A-Za-z0-9_-]{1,64}$", pid) else None
+    if d is not None and d.is_dir():      # the newest uploaded logo (a cancelled edit may leave the record one version behind)
+        files = sorted(d.glob("logo-*"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
+        if files and (brand.get("logo") or files):
+            kit["logo"] = str(files[-1])
     return kit
 
 

@@ -2902,6 +2902,8 @@ app.include_router(industry.router)
 # Posts (posts.py): paste a script, the Pi draws the carousel slides and emails when done.
 posts.connect(DB_PATH, events.broadcast, claude_api.create_record, claude_api.update_record, claude_api._find)
 app.include_router(posts.router)
+import brand_logo  # noqa: E402
+app.include_router(brand_logo.router)   # a commercial project's logo, stored exactly as uploaded
 
 
 def media_allowed(request) -> bool:

@@ -4,7 +4,9 @@ import { HabitHistory } from '../habits/HabitViews';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Sun, Moon, LayoutDashboard, Inbox, Target, Activity, FileText, Loader2, Trash2, ExternalLink, Download, Database, Hourglass, Layers, Settings, ChevronUp, ChevronDown, Pencil, PenLine, Radar, AlarmClock, UploadCloud, Coffee, Briefcase, EyeOff, GalleryHorizontal, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
-import { Project, Area, Goal, Habit, Note, LifeFilter } from '../../services/types';
+import { Project, Area, Goal, Habit, Note, LifeFilter, BrandKit } from '../../services/types';
+import { BrandKitForm } from './BrandKitForm';
+import { DEFAULT_BRAND } from '../../services/brandKit';
 import { useToast } from '../../context/ToastContext';
 import { describeLifeMode, lifeModeError, setLifeMode, useLifeMode } from '../../services/lifeMode';
 import { useDataChanges } from '../../hooks/useDataChanges';
@@ -107,18 +109,19 @@ export function Sidebar({
   const [newProjAuto, setNewProjAuto] = useState(false);
   // Content projects only: personal, or commercial (a client or shop; posts only, always uses the post maker).
   const [newProjKind, setNewProjKind] = useState<'personal' | 'commercial'>('personal');
+  const [newProjBrand, setNewProjBrand] = useState<BrandKit>(DEFAULT_BRAND);
   // Set while the project form edits an existing project instead of making one.
   const [showCompleted, setShowCompleted] = useState(false);
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
   const openNewProject = () => {
     setEditingProjId(null);
-    setNewProjName(''); setNewProjKey(''); setNewProjColor('bg-indigo-500'); setNewProjType('other'); setNewProjAuto(false); setNewProjKind('personal');
+    setNewProjName(''); setNewProjKey(''); setNewProjColor('bg-indigo-500'); setNewProjType('other'); setNewProjAuto(false); setNewProjKind('personal'); setNewProjBrand(DEFAULT_BRAND);
     setIsAddProjectOpen(true);
   };
   const openEditProject = (project: Project) => {
     setEditingProjId(project.id);
     setNewProjName(project.name || ''); setNewProjKey(project.key || ''); setNewProjColor(project.color || 'bg-indigo-500');
-    setNewProjType(projectTypeId(project)); setNewProjAuto(Boolean(project.autoContent)); setNewProjKind(project.contentKind === 'commercial' ? 'commercial' : 'personal');
+    setNewProjType(projectTypeId(project)); setNewProjAuto(Boolean(project.autoContent)); setNewProjKind(project.contentKind === 'commercial' ? 'commercial' : 'personal'); setNewProjBrand({ ...DEFAULT_BRAND, ...(project.brand || {}) });
     setIsAddProjectOpen(true);
   };
   // The project page's Edit button asks for the form by id.
@@ -200,7 +203,8 @@ export function Sidebar({
           color: newProjColor,
           type: newProjType,
           autoContent: newProjType === 'content' && (newProjAuto || newProjKind === 'commercial'),
-          contentKind: newProjType === 'content' ? newProjKind : undefined
+          contentKind: newProjType === 'content' ? newProjKind : undefined,
+          ...(newProjType === 'content' && newProjKind === 'commercial' ? { brand: newProjBrand } : {})
         });
         setIsAddProjectOpen(false);
         setEditingProjId(null);
@@ -214,7 +218,8 @@ export function Sidebar({
         color: newProjColor,
         type: newProjType,
         autoContent: newProjType === 'content' && (newProjAuto || newProjKind === 'commercial'),
-        contentKind: newProjType === 'content' ? newProjKind : undefined
+        contentKind: newProjType === 'content' ? newProjKind : undefined,
+        ...(newProjType === 'content' && newProjKind === 'commercial' ? { brand: newProjBrand } : {})
       });
       setNewProjName('');
       setNewProjKey('');
@@ -691,6 +696,9 @@ export function Sidebar({
                     </div>
                     {newProjKind === 'commercial' && <p className="text-[12px] text-gray-500 mt-1.5">Commercial projects make posts only, and always use the post maker.</p>}
                   </div>
+                )}
+                {newProjType === 'content' && newProjKind === 'commercial' && (
+                  <BrandKitForm projectId={editingProjId} value={newProjBrand} onChange={setNewProjBrand} />
                 )}
                 {newProjType === 'content' && newProjKind === 'personal' && (
                   <label className="flex items-start gap-3 rounded-2xl bg-black/[0.03] dark:bg-white/5 p-3 cursor-pointer">
