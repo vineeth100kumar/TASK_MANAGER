@@ -43,6 +43,8 @@ export interface Post {
   seconds: number | null;
   review?: 'pending' | 'approved' | 'rejected';
   archived?: boolean;
+  /** Name of the weekly zip its slides were packed into on the Pi (the originals are deleted). */
+  archivedIn?: string;
   archivedAt?: string | null;
   posted: boolean;
   postedAt: string | null;

@@ -1851,7 +1851,7 @@ def _media_file(post_id: str, kind: str, name: str) -> Optional[Path]:
         if name != posts_copies.ZIP_NAME:
             return None
         path = out / name
-        if not path.is_file():
+        if not path.is_file() and not (get(post_id) or {}).get("archivedIn"):   # a packed post's files are in the weekly zip
             try:
                 posts_copies.make_zip(out)
             except OSError:

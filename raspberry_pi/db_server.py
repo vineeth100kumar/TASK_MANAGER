@@ -791,6 +791,7 @@ async def startup_event():
     _background(google_sheets_backup_worker())
     _background(notifier.scheduler())
     _background(content_schedule.run())
+    _background(content_archive.run())   # weekly zip of posted outputs (content_archive.py)
     _background(uptime.run())
     _background(diagnostics.run())
     _background(backup.scheduler(lambda: datetime.datetime.now(notifier._tz(notifier.get_prefs()))))
@@ -1833,6 +1834,7 @@ def public_url():
 # --- Notifications (see notifier.py) ---
 import notifier
 import uptime
+import content_archive
 import content_schedule
 import posted_cleanup
 import posts
@@ -2843,7 +2845,8 @@ def _reel_maker_status() -> dict:
     state = reels.status()
     return {"ready": state["ready"], "problems": state["problems"], "voiceReady": state["voiceReady"],
             "voiceProblem": state["voiceProblem"], "timing": state["timing"], "waiting": state["queued"],
-            "emailReady": state["emailReady"], "postedCleanup": posted_cleanup.totals()}
+            "emailReady": state["emailReady"], "postedCleanup": posted_cleanup.totals(),
+            "contentArchive": content_archive.health()}
 
 
 def _claude_health() -> dict:

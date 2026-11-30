@@ -277,7 +277,7 @@ export function ReelPage({ reelId, onBack, onEdit, onDeleted }: Props) {
           )}
 
           <div className="flex justify-center">
-            {reel.media ? <video
+            {reel.archivedIn ? <p className="text-[14px] text-gray-700 dark:text-gray-200"><b>Files packed into weekly archive</b> {reel.archivedIn}. The script and caption are kept here.</p> : reel.media ? <video
               key={stamp}
               src={videoUrl(reel)}
               poster={posterUrl(reel)}

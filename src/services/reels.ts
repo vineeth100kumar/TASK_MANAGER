@@ -50,6 +50,8 @@ export interface Reel {
   hashtags: string[];
   review?: 'pending' | 'approved' | 'rejected';
   archived?: boolean;
+  /** Name of the weekly zip its video was packed into on the Pi (the original is deleted). */
+  archivedIn?: string;
   archivedAt?: string | null;
   queuePosition?: number;        // 1 = being made or next in line; 0 = not waiting
   posted: boolean;
