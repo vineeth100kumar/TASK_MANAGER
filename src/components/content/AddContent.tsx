@@ -19,10 +19,12 @@ export const ADD_STEPS = ['What', 'Guide', 'Script', 'Look', 'When'];
 export function AddContent() {
   const [open, setOpen] = useState<{ projectId: string } | null>(null);
   const [kind, setKind] = useState<'post' | 'reel' | null>(null);
+  const [shop, setShop] = useState(false);
 
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<{ projectId?: string; only?: 'post' }>).detail;
+      setShop(d?.only === 'post');
       setKind(d?.only === 'post' ? 'post' : null);  // commercial pages make posts only: skip the post-or-reel step
       setOpen({ projectId: d?.projectId || '' });
     };
@@ -60,7 +62,7 @@ export function AddContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            <FormatGuide kind={kind} />
+            <FormatGuide kind={shop && kind === 'post' ? 'shop' : kind} />
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setKind(null)} className="flex items-center gap-1 h-10 px-3 rounded-xl text-[13px] font-semibold text-gray-500"><ArrowLeft size={14} /> Back</button>
               <button type="button" onClick={go} className="flex-1 h-10 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[14px] font-semibold">Next: write the script</button>

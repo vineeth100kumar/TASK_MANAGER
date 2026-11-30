@@ -890,14 +890,15 @@ def _need_posts() -> Any:
     return _posts
 
 
-def post_format() -> dict:
-    """The script format, cut from the engine's own POST_FORMAT.md, plus a full example."""
+def post_format(shop: bool = False) -> dict:
+    """The script format, cut from the engine's own POST_FORMAT.md, plus a full example.
+    With shop true: the shop format (SHOP_FORMAT.md), the 8 studio templates and when to use each."""
     posts = _need_posts()
-    guide = (posts.ENGINE_DIR / "POST_FORMAT.md").read_text(encoding="utf-8")
+    guide = (posts.ENGINE_DIR / ("SHOP_FORMAT.md" if shop else "POST_FORMAT.md")).read_text(encoding="utf-8")
     m = re.search(r"<!-- PROMPT START -->(.*?)<!-- PROMPT END -->", guide, re.S)
     rules = (m.group(1) if m else guide).strip()
-    rules = re.sub(r"\n*NOW WRITE the script for the topic and facts below\.\s*$", "", rules).strip()
-    example = (posts.ENGINE_DIR / "example_script.md").read_text(encoding="utf-8")
+    rules = re.sub(r"\n*NOW WRITE the script for [^\n]*below\.\s*$", "", rules).strip()
+    example = (posts.ENGINE_DIR / ("example_shop_script.md" if shop else "example_script.md")).read_text(encoding="utf-8")
     return {"format": rules, "example": example, "styles": list(posts.STYLES), "sizes": list(posts.FORMATS)}
 
 
@@ -1463,8 +1464,8 @@ async def http_delete_drop(slug: str):
 
 
 @router.get("/posts/format")
-async def http_post_format():
-    return await _answer(post_format)
+async def http_post_format(shop: bool = False):
+    return await _answer(lambda: post_format(shop))
 
 
 @router.post("/posts/check")
@@ -1596,7 +1597,8 @@ web page to open or share with others, publish it with sage_drop_publish and giv
 To make an Instagram carousel post, read the script format with sage_post_format, write the script, check it with
 sage_post_check, then send it with sage_post_create: the Pi draws the slides, emails Vineeth when they're ready and
 gives back a link and the caption (wait for it with sage_post_get). A post can go into a content project only when
-that project has Use Auto Content switched on.
+that project has Use Auto Content switched on. For a shop (commercial) project call sage_post_format with shop true:
+it describes each of the 8 shop templates and when to use which.
 To make a vertical reel video, read sage_reel_format, check the script with sage_reel_check, send it with
 sage_reel_create (it takes minutes; poll sage_reel_get). sage_post_create and sage_reel_create review the script
 the moment it arrives: if it has errors nothing is queued and the reply has accepted false and a corrections list
@@ -1713,8 +1715,11 @@ def _tools() -> List[dict]:
         {"name": "sage_post_format", "description": "How to write a script for an Instagram carousel post: "
          "the header, every slide type and its fields, caption and hashtags, plus a full example. Read it before "
          "writing a script for sage_post_create. Includes how to ask for a free, credited stock photo "
-         "(an image slide with search: and a short description).",
-         "inputSchema": {"type": "object", "properties": {}}},
+         "(an image slide with search: and a short description). For a shop or commercial project send "
+         "shop: true: you get the shop format instead, with each of the 8 studio templates (hero, offer, "
+         "collection, details, proof, tip, byage, gift) described and when to use which.",
+         "inputSchema": {"type": "object", "properties": {"shop": {"type": "boolean", "description":
+             "True for a commercial / shop project: the shop templates guide"}}}},
         {"name": "sage_post_check", "description": "Check a post script without drawing it: every error and warning "
          "with its line and slide number, and the slides, caption and hashtags it found.",
          "inputSchema": {"type": "object", "required": ["script"], "properties": {"script": {"type": "string"}}}},
@@ -1903,7 +1908,7 @@ async def _call_tool(name: str, args: dict) -> dict:
     if name == "sage_drop_delete":
         return await delete_drop(args.get("id", ""))
     if name == "sage_post_format":
-        return post_format()
+        return post_format(bool(args.get("shop")))
     if name == "sage_post_check":
         return check_post(args)
     if name == "sage_post_create":

@@ -443,6 +443,17 @@ class ClaudeApiTests(unittest.TestCase):
         err, checked = call("sage_post_check", {"script": fmt["example"]})
         self.assertFalse(err, checked)
         self.assertTrue(checked["check"]["ok"])
+
+        # The shop format describes every studio template, and its example passes the check.
+        err, shop = call("sage_post_format", {"shop": True})
+        self.assertFalse(err, shop)
+        self.assertNotIn("PROMPT", shop["format"])
+        self.assertNotIn("NOW WRITE", shop["format"])
+        for t in ("hero", "offer", "collection", "details", "proof", "tip", "byage", "gift"):
+            self.assertIn(f"- {t} ", shop["format"])
+        err, checked = call("sage_post_check", {"script": shop["example"]})
+        self.assertFalse(err, checked)
+        self.assertTrue(checked["check"]["ok"], checked["check"]["issues"])
         err, bad = call("sage_post_check", {"script": fmt["example"] + "\n## chart\nheadline: Nothing to plot\n"})
         self.assertFalse(err)
         self.assertFalse(bad["check"]["ok"])

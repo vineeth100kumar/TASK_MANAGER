@@ -41,7 +41,10 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
   const at = (n: number) => !linear || step === n;
   const file = useRef<HTMLInputElement>(null);
   const picInput = useRef<HTMLInputElement>(null);
-  const [pics, setPics] = useState<File[]>([]);   // pictures added here; the script names them with image: lines
+  const [pics, setPics] = useState<File[]>([]);   // pictures added here (new post); the script names them with image: lines
+  const [onPi, setOnPi] = useState<string[]>([]);   // pictures a post being edited already has on the Pi
+  const slotInput = useRef<HTMLInputElement>(null);
+  const [slot, setSlot] = useState('');             // the script picture a single Add / Replace is for
 
   const projects = useMemo(
     () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent),
@@ -50,13 +53,17 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
 
   // Check a moment after typing stops.
   useEffect(() => {
+    if (edit) postsApi.pictures(edit.id).then(setOnPi).catch(() => {});
+  }, [edit?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     if (!script.trim()) { setCheck(null); return; }
     setChecking(true);
     const timer = setTimeout(() => {
-      postsApi.check(script, pics.length ? pics.map(f => f.name) : undefined).then(setCheck).catch(() => setCheck(null)).finally(() => setChecking(false));
+      postsApi.check(script, edit ? onPi : pics.length ? pics.map(f => f.name) : undefined).then(setCheck).catch(() => setCheck(null)).finally(() => setChecking(false));
     }, 600);
     return () => clearTimeout(timer);
-  }, [script, pics]);
+  }, [script, pics, onPi]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const paste = async () => {
     try {
@@ -79,11 +86,39 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
   const errors = check?.issues.filter(i => i.severity === 'ERROR') || [];
   const warnings = check?.issues.filter(i => i.severity !== 'ERROR') || [];
 
+  // Pictures: only as many as the script names. Each one can be removed or replaced on its own.
+  const named = check?.pictures || [];
+  const have = edit ? onPi : pics.map(f => f.name);
+  const stemOf = (x: string) => x.toLowerCase().replace(/\.[^.]+$/, '');
+  const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() || stemOf(a) === stemOf(b);
+  const extOf = (x: string) => (x.match(/\.[^.]+$/) || [''])[0];
+  const refresh = () => edit && postsApi.pictures(edit.id).then(setOnPi).catch(() => {});
+  const store = async (files: File[]) => {
+    if (!files.length) return;
+    try {
+      if (edit) { setOnPi(await postsApi.addPictures(edit.id, files)); }
+      else setPics(prev => [...prev.filter(p => !files.some(f => sameName(f.name, p.name))), ...files]);
+    } catch (e: any) { showToast(e.message || "Couldn't add the picture", 'error'); refresh(); }
+  };
+  const addMany = (files: File[]) => {
+    if (!named.length) { showToast('The script has no image: lines yet, so it needs no pictures.', 'info'); return; }
+    const fits = files.filter(f => named.some(n => sameName(n, f.name)));
+    const skipped = files.length - fits.length;
+    if (skipped) showToast(`${skipped} picture${skipped > 1 ? 's' : ''} skipped: the script doesn't name ${skipped > 1 ? 'them' : 'it'}.`, 'info');
+    store(fits);
+  };
+  const putOne = (slotName: string, f: File) =>
+    store([new File([f], extOf(slotName) ? slotName : slotName + extOf(f.name), { type: f.type })]);
+  const removeOne = async (name: string) => {
+    if (edit) {
+      try { setOnPi(await postsApi.removePicture(edit.id, name)); } catch (e: any) { showToast(e.message || "Couldn't remove it", 'error'); refresh(); }
+    } else setPics(prev => prev.filter(p => p.name !== name));
+  };
+
   const make = async () => {
     setBusy(true);
     try {
       if (edit) {
-        if (pics.length) await postsApi.replacePictures(edit.id, pics);
         const post = await postsApi.rerender(edit.id, { script, style: effectiveStyle, format: effectiveFormat });
         onMade(post.id);
       } else {
@@ -127,8 +162,8 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
               <Sparkles size={15} /> Try an example
             </button>
           )}
-          <button type="button" title="Download the script format guide (POST_FORMAT.md)"
-            onClick={() => downloadPostFormat().catch(() => showToast("Couldn't download the format guide.", 'error'))}
+          <button type="button" title="Download the script format guide (POST_FORMAT.md, or SHOP_FORMAT.md for a shop)"
+            onClick={() => downloadPostFormat(commercial).catch(() => showToast("Couldn't download the format guide.", 'error'))}
             className="flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white">
             <BookOpen size={15} /> Format guide
           </button>
@@ -145,18 +180,34 @@ export function NewPostScreen({ status, projectId = '', edit = null, onMade, onC
         />
         <div className="space-y-1.5">
           <button type="button" onClick={() => picInput.current?.click()} className="flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-black/[0.05] dark:bg-white/10 text-[13px] font-semibold text-gray-800 dark:text-gray-100">
-            Add pictures{pics.length ? ` (${pics.length})` : ''}
+            Add pictures{have.length ? ` (${have.length}/${named.length})` : ''}
           </button>
           <input ref={picInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden"
-            onChange={e => { setPics(Array.from(e.target.files || [])); e.target.value = ''; }} />
-          {(check?.pictures?.length || pics.length > 0) ? (
-            <ul className="text-[12px] space-y-0.5">
-              {(check?.pictures || []).map(n => {
-                const have = pics.some(f => f.name.toLowerCase() === n.toLowerCase() || f.name.toLowerCase().replace(/\.[^.]+$/, '') === n.toLowerCase().replace(/\.[^.]+$/, ''));
-                return <li key={n} className={have ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}>{have ? 'Added' : pics.length ? 'Missing' : 'Needs a picture'}: {n}</li>;
+            onChange={e => { addMany(Array.from(e.target.files || [])); e.target.value = ''; }} />
+          <input ref={slotInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) putOne(slot, f); }} />
+          {(named.length > 0 || have.length > 0) && (
+            <ul className="text-[12px] space-y-1">
+              {named.map(n => {
+                const mine = have.find(h => sameName(h, n));
+                return (
+                  <li key={n} className="flex items-center gap-2">
+                    <span className={`flex-1 min-w-0 truncate ${mine ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                      {mine ? 'Added' : have.length ? 'Missing' : 'Needs a picture'}: {n}
+                    </span>
+                    <button type="button" onClick={() => { setSlot(n); slotInput.current?.click(); }} className="h-6 px-2 rounded-full bg-black/[0.05] dark:bg-white/10 font-semibold">{mine ? 'Replace' : 'Add'}</button>
+                    {mine && <button type="button" onClick={() => removeOne(mine)} className="h-6 px-2 rounded-full bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 font-semibold">Remove</button>}
+                  </li>
+                );
               })}
+              {have.filter(h => !named.some(n => sameName(h, n))).map(h => (
+                <li key={h} className="flex items-center gap-2">
+                  <span className="flex-1 min-w-0 truncate text-gray-500">Not named in the script: {h}</span>
+                  <button type="button" onClick={() => removeOne(h)} className="h-6 px-2 rounded-full bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 font-semibold">Remove</button>
+                </li>
+              ))}
             </ul>
-          ) : null}
+          )}
         </div>
         <div className="flex items-center justify-between text-[12px] text-gray-400">
           <span>{script.length.toLocaleString()} / {(status?.maxScript || 60000).toLocaleString()} characters</span>
