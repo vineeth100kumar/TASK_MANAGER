@@ -50,3 +50,45 @@ describe('withVoice', () => {
     expect(withVoice(indented, 'am_michael')).toContain('  voice: am_michael');
   });
 });
+
+describe('fetchVideoChunked', () => {
+  const data = new Uint8Array(5 * 1024 * 1024).map((_, i) => (i * 31) % 251);
+  const total = data.length;
+  const rangeOf = (init?: RequestInit) => {
+    const m = /bytes=(\d+)-(\d+)/.exec(String((init?.headers as Record<string, string>)?.Range));
+    return { s: Number(m![1]), e: Math.min(Number(m![2]), total - 1) };
+  };
+  const slice = (s: number, e: number) =>
+    new Response(data.slice(s, e + 1), { status: 206, headers: { 'Content-Range': `bytes ${s}-${e}/${total}` } });
+  const same = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer()).every((b, i) => b === data[i]) && blob.size === total;
+
+  it('rejects a cached slice that is not the one asked for, and asks again past the cache', async () => {
+    const { fetchVideoChunked } = await import('./reels');
+    let stale = 0;
+    // A browser/relay cache that hands back the first slice for every Range unless told not to cache.
+    globalThis.fetch = (async (_u: any, init?: RequestInit) => {
+      const { s, e } = rangeOf(init);
+      if (init?.cache !== 'no-store' && s > 0) { stale++; return slice(0, 1023); }
+      return slice(s, e);
+    }) as typeof fetch;
+    const blob = await fetchVideoChunked('x', undefined, () => true);
+    expect(await same(blob)).toBe(true);
+    expect(stale).toBe(0);
+  });
+
+  it('shrinks the slice on a slow link instead of timing out on the same big one', async () => {
+    const { fetchVideoChunked } = await import('./reels');
+    globalThis.fetch = (async (_u: any, init?: RequestInit) => {
+      const { s, e } = rangeOf(init);
+      if (e - s + 1 > 600 * 1024) throw new DOMException('timed out', 'AbortError');   // a big slice never finishes
+      return slice(s, e);
+    }) as typeof fetch;
+    expect(await same(await fetchVideoChunked('x', undefined, () => true))).toBe(true);
+  });
+
+  it('refuses a 206 whose Content-Range starts somewhere else even when it cannot retry past it', async () => {
+    const { fetchVideoChunked } = await import('./reels');
+    globalThis.fetch = (async () => slice(0, 1023)) as typeof fetch;
+    await expect(fetchVideoChunked('x', undefined, () => true)).rejects.toThrow();
+  }, 20000);
+});
