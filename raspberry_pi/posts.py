@@ -874,8 +874,14 @@ COPIES_TIMEOUT = 300  # seconds for one post's JPEG copies
 async def _draw(post: dict, folder: Path, script_file: Path) -> int:
     argv = [sys.executable, "-m", "autocontent", "run", str(script_file), "--spec",
             "-o", str(folder / "out"), "--style", post["style"], "--format", post["format"]]
+    project = _project(post)
+    if project and project.get("contentKind") == "commercial":
+        # a shop post is always studio, with the shop's kit, whatever the script header says
+        post["style"] = "studio"
+        argv[argv.index("--style") + 1] = "studio"
+        argv.append("--force-style")
     if post.get("style") == "studio" or re.search(r"(?im)^\s*style\s*:\s*studio\b", post.get("script") or ""):
-        kit = brand_kit(_project(post))
+        kit = brand_kit(project) or {"name": (project or {}).get("name") or ""}
         if kit:
             brand_file = folder / "brand.json"
             brand_file.write_text(json.dumps(kit, ensure_ascii=False), encoding="utf-8")

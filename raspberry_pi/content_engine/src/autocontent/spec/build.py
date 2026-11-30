@@ -441,6 +441,7 @@ def build_from_spec(
     require_marker: bool = True,
     fetch_images: bool = True,
     studio_brand: Optional[Dict[str, Any]] = None,
+    force_style: bool = False,
 ) -> Tuple[Path, Dict[str, Any], List[SpecIssue]]:
     """Parse the spec file and write the deck folder. style/canvas_format/tag fill in only what
     the spec's front matter leaves out. Raises SpecError (writing nothing) if the spec has errors."""
@@ -456,6 +457,10 @@ def build_from_spec(
 
     brand = load_brand_config()
     meta = spec.meta
+    if force_style and style and meta.get("style") and meta["style"] != style:
+        # a shop (commercial) post always draws in the shop's style, whatever the script's header says
+        report(f"  The script asks for style {meta['style']}; this project always uses {style}.")
+        meta["style"] = style
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     title = meta.get("title") or spec_path.stem
     target = Path(out_dir) if out_dir else OUTPUT_DIR / f"{_slug(title)}_{timestamp}"
@@ -488,7 +493,7 @@ def build_from_spec(
         # this run's brand kit replaces the app-wide page name and handle (a shop's post never shows the app's own)
         data["brand"]["studio"] = studio_brand
         data["brand"]["page_name"] = studio_brand.get("name") or deck_brand["page_name"]
-        data["brand"]["handle"] = studio_brand.get("handle") or ""
+        data["brand"]["handle"] = studio_brand.get("handle") or meta.get("handle") or ""
         deck_brand = data["brand"]
     caption = with_photo_credits(_final_caption(spec, slides, deck_brand["handle"], brand.hashtags), slides)
     data["caption"] = caption

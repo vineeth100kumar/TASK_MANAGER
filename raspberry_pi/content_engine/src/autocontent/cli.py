@@ -159,6 +159,7 @@ def run(
     open_folder: bool = typer.Option(False, "--open", help="Open the output folder when done"),
     as_spec: bool = typer.Option(False, "--spec", help="Treat the file as a post spec even if it has no 'autocontent: post' header"),
     brand: Optional[Path] = typer.Option(None, "--brand", help="Brand kit JSON for the studio style (colours, fonts, logo, footer); for this run only"),
+    force_style: bool = typer.Option(False, "--force-style", help="--style wins over the script header's style"),
 ):
     """Generate Instagram carousel PNGs from a business report, or build one exactly from a post spec (.md)."""
     if not file_path.exists():
@@ -167,7 +168,7 @@ def run(
         _fail(f"Unsupported file type '{file_path.suffix}'.", f"Use one of: {', '.join(sorted(SUPPORTED_INPUTS))}")
     from .spec import is_spec_file
     if as_spec or is_spec_file(file_path):
-        _run_spec(file_path, style, format, tag, out, open_folder, require_marker=not as_spec, brand_file=brand)
+        _run_spec(file_path, style, format, tag, out, open_folder, require_marker=not as_spec, brand_file=brand, force_style=force_style)
         return
     style = style or "beige_grain"
     format = format or "portrait"
@@ -266,7 +267,8 @@ def _render_spec_deck(data: dict, out_folder: Path) -> list:
 
 
 def _run_spec(file_path: Path, style: Optional[str], canvas_format: Optional[str], tag: Optional[str],
-              out: Optional[Path], open_folder: bool, require_marker: bool = True, brand_file: Optional[Path] = None) -> None:
+              out: Optional[Path], open_folder: bool, require_marker: bool = True, brand_file: Optional[Path] = None,
+              force_style: bool = False) -> None:
     """`run` for a post spec: parse, check, write the deck folder, render, audit. No AI."""
     from .spec.build import build_from_spec, SpecError
     if style or canvas_format:
@@ -283,7 +285,8 @@ def _run_spec(file_path: Path, style: Optional[str], canvas_format: Optional[str
             _fail(f"Could not read the brand file {brand_file}: {e}")
     try:
         out_folder, data, issues = build_from_spec(file_path, out_dir=out, style=style, canvas_format=canvas_format,
-                                                   tag=tag, require_marker=require_marker, studio_brand=studio_brand)
+                                                   tag=tag, require_marker=require_marker, studio_brand=studio_brand,
+                                                   force_style=force_style)
     except SpecError as e:
         typer.secho("The post spec has errors; nothing was rendered:", fg=typer.colors.RED, err=True)
         _print_spec_issues([i for i in e.issues if i.severity == "ERROR"])
