@@ -40,7 +40,7 @@ title: <short title>
 style: grid_pill
 tag: "#topic"
 ---
-(style: grid_pill = white grid with a red pill; beige_grain = warm paper. Optional header lines: format: square, accent: blue or #1E6FE8, theme: dark for every slide, source: one source for the whole post, handle: "@page".)
+(style: grid_pill = white grid with a red pill; beige_grain = warm paper; studio = a shop's own brand look, see SHOP POSTS below: if the post is for a shop, store or business selling products, use style: studio and ONLY the shop slide types. Optional header lines: format: square, accent: blue or #1E6FE8, theme: dark for every slide, source: one source for the whole post, handle: "@page".)
 
 Then each slide starts with `## <type>` and has `field: value` lines, `- ` bullets or `1. ` numbered items.
 
@@ -64,7 +64,7 @@ When a slide needs a photo, write an `## image` slide with `search: <2 to 4 plai
 Only when the user gave you a picture, write `image: <it>` instead: a web link to a JPG, PNG or WEBP (not SVG), a Wikimedia Commons page or `File:Name.jpg`, or a web page with a main picture. If a picture cannot be fetched the slide is drawn as text and Sage says so (PICTURE PROBLEM).
 
 SHOP POSTS (only for a shop or business project: `style: studio` in the header; Sage uses it by itself for commercial projects, with the shop's own colours, fonts and logo)
-Use these 8 slide types instead of cover/point. No cover or cta slide is needed; one slide is a post. One line per field; `a | b | c` splits parts; prices are numbers (Sage writes ₹ and Indian commas); `series: Just in #14` adds a small top-right label.
+Use ONLY these 8 slide types (never cover, point, list, table, statement, compare or cta in a shop post: in studio they are drawn as plain text slides, not the shop templates). No cover or cta slide is needed; one slide is a post. One line per field; `a | b | c` splits parts; prices are numbers (Sage writes ₹ and Indian commas); `series: Just in #14` adds a small top-right label.
 ## hero        kicker, headline (up to 10 words), body (up to 22 words), image, price: 1499, sizes: 1y 2y 3yx 4y (x = sold out), facts: a | b | c (up to 3)
 ## offer       kicker, headline, image, price: 699 -> 549 (the arrow is required), until: Till 9:30 PM, legal, cta
 ## collection  headline, 2 to 4 lines `item: picture.jpg | Name | price | note`, bundle: 7597 -> 6499, ribbon
