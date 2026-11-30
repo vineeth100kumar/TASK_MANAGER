@@ -63,6 +63,18 @@ PICTURES (free, copyright-free photos found and credited for you)
 When a slide needs a photo, write an `## image` slide with `search: <2 to 4 plain words describing the picture>` (e.g. `search: street food stall night`). Sage finds a free photo (Unsplash, Pexels, Pixabay or Wikimedia Commons), puts "Photo by NAME on SOURCE" on the slide and adds a "Photo credits" line to the caption. Describe things, places and scenes, not people, brands, logos or text; those are hidden. Use 1 to 3 picture slides per post. Never invent a file name or link.
 Only when the user gave you a picture, write `image: <it>` instead: a web link to a JPG, PNG or WEBP (not SVG), a Wikimedia Commons page or `File:Name.jpg`, or a web page with a main picture. If a picture cannot be fetched the slide is drawn as text and Sage says so (PICTURE PROBLEM).
 
+SHOP POSTS (only for a shop or business project: `style: studio` in the header; Sage uses it by itself for commercial projects, with the shop's own colours, fonts and logo)
+Use these 8 slide types instead of cover/point. No cover or cta slide is needed; one slide is a post. One line per field; `a | b | c` splits parts; prices are numbers (Sage writes ₹ and Indian commas); `series: Just in #14` adds a small top-right label.
+## hero        kicker, headline (up to 10 words), body (up to 22 words), image, price: 1499, sizes: 1y 2y 3yx 4y (x = sold out), facts: a | b | c (up to 3)
+## offer       kicker, headline, image, price: 699 -> 549 (the arrow is required), until: Till 9:30 PM, legal, cta
+## collection  headline, 2 to 4 lines `item: picture.jpg | Name | price | note`, bundle: 7597 -> 6499, ribbon
+## details     headline, image, then EITHER `tag: 62%,42% | Name | price` (1-4 pins on the picture) OR `spec: 7 days | battery` (2-4); optional swatch: #c81d63 | Fuchsia, sizes, price
+## proof       quote (up to 25 words), author, who, stars: 5, image (optional face)
+## tip         kicker, headline, 2 to 4 lines `step: Title | one short line` (line up to 14 words), image (optional), save
+## byage       headline, age: 6-12m (must be one of ages: 0-3m, 3-6m, 6-12m, 1-2y, 2-4y), exactly 3 `item:` lines (picture | name | price), note
+## gift        headline, exactly 2 `item:` lines (picture | name | price | note), ribbon
+Pictures are the shop's own photos: write `image: lavender-dress.jpg` and the user adds that file with the post. Use exactly the file names you were given; never invent one. Without a given photo use `search: <words>` (free stock). Photos stay in full colour.
+
 EXPLAINER DIAGRAMS AND OBJECTS (optional; one or two slides per post, never on a cover)
 When the idea is "how many of a set", "steps in order", "what is left after each stage", "where it breaks" or "how big vs how big", draw it. Put a `diagram:` block on a `statement` or `point` slide with a short headline (5 words or fewer), `align: top` and no bullets, as the LAST lines of the slide. The diagram fills the room under the headline.
 diagram: waffle
@@ -212,6 +224,22 @@ that does not fit): headlines 6 to 10 words, bullets and list items under 12 wor
   `halftone`...), `dot_size`, `duotone: accent`, `tint: blue 30%`, `focus: top`, `fit: contain`,
   `rounded: large`, `border: thick accent`, `text_position: above | below`. Pictures have no border unless
   a slide asks for one; `filter: none` keeps a picture's original colours.
+
+### Your own pictures and shop posts (studio style)
+
+- New post > **Add pictures**: pick the photo files. Every `image:` / `photo:` / `picture:` line that is a plain
+  file name (no folder, no link) should match one of them; the match ignores capitals and a missing extension
+  (`milk-cup` matches `Milk-Cup.JPG`) and the file is saved under the script's spelling. JPG, PNG or WEBP, 15 MB
+  each, 20 at a time. A name with no matching upload is an error (`PICTURE_MISSING`); an upload no line uses is a
+  warning (`PICTURE_UNUSED`). Optional `alt:` says what the photo shows.
+- When a post is marked posted, its uploaded pictures and any stock/downloaded pictures it used are deleted (the
+  slides and the script stay). To redraw it later, add the pictures again.
+- `style: studio` has 8 slide types for shops: `hero`, `offer`, `collection`, `details`, `proof`, `tip`, `byage`,
+  `gift` (see "SHOP POSTS" in the prompt above for their fields). In grid_pill or beige_grain they are drawn as a
+  plain picture/text slide with a `STUDIO_ONLY` warning. The older types (`point`, `list`, `stat`, `quote`,
+  `table`, `chart`, `compare`, `cta`, `image`) also work in studio, drawn plainly on the shop's colour.
+- The shop's colours, font pair, logo, footer line, WhatsApp text and handle come from the project's Brand kit
+  (project form, commercial projects). The logo is used exactly as uploaded.
 
 ### Explainer diagrams and objects
 

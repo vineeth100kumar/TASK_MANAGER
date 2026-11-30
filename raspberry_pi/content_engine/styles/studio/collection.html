@@ -1,0 +1,12 @@
+{% extends "_base.html" %}
+{% block main %}
+  <h1 data-fit="972,190,48,84">{{ st.headline }}</h1>
+  <div class="grid n{{ st.opts|length }}">
+    {% for it in st.opts %}
+    <div class="opt"><div class="pic">{% if it.url %}<img src="{{ it.url }}" alt="">{% else %}<div class="placeholder">Picture needed</div>{% endif %}</div>
+      <b>{{ it.name }}</b>{% if it.price %}<span class="p">{{ it.price }}</span>{% endif %}{% if it.note %}<small>{{ it.note }}</small>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% if st.ribbon %}<div class="ribbon">{{ st.ribbon }}</div>{% endif %}
+  {% if st.bundle and st.bundle.now %}<div class="bundle"><span>{{ st.kicker or 'Take them together' }}</span><span class="p">{% if st.bundle.was %}<s>{{ st.bundle.was }}</s>{% endif %}{{ st.bundle.now }}</span></div>{% endif %}
+{% endblock %}

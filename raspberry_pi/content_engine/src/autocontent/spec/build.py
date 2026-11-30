@@ -235,13 +235,59 @@ def _apply_credit(s: Dict[str, Any], file_name: str) -> None:
         s.pop("_source_default", None)
 
 
+def _collect_studio_pictures(s: Dict[str, Any], n: int, assets: Path, base_dirs: List[Path], fetch: bool) -> List[SpecIssue]:
+    """Pictures of a studio slide (its image: and each item's picture): stored in the deck's assets folder in full
+    colour. One that cannot be found leaves a placeholder and a warning; the slide is still drawn."""
+    from .studio import picture_refs
+    issues: List[SpecIssue] = []
+    if not s.get("image") and s.get("image_search"):
+        query = s["image_search"]
+        if fetch or stock.pick_for(query):
+            report(f"Finding a free picture for '{query}'...")
+            found, why = stock.resolve_search(query)
+            if found:
+                s["image"] = found["name"]
+            else:
+                issues.append(SpecIssue("WARN", "IMAGE_SEARCH_FAILED", f"No picture could be fetched for '{query}': {why}.",
+                                        slide=n, field="search", hint="Add your own picture with  image: <file name>."))
+    for where, ref in picture_refs(s):
+        stem = assets / (f"slide_{n:02d}" if where == "image" else f"slide_{n:02d}_{where.split(':')[1]}")
+        try:
+            assets.mkdir(parents=True, exist_ok=True)
+            if is_remote_ref(ref):
+                report(f"Getting the picture for slide {n} from its link...")
+                dest = _store_image(_download(ref), stem)
+            else:
+                src = resolve_image(ref, base_dirs)
+                if src is None:
+                    raise FileNotFoundError("file not found (looked in the post's pictures, its folder and the shared images folder)")
+                dest = _store_image(src, stem)
+                from ..settings import IMAGES_DIR
+                if src.parent.resolve() == Path(IMAGES_DIR).resolve():
+                    report(f"PICTURE USED: {src.name}")
+        except Exception as e:
+            issues.append(SpecIssue("WARN", "IMAGE_FAILED", f"Could not get the picture {ref}: {e}. The slide shows a 'picture needed' box.",
+                                    slide=n, field="image", hint="Add the picture with the post, or name a file that exists."))
+            dest = None
+        if where == "image":
+            s["image"] = f"assets/{dest.name}" if dest else ""
+        else:
+            idx = int(where.split(":")[1])
+            s["opts"][idx]["pic"] = f"assets/{dest.name}" if dest else ""
+    return issues
+
+
 def collect_images(slides: List[Dict[str, Any]], out_dir: Path, base_dirs: List[Path], fetch: bool = True) -> List[SpecIssue]:
     """Copy (or download) each image slide's picture into out_dir/assets and point the slide at it.
     A slide with `search:` and no picture gets a free stock photo (the remembered pick, else the best new
     one) when fetch is on; if that fails it keeps a placeholder and says why."""
     issues: List[SpecIssue] = []
     assets = out_dir / "assets"
+    from .studio import STUDIO_TYPES
     for n, s in enumerate(slides, start=1):
+        if s.get("type") in STUDIO_TYPES:
+            issues += _collect_studio_pictures(s, n, assets, base_dirs, fetch)
+            continue
         ref = (s.get("image") or "").strip()
         if s.get("type") == "image" and not ref and s.get("image_search"):
             query = s["image_search"]
@@ -275,6 +321,9 @@ def collect_images(slides: List[Dict[str, Any]], out_dir: Path, base_dirs: List[
                 if src is None:
                     raise FileNotFoundError(f"file not found (looked in the spec's folder, its images folder and the app's images folder)")
                 dest = _store_image(src, stem)
+                from ..settings import IMAGES_DIR
+                if src.parent.resolve() == Path(IMAGES_DIR).resolve():
+                    report(f"PICTURE USED: {src.name}")      # Sage reads this line to know which shared pictures a post used
         except Exception as e:
             if s.get("image_prompt"):
                 # No picture yet: the slide shows a placeholder with its prompt (the audit refuses to pass it)
@@ -391,6 +440,7 @@ def build_from_spec(
     tag: Optional[str] = None,
     require_marker: bool = True,
     fetch_images: bool = True,
+    studio_brand: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Path, Dict[str, Any], List[SpecIssue]]:
     """Parse the spec file and write the deck folder. style/canvas_format/tag fill in only what
     the spec's front matter leaves out. Raises SpecError (writing nothing) if the spec has errors."""
@@ -413,6 +463,17 @@ def build_from_spec(
 
     slides = [dict(s) for s in spec.slides]
     issues = list(spec.issues)
+    final_style = meta.get("style") or style or "grid_pill"
+    if final_style != "studio":
+        from .studio import STUDIO_TYPES, studio_fallback
+        for i, sl in enumerate(slides, start=1):
+            if sl.get("type") in STUDIO_TYPES:
+                issues.append(SpecIssue("WARN", "STUDIO_ONLY", f"The {sl['type']} slide is only drawn as designed in the studio style; "
+                                        f"in {final_style} it is a plain picture/text slide.", slide=i,
+                                        line=spec.slide_lines[i - 1] if i <= len(spec.slide_lines) else None,
+                                        hint="Use the studio style (commercial projects use it by default)."))
+                slides[i - 1] = {**studio_fallback(sl), **{k: v for k, v in sl.items() if k in ("theme", "align")}}
+                report(f"  STUDIO_ONLY: slide {i} ({sl['type']}) drawn plainly in {final_style}")
     img_issues = collect_images(slides, target, _image_dirs(spec.base_dir), fetch=fetch_images)
     if any(i.severity == "ERROR" for i in img_issues):
         raise SpecError(issues + img_issues)
@@ -423,6 +484,12 @@ def build_from_spec(
 
     data = _assemble_deck(spec, slides, brand, title, timestamp, spec_path.name, style, canvas_format, tag)
     deck_brand = data["brand"]
+    if studio_brand:
+        # this run's brand kit replaces the app-wide page name and handle (a shop's post never shows the app's own)
+        data["brand"]["studio"] = studio_brand
+        data["brand"]["page_name"] = studio_brand.get("name") or deck_brand["page_name"]
+        data["brand"]["handle"] = studio_brand.get("handle") or ""
+        deck_brand = data["brand"]
     caption = with_photo_credits(_final_caption(spec, slides, deck_brand["handle"], brand.hashtags), slides)
     data["caption"] = caption
 

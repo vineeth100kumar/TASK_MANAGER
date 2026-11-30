@@ -17,6 +17,10 @@ export interface Project {
   key: string;
   /** On: this content project has a Posts tab and makes slides with Auto Content (see posts.ts). */
   autoContent?: boolean;
+  /** Content projects only. Absent means personal. Commercial projects make posts only. */
+  contentKind?: 'personal' | 'commercial';
+  /** Commercial content projects: colours, fonts and text for the studio post style. The logo file itself lives on the Pi. */
+  brand?: BrandKit;
   /** ISO time the project was marked complete; null/absent = active. */
   completedAt?: string | null;
   type?: string; // technical | nontech | content | other | a custom name; see projectTypes.ts
@@ -333,4 +337,13 @@ export interface Idea {
   lifeContext?: LifeContext;
   createdAt: string;
   updatedAt: string;
+}
+
+export type BrandFontPair = 'rounded' | 'warm-serif' | 'editorial' | 'fashion' | 'sport' | 'tech';
+export interface BrandKit {
+  bg: string; ink: string; accent: string; soft: string;
+  fontPair: BrandFontPair;
+  footer?: string; whatsapp?: string; handle?: string;
+  /** The uploaded logo (kept on the Pi exactly as uploaded). Only replaced by a new upload. */
+  logo?: { file: string; v: number; w: number; h: number };
 }

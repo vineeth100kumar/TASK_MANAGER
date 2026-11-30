@@ -1,0 +1,11 @@
+{% extends "_base.html" %}
+{% block main %}
+  <div class="blob" style="right:-260px;top:-120px;width:640px;height:640px"></div>
+  {% if st.kicker %}<div class="kicker">{{ st.kicker }}</div>{% endif %}
+  {% if st.number %}<div class="num">{{ st.number }}</div>{% endif %}
+  {% if st.headline %}<h1 data-fit="972,{{ 360 if st.image_url else 520 }},48,100">{{ st.headline }}</h1>{% endif %}
+  {% if st.image_url %}<div class="card cover"><img src="{{ st.image_url }}" alt="{{ st.alt }}"></div>{% endif %}
+  {% if st.body %}<div class="txt">{{ st.body }}</div>{% endif %}
+  {% if st.bullets %}<ul>{% for b in st.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+  {% if st.author %}<div class="by">— {{ st.author }}</div>{% endif %}
+{% endblock %}

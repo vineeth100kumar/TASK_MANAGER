@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_PROJECT, columnOf, countPieces, inScope, isApproved, moveToDay, scopeProjectId, weekStart, type Piece } from './contentPieces';
+import { NO_PROJECT, columnOf, countPieces, inScope, inSide, isApproved, moveToDay, scopeProjectId, sideOfProject, weekStart, type Piece } from './contentPieces';
 
 const piece = (over: Partial<Piece>): Piece => ({
   kind: 'post', id: 'a', title: 't', status: 'done', scheduledFor: null, posted: false, wontPost: false, archived: false, review: 'approved', projectId: null, createdAt: '', ...over,
@@ -71,5 +71,22 @@ describe('content scope', () => {
     expect(inScope('p1', NO_PROJECT)).toBe(false);
     expect(inScope('p1', '')).toBe(true);
     expect(inScope(null, 'p1')).toBe(true); // the Pi already filtered a real project
+  });
+});
+
+describe('content side', () => {
+  const projects = [{ id: 'a' }, { id: 'b', contentKind: 'commercial' as const }, { id: 'c', contentKind: 'personal' as const }];
+  it('reads a project with no kind as personal', () => {
+    expect(sideOfProject(undefined)).toBe('personal');
+    expect(sideOfProject(projects[0])).toBe('personal');
+    expect(sideOfProject(projects[1])).toBe('commercial');
+  });
+  it('puts no project and unknown projects on the personal side only', () => {
+    expect(inSide(null, 'personal', projects)).toBe(true);
+    expect(inSide(null, 'commercial', projects)).toBe(false);
+    expect(inSide('zzz', 'personal', projects)).toBe(true);
+    expect(inSide('b', 'commercial', projects)).toBe(true);
+    expect(inSide('b', 'personal', projects)).toBe(false);
+    expect(inSide('c', 'personal', projects)).toBe(true);
   });
 });

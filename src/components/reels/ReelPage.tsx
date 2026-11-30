@@ -181,7 +181,7 @@ export function ReelPage({ reelId, onBack, onEdit, onDeleted }: Props) {
             {reel.madeIn ? ` · made in ${Math.round(reel.madeIn)}s` : ''}
             {reel.posted ? ' · Posted' : ''}
           </p>
-          {!reel.archived && <div className="mt-2"><ProjectLink projectId={reel.projectId} onChange={async id => { setReel(await reelsApi.setProject(reel.id, id)); }} /></div>}
+          {!reel.archived && <div className="mt-2"><ProjectLink kind="reel" projectId={reel.projectId} onChange={async id => { setReel(await reelsApi.setProject(reel.id, id)); }} /></div>}
         </div>
         {reel.archived ? (
           <span className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[12px] font-semibold bg-gray-200 text-gray-600 dark:bg-white/10 dark:text-gray-300">
@@ -277,7 +277,7 @@ export function ReelPage({ reelId, onBack, onEdit, onDeleted }: Props) {
           )}
 
           <div className="flex justify-center">
-            {reel.media ? <video
+            {reel.archivedIn ? <p className="text-[14px] text-gray-700 dark:text-gray-200"><b>Files packed into weekly archive</b> {reel.archivedIn}. The script and caption are kept here.</p> : reel.media ? <video
               key={stamp}
               src={videoUrl(reel)}
               poster={posterUrl(reel)}

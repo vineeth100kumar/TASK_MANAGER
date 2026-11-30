@@ -43,6 +43,8 @@ export interface Post {
   seconds: number | null;
   review?: 'pending' | 'approved' | 'rejected';
   archived?: boolean;
+  /** Name of the weekly zip its slides were packed into on the Pi (the originals are deleted). */
+  archivedIn?: string;
   archivedAt?: string | null;
   posted: boolean;
   postedAt: string | null;
@@ -85,9 +87,11 @@ export interface ScriptCheck {
   title: string;
   style: string;
   format: string;
+  /** File names the script asks for with image:/photo: lines. */
+  pictures?: string[];
 }
 
-export const STYLE_LABELS: Record<string, string> = { grid_pill: 'Grid pill', beige_grain: 'Beige grain' };
+export const STYLE_LABELS: Record<string, string> = { grid_pill: 'Grid pill', beige_grain: 'Beige grain', studio: 'Studio (shop)' };
 export const FORMAT_LABELS: Record<string, string> = { portrait: 'Portrait 4:5', square: 'Square 1:1' };
 
 export const postsAvailable = (): boolean => Boolean(piBackendUrl());
@@ -108,7 +112,21 @@ export const postsApi = {
   list: (projectId = '', archived = false) =>
     call<{ status: MakerStatus; posts: Post[] }>(`/api/posts?${projectId ? `projectId=${enc(projectId)}&` : ''}archived=${archived ? 'true' : 'false'}`),
   status: () => call<{ status: MakerStatus }>('/api/posts/status').then(d => d.status),
-  check: (script: string) => call<{ check: ScriptCheck }>('/api/posts/check', { method: 'POST', body: JSON.stringify({ script }) }).then(d => d.check),
+  check: (script: string, pictures?: string[], postId?: string) =>
+    call<{ check: ScriptCheck }>('/api/posts/check', { method: 'POST', body: JSON.stringify({ script, ...(pictures ? { pictures } : {}), ...(postId ? { postId } : {}) }) }).then(d => d.check),
+  /** New post with uploaded pictures (multipart). The Pi saves each under the name the script uses. */
+  createWithPictures: (body: { script: string; style?: string; format?: string; projectId?: string; scheduledFor?: string }, files: File[]) => {
+    const f = new FormData();
+    Object.entries(body).forEach(([k, v]) => { if (v) f.append(k, v); });
+    files.forEach(x => f.append('pictures', x, x.name));
+    return call<{ post: Post }>('/api/posts/with-pictures', { method: 'POST', body: f }).then(d => d.post);
+  },
+  /** Replace a post's uploaded pictures, then redraw it. */
+  replacePictures: (id: string, files: File[]) => {
+    const f = new FormData();
+    files.forEach(x => f.append('pictures', x, x.name));
+    return call<{ pictures: string[] }>(`/api/posts/${enc(id)}/pictures`, { method: 'PUT', body: f }).then(d => d.pictures);
+  },
   create: (body: { script: string; title?: string; style?: string; format?: string; projectId?: string; scheduledFor?: string }) =>
     call<{ post: Post }>('/api/posts', { method: 'POST', body: JSON.stringify(body) }).then(d => d.post),
   get: (id: string) => call<{ post: Post; status: MakerStatus }>(`/api/posts/${enc(id)}`),

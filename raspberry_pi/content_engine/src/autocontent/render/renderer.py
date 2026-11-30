@@ -349,6 +349,9 @@ class SlideRenderer:
     ) -> str:
         """The slide's HTML before layout. asset_url(kind, path) -> URL lets the editor link
         fonts and textures instead of inlining them; by default they are inlined as data URLs."""
+        if self.style_name == "studio":
+            from .studio import build_html as studio_html
+            return studio_html(self, slide, brand)
         slide_n = slide.get("n", 1)
         slide_type = slide.get("type", "point")
         slide_seed = seed + slide_n
@@ -623,6 +626,9 @@ class SlideRenderer:
         """Auto-fit and anchoring scripts for this slide, in order, as (js, label) pairs.
         A step with a label must return {success: true}; otherwise the slide failed to fit.
         The last step applies the editor's per-element overrides, if any."""
+        if self.style_name == "studio":
+            from .studio import layout_steps as studio_steps
+            return studio_steps()
         slide_type = slide.get("type", "point")
         is_sq = (self.canvas_format == "square")
         preset = CANVAS_FORMATS.get(self.canvas_format, CANVAS_FORMATS["portrait"])

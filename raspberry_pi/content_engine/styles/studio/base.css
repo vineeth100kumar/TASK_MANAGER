@@ -1,0 +1,142 @@
+/* Studio style. Colours and fonts come only from the variables the renderer sets from the brand:
+   --bg --ink --accent --soft --font-display --font-body --display-weight --display-case.
+   Sizes are for a 1080 px wide canvas (the previews were 432 px: multiply by 2.5). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: var(--canvas-width, 1080px); height: var(--canvas-height, 1350px);
+  background: var(--bg); color: var(--ink); position: relative; overflow: hidden;
+  font-family: var(--font-body), 'Inter', sans-serif; font-weight: 500; -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; padding: 50px 54px 44px;
+}
+img { display: block; }
+em { font-style: normal; color: var(--accent); }
+.top { height: 62px; flex: none; display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 5; }
+.logo { height: 62px; display: flex; align-items: center; }
+.logo img { height: 44px; width: auto; max-width: 420px; object-fit: contain; }
+.logo.pill { background: #fff; border-radius: 40px; padding: 0 20px; }
+.logo .name { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 46px; letter-spacing: .01em; line-height: 1; }
+.series { background: var(--ink); color: var(--bg); border-radius: 40px; padding: 11px 26px; font-weight: 800; font-size: 25px; letter-spacing: .1em; text-transform: uppercase; }
+.main { flex: 1; min-height: 0; position: relative; margin: 22px 0 14px; }
+.foot { height: 74px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; font-weight: 600; font-size: 27px; position: relative; z-index: 5; }
+.foot .cta { background: var(--accent); color: #fff; border-radius: 44px; padding: 16px 30px; font-weight: 800; font-size: 28px; white-space: nowrap; }
+h1, .display { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: -.01em; line-height: 1.04; }
+.kicker { font-weight: 800; font-size: 30px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+.card { background: #fff; border-radius: 44px; padding: 24px; box-shadow: 0 24px 56px rgba(0,0,0,.16); overflow: hidden; }
+.card img { width: 100%; height: 100%; object-fit: contain; border-radius: 26px; }
+.card.cover img { object-fit: cover; }
+.blob { position: absolute; border-radius: 50%; background: var(--soft); z-index: 0; }
+.chip { display: inline-block; background: #fff; border-radius: 40px; padding: 10px 24px; font-weight: 800; font-size: 28px; }
+.chip.off { opacity: .45; text-decoration: line-through; }
+.chip.hot { background: var(--ink); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 12px; }
+.price { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); color: var(--accent); line-height: 1; }
+.price s { color: var(--ink); opacity: .55; font-weight: 500; }
+.placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(45deg, #f1f1f1, #f1f1f1 18px, #e6e6e6 18px, #e6e6e6 36px); color: #777; font-weight: 800; font-size: 30px; border-radius: 26px; text-align: center; padding: 20px; }
+
+/* hero */
+.t-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.t-hero .col { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 28px; }
+.t-hero h1 { font-size: 100px; }
+.t-hero .info { font-size: 34px; line-height: 1.4; }
+.t-hero .price { font-size: 110px; }
+.t-hero .facts { display: flex; flex-direction: column; gap: 10px; font-weight: 700; font-size: 29px; }
+.t-hero .facts span::before { content: "✓  "; color: var(--accent); }
+.t-hero .card { position: relative; z-index: 2; align-self: center; width: 100%; height: 86%; transform: rotate(4deg); }
+.t-hero .blob { right: -200px; top: 12%; width: 800px; height: 800px; }
+
+/* offer */
+.t-offer { display: flex; flex-direction: column; }
+.t-offer h1 { font-size: 96px; margin-bottom: 20px; position: relative; z-index: 2; }
+.t-offer .stage { position: relative; flex: 1; min-height: 0; }
+.t-offer .blob { left: -160px; bottom: -220px; width: 760px; height: 760px; }
+.t-offer .card { position: absolute; left: 14%; right: 0; top: 0; bottom: 70px; transform: rotate(-3deg); z-index: 2; }
+.t-offer .badge { position: absolute; left: 0; top: 40px; z-index: 4; width: 330px; height: 330px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 20px 44px rgba(0,0,0,.25); }
+.t-offer .badge s { font-size: 46px; opacity: .8; font-weight: 600; }
+.t-offer .badge b { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 112px; line-height: 1.02; }
+.t-offer .until { position: absolute; left: 0; bottom: 0; z-index: 4; background: #fff; border-radius: 44px; padding: 16px 32px; font-weight: 800; font-size: 32px; }
+.t-offer .legal { position: absolute; right: 0; bottom: 8px; font-size: 22px; opacity: .65; z-index: 4; max-width: 520px; text-align: right; }
+
+/* collection and gift */
+.t-collection, .t-gift { display: flex; flex-direction: column; gap: 26px; }
+.t-collection h1, .t-gift h1 { font-size: 84px; position: relative; z-index: 2; }
+.t-collection .grid, .t-gift .grid { flex: 1; min-height: 0; display: grid; gap: 24px; position: relative; z-index: 2; }
+.t-collection .grid.n2, .t-gift .grid.n2 { grid-template-columns: 1fr 1fr; }
+.t-collection .grid.n3 { grid-template-columns: 1fr 1fr 1fr; }
+.t-collection .grid.n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.opt { background: #fff; border-radius: 40px; padding: 22px; box-shadow: 0 20px 44px rgba(0,0,0,.13); display: flex; flex-direction: column; min-height: 0; }
+.opt .pic { flex: 1; min-height: 0; }
+.opt .pic img { width: 100%; height: 100%; object-fit: contain; }
+.opt b { font-size: 31px; margin-top: 12px; line-height: 1.2; }
+.opt .p { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 50px; color: var(--accent); line-height: 1.1; }
+.opt small { font-size: 25px; opacity: .7; line-height: 1.25; }
+.t-gift .grid .opt:nth-child(1) { transform: rotate(-2deg); }
+.t-gift .grid .opt:nth-child(2) { transform: rotate(2deg); }
+.ribbon { background: var(--soft); border-radius: 36px; padding: 24px 32px; font-weight: 800; font-size: 34px; text-align: center; position: relative; z-index: 2; }
+.bundle { display: flex; align-items: center; justify-content: space-between; gap: 20px; background: var(--ink); color: #fff; border-radius: 36px; padding: 24px 36px; font-weight: 800; font-size: 32px; position: relative; z-index: 2; }
+.bundle .p { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 62px; color: var(--soft); }
+.bundle s { opacity: .6; font-size: 36px; margin-right: 14px; font-weight: 500; }
+
+/* details */
+.t-details { display: flex; flex-direction: column; gap: 24px; }
+.t-details h1 { font-size: 84px; position: relative; z-index: 2; }
+.t-details .shot { position: relative; flex: 1; min-height: 0; z-index: 2; }
+.t-details .shot .card { position: absolute; inset: 0; }
+.t-details .pin { position: absolute; transform: translate(-14px, -14px); z-index: 4; display: flex; align-items: center; gap: 10px; }
+.t-details .pin i { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 6px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,.3); flex: none; }
+.t-details .pin span { background: var(--ink); color: #fff; border-radius: 30px; padding: 8px 18px; font-weight: 800; font-size: 25px; white-space: nowrap; }
+.t-details .specs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; position: relative; z-index: 2; }
+.t-details .spec { background: #fff; border-radius: 30px; padding: 18px 26px; box-shadow: 0 12px 28px rgba(0,0,0,.1); }
+.t-details .spec b { display: block; font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 52px; color: var(--accent); line-height: 1.1; }
+.t-details .spec span { font-size: 26px; opacity: .75; }
+.t-details .row { display: flex; align-items: center; gap: 30px; flex-wrap: wrap; position: relative; z-index: 2; }
+.t-details .row .price { font-size: 78px; }
+.t-details .sw { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 25px; }
+.t-details .sw i { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+
+/* proof */
+.t-proof { display: flex; flex-direction: column; justify-content: center; gap: 34px; }
+.t-proof .stars { font-size: 76px; color: var(--accent); letter-spacing: .1em; line-height: 1; }
+.t-proof .stars .off { opacity: .25; }
+.t-proof blockquote { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 92px; line-height: 1.08; position: relative; z-index: 2; }
+.t-proof .by { display: flex; align-items: center; gap: 28px; position: relative; z-index: 2; }
+.t-proof .by .card { width: 190px; height: 190px; border-radius: 50%; padding: 8px; flex: none; }
+.t-proof .by .card img { border-radius: 50%; object-fit: cover; }
+.t-proof .by b { font-size: 40px; display: block; }
+.t-proof .by span { font-size: 29px; opacity: .75; }
+.t-proof .blob { right: -240px; top: -80px; width: 760px; height: 760px; }
+
+/* tip */
+.t-tip { display: flex; flex-direction: column; gap: 22px; }
+.t-tip h1 { font-size: 88px; position: relative; z-index: 2; }
+.t-tip .body { flex: 1; min-height: 0; display: flex; gap: 30px; position: relative; z-index: 2; }
+.t-tip ol { list-style: none; display: flex; flex-direction: column; justify-content: center; gap: 40px; flex: 1; }
+.t-tip li { display: grid; grid-template-columns: 78px 1fr; gap: 22px; align-items: start; }
+.t-tip li i { font-style: normal; width: 74px; height: 74px; border-radius: 50%; background: var(--soft); font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 44px; display: flex; align-items: center; justify-content: center; }
+.t-tip li b { display: block; font-size: 40px; line-height: 1.15; }
+.t-tip li span { font-size: 32px; line-height: 1.35; opacity: .85; }
+.t-tip .card { width: 330px; align-self: center; height: 70%; transform: rotate(4deg); flex: none; }
+.t-tip .save { font-weight: 800; font-size: 29px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+
+/* byage */
+.t-byage { display: flex; flex-direction: column; gap: 26px; }
+.t-byage h1 { font-size: 84px; position: relative; z-index: 2; }
+.t-byage .row { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; position: relative; z-index: 2; }
+.t-byage .opt { text-align: center; padding: 18px; }
+.t-byage .opt b { font-size: 29px; }
+.t-byage .opt .p { font-size: 44px; }
+.t-byage .chart { background: #fff; border-radius: 34px; padding: 24px 28px; position: relative; z-index: 2; }
+.t-byage .chart .t { font-weight: 800; font-size: 24px; letter-spacing: .14em; opacity: .6; margin-bottom: 12px; }
+.t-byage .bar { display: grid; gap: 10px; text-align: center; font-weight: 800; font-size: 33px; }
+.t-byage .bar div { background: var(--bg); border-radius: 22px; padding: 14px 4px; }
+.t-byage .bar div.on { background: var(--accent); color: #fff; }
+.t-byage .note { font-weight: 700; font-size: 29px; position: relative; z-index: 2; }
+
+/* the older slide types, drawn plainly on the brand background */
+.t-plain { display: flex; flex-direction: column; justify-content: center; gap: 30px; }
+.t-plain h1 { font-size: 100px; position: relative; z-index: 2; }
+.t-plain .num { font-family: var(--font-display), sans-serif; font-weight: var(--display-weight); font-size: 260px; line-height: .95; color: var(--accent); }
+.t-plain .txt { font-size: 40px; line-height: 1.4; position: relative; z-index: 2; }
+.t-plain ul { list-style: none; display: flex; flex-direction: column; gap: 18px; font-size: 38px; line-height: 1.3; position: relative; z-index: 2; }
+.t-plain li::before { content: "●  "; color: var(--accent); font-size: 26px; }
+.t-plain .card { height: 520px; flex: none; position: relative; z-index: 2; }
+.t-plain .by { font-weight: 800; font-size: 32px; color: var(--accent); }

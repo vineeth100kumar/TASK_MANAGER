@@ -791,6 +791,7 @@ async def startup_event():
     _background(google_sheets_backup_worker())
     _background(notifier.scheduler())
     _background(content_schedule.run())
+    _background(content_archive.run())   # weekly zip of posted outputs (content_archive.py)
     _background(uptime.run())
     _background(diagnostics.run())
     _background(backup.scheduler(lambda: datetime.datetime.now(notifier._tz(notifier.get_prefs()))))
@@ -1833,6 +1834,7 @@ def public_url():
 # --- Notifications (see notifier.py) ---
 import notifier
 import uptime
+import content_archive
 import content_schedule
 import posted_cleanup
 import posts
@@ -2843,7 +2845,8 @@ def _reel_maker_status() -> dict:
     state = reels.status()
     return {"ready": state["ready"], "problems": state["problems"], "voiceReady": state["voiceReady"],
             "voiceProblem": state["voiceProblem"], "timing": state["timing"], "waiting": state["queued"],
-            "emailReady": state["emailReady"], "postedCleanup": posted_cleanup.totals()}
+            "emailReady": state["emailReady"], "postedCleanup": posted_cleanup.totals(),
+            "contentArchive": content_archive.health()}
 
 
 def _claude_health() -> dict:
@@ -2902,6 +2905,8 @@ app.include_router(industry.router)
 # Posts (posts.py): paste a script, the Pi draws the carousel slides and emails when done.
 posts.connect(DB_PATH, events.broadcast, claude_api.create_record, claude_api.update_record, claude_api._find)
 app.include_router(posts.router)
+import brand_logo  # noqa: E402
+app.include_router(brand_logo.router)   # a commercial project's logo, stored exactly as uploaded
 
 
 def media_allowed(request) -> bool:

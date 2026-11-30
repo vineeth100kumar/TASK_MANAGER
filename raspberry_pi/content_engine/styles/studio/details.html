@@ -1,0 +1,17 @@
+{% extends "_base.html" %}
+{% block main %}
+  <h1 data-fit="972,200,48,84">{{ st.headline }}</h1>
+  {% if st.image_url or st.tags %}
+  <div class="shot"><div class="card">{% if st.image_url %}<img src="{{ st.image_url }}" alt="{{ st.alt }}">{% else %}<div class="placeholder">Picture needed</div>{% endif %}</div>
+    {% for t in st.tags %}<div class="pin" style="left:{{ t.x }}%;top:{{ t.y }}%"><i></i><span>{{ t.name }}{% if t.price %} · {{ t.price }}{% endif %}</span></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if st.specs %}<div class="specs">{% for sp in st.specs %}<div class="spec"><b>{{ sp.value }}</b><span>{{ sp.label }}</span></div>{% endfor %}</div>{% endif %}
+  {% if st.swatches or st.sizes or st.price %}
+  <div class="row">
+    {% if st.price %}<div class="price">{{ st.price.now }}</div>{% endif %}
+    {% for sw in st.swatches %}<span class="sw"><i style="background:{{ sw.hex }}"></i>{{ sw.name }}</span>{% endfor %}
+    {% if st.sizes %}<div class="chips">{% for s in st.sizes %}<span class="chip {{ 'off' if s.off }} {{ 'hot' if s.hot }}">{{ s.label }}</span>{% endfor %}</div>{% endif %}
+  </div>
+  {% endif %}
+{% endblock %}

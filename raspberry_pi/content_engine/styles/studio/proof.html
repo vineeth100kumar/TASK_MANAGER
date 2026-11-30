@@ -1,0 +1,10 @@
+{% extends "_base.html" %}
+{% block main %}
+  <div class="blob"></div>
+  {% if st.stars %}<div class="stars">{% for i in range(5) %}<span class="{{ '' if i < st.stars else 'off' }}">★</span>{% endfor %}</div>{% endif %}
+  <blockquote data-fit="972,640,44,92">“{{ st.quote }}”</blockquote>
+  <div class="by">
+    {% if st.image_url %}<div class="card"><img src="{{ st.image_url }}" alt="{{ st.alt }}"></div>{% endif %}
+    <div>{% if st.author %}<b>{{ st.author }}</b>{% endif %}{% if st.who %}<span>{{ st.who }}</span>{% endif %}</div>
+  </div>
+{% endblock %}

@@ -165,7 +165,7 @@ def cleanup_posted(reel: dict) -> int:
         others = [json.loads(r["payload"]) for r in conn.execute("SELECT payload FROM reels WHERE id != ?", (reel["id"],))]
     finally:
         conn.close()
-    return posted_cleanup.clean_reel(reel, REELS_DIR / reel["id"], others, ENGINE_DIR / "images" / "videos")
+    return posted_cleanup.clean_reel(reel, REELS_DIR / reel["id"], others, ENGINE_DIR / "images" / "videos", ENGINE_DIR / "images")
 
 
 def get(reel_id: str) -> Optional[dict]:
@@ -1012,6 +1012,8 @@ async def reels_create(body: NewReel):
     state = status()
     if not state["ready"]:
         return _bad("The reel maker isn't ready on this Pi. " + " ".join(state["problems"]), 503)
+    if body.projectId and ((posts._find_record("projects", body.projectId) if posts._find_record else None) or {}).get("contentKind") == "commercial":
+        return _bad("Commercial projects make posts only, not reels.")
     try:
         reel = start(body.script, body.title, body.style, body.projectId, body.scheduledFor)
     except ValueError as e:

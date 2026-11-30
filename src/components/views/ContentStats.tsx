@@ -15,6 +15,7 @@ import {
 } from '../../services/social';
 import { openPosts } from '../../services/posts';
 import { openReels } from '../../services/reels';
+import { inSide, type ContentSide } from '../../services/contentPieces';
 import { useToast } from '../../context/ToastContext';
 
 const TILE_METRICS = ['reach', 'views', 'total_interactions'];
@@ -294,7 +295,7 @@ export function ContentStats({ projectId }: { projectId: string }) {
 }
 
 // All projects: one line per connected page; tap one to open that page's numbers.
-export function AllPagesStats({ onPick }: { onPick: (projectId: string) => void }) {
+export function AllPagesStats({ onPick, side }: { onPick: (projectId: string) => void; side?: ContentSide }) {
   const [rows, setRows] = useState<SocialOverview[] | null>(null);
 
   useEffect(() => {
@@ -308,11 +309,13 @@ export function AllPagesStats({ onPick }: { onPick: (projectId: string) => void 
     return () => { live = false; };
   }, []);
 
-  if (!rows || rows.length === 0) return null;
+  const projects = api.sync.getState().projects.filter(Boolean) as Project[];
+  const shown = rows ? rows.filter(o => !side || inSide(o.projectId, side, projects)) : [];
+  if (shown.length === 0) return null;
   const nameOf = (id: string) => ((api.sync.getState().projects.filter(Boolean) as Project[]).find(p => p.id === id)?.name) || id;
   return (
     <div className="surface rounded-3xl border border-black/5 dark:border-white/5 divide-y divide-black/5 dark:divide-white/5">
-      {rows.map(o => (
+      {shown.map(o => (
         <button key={o.projectId} type="button" onClick={() => onPick(o.projectId)}
           className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.03] first:rounded-t-3xl last:rounded-b-3xl">
           {o.picture ? <img src={o.picture} alt="" className="w-8 h-8 rounded-full shrink-0" /> : <div className="w-8 h-8 rounded-full bg-black/[0.05] dark:bg-white/10 shrink-0" />}

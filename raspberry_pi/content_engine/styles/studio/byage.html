@@ -1,0 +1,13 @@
+{% extends "_base.html" %}
+{% block main %}
+  <h1 data-fit="972,230,48,84">{{ st.headline }}</h1>
+  <div class="row">
+    {% for it in st.opts %}
+    <div class="opt"><div class="pic">{% if it.url %}<img src="{{ it.url }}" alt="">{% else %}<div class="placeholder">Picture needed</div>{% endif %}</div>
+      <b>{{ it.name }}</b>{% if it.price %}<span class="p">{{ it.price }}</span>{% endif %}</div>
+    {% endfor %}
+  </div>
+  <div class="chart"><div class="t">SWIPE FOR EVERY AGE</div>
+    <div class="bar" style="grid-template-columns:repeat({{ st.ages|length }},1fr)">{% for a in st.ages %}<div class="{{ 'on' if a == st.age }}">{{ a }}</div>{% endfor %}</div></div>
+  {% if st.note %}<div class="note">{{ st.note }}</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+{{ base_css | safe }}
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="logo {{ 'pill' if kit.logo_pill else '' }}">
+      {% if kit.logo_url %}<img src="{{ kit.logo_url }}" alt="">{% else %}<span class="name">{{ kit.name }}</span>{% endif %}
+    </div>
+    {% if st.series %}<div class="series">{{ st.series }}</div>{% endif %}
+  </div>
+  <div class="main t-{{ st.type }}">
+    {% block main %}{% endblock %}
+  </div>
+  <div class="foot">
+    <span>{{ kit.footer }}</span>
+    {% set cta = st.cta or kit.whatsapp %}
+    {% if cta %}<span class="cta">{{ cta }}</span>{% endif %}
+  </div>
+</body>
+</html>

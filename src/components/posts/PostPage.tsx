@@ -284,7 +284,13 @@ export function PostPage({ postId, onBack, onEdit, onDeleted }: Props) {
         </div>
       )}
 
-      {done && !post.archived && (
+      {done && !post.archived && post.archivedIn && (
+        <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-5 text-[14px] text-gray-700 dark:text-gray-200">
+          <b>Files packed into weekly archive</b> {post.archivedIn}. The script and caption are kept here.
+        </div>
+      )}
+
+      {done && !post.archived && !post.archivedIn && (
         <>
           {post.audit === 'fail' && post.auditNote && (
             <div className="mb-4 rounded-2xl bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 p-3.5 text-[13px]"><b>The audit flagged:</b> {post.auditNote}</div>

@@ -1,0 +1,13 @@
+{% extends "_base.html" %}
+{% block main %}
+  <div class="blob"></div>
+  <div class="col">
+    {% if st.kicker %}<div class="kicker">{{ st.kicker }}</div>{% endif %}
+    <h1 data-fit="470,430,52,100">{{ st.headline }}</h1>
+    {% if st.body %}<div class="info">{{ st.body }}</div>{% endif %}
+    {% if st.price %}<div class="price">{{ st.price.now }}{% if st.price.was %} <s style="font-size:48px">{{ st.price.was }}</s>{% endif %}</div>{% endif %}
+    {% if st.sizes %}<div class="chips">{% for s in st.sizes %}<span class="chip {{ 'off' if s.off }} {{ 'hot' if s.hot }}">{{ s.label }}</span>{% endfor %}</div>{% endif %}
+    {% if st.facts %}<div class="facts">{% for f in st.facts %}<span>{{ f }}</span>{% endfor %}</div>{% endif %}
+  </div>
+  <div class="card">{% if st.image_url %}<img src="{{ st.image_url }}" alt="{{ st.alt }}">{% else %}<div class="placeholder">Picture needed{% if st.alt %}<br>{{ st.alt }}{% endif %}</div>{% endif %}</div>
+{% endblock %}

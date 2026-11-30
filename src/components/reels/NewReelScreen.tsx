@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, ClipboardPaste, FileUp, LoaderCircle, Mail, Mic, Sparkles, Wand2 } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Project } from '../../services/types';
+import { sideOfProject } from '../../services/contentPieces';
 import { EXAMPLE_REEL, ReelCheck, downloadReelFormat, ReelMakerStatus, STYLE_LABELS, VOICE_PICKS, PHONON_PICKS, formatSeconds, reelsApi, withVoice } from '../../services/reels';
 import { useToast } from '../../context/ToastContext';
 import { Select } from '../common/Select';
@@ -31,7 +32,7 @@ export function NewReelScreen({ status, projectId = '', edit = null, onMade, onC
   const [postAt, setPostAt] = useState('');   // optional: when it should go live; the Pi then makes it ahead of time
   const [project, setProject] = useState(() => {
     if (projectId || edit) return projectId;
-    const only = (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent);
+    const only = (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent && sideOfProject(p) !== 'commercial');
     return only.length === 1 ? only[0].id : '';
   });
   const [check, setCheck] = useState<ReelCheck | null>(null);
@@ -44,7 +45,7 @@ export function NewReelScreen({ status, projectId = '', edit = null, onMade, onC
   const file = useRef<HTMLInputElement>(null);
 
   const projects = useMemo(
-    () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent),
+    () => (api.sync.getState().projects.filter(Boolean) as Project[]).filter(p => p.type === 'content' && p.autoContent && sideOfProject(p) !== 'commercial'),
     [],
   );
 

@@ -1,5 +1,6 @@
 // contentPieces - the shape the Pipeline and the Week calendar share: a post or reel as one
 // "piece", the column it sits in, and the date helpers.
+import type { Project } from './types';
 import type { Post } from './posts';
 import type { Reel } from './reels';
 
@@ -95,3 +96,12 @@ export const scopeProjectId = (scope: string): string => (scope === NO_PROJECT ?
 /** True when a post or reel (by its project id) belongs in the scope. */
 export const inScope = (projectId: string | null | undefined, scope: string): boolean =>
   scope !== NO_PROJECT || !projectId;
+
+/** A content project is personal or commercial. Commercial makes posts only (no reels). */
+export type ContentSide = 'personal' | 'commercial';
+export const sideOfProject = (p: Pick<Project, 'contentKind'> | null | undefined): ContentSide =>
+  p?.contentKind === 'commercial' ? 'commercial' : 'personal';
+
+/** True when a piece with this project id belongs on this side. No project, or an unknown one, counts as personal. */
+export const inSide = (projectId: string | null | undefined, side: ContentSide, projects: Pick<Project, 'id' | 'contentKind'>[]): boolean =>
+  sideOfProject(projects.find(p => p.id === projectId)) === side;
