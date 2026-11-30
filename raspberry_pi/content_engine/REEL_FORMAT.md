@@ -374,6 +374,7 @@ diagram: waffle
 Block rules:
 - First line: `diagram: <preset>`. Every following line is indented by two spaces and is `key: value`. No blank lines and no comments inside the block.
 - `@ "word"` ties a change to a word in this slide's `say:` (copied exactly). Without it the change is there from the start. At most 5 cues per diagram (10 is the hard limit).
+- Keep diagram text short: an item name 28 characters or fewer, its second field (what happened, a note) 36 or fewer, a value 12 or fewer. Longer text is shrunk, wrapped on two lines or cut with `…` so nothing leaves the frame, but short reads best.
 - Names with a comma, or numbers used as names, go in quotes: `warn: "Cheap, slow"`, `on: "2015"`.
 
 Pick one preset:
@@ -812,6 +813,7 @@ reel; warnings don't. Every check runs before anything is drawn, so checking is 
 | **Error** — doesn't fit | Text that can't fit even at the smallest size, named by slide. |
 | Warning — slide full | Over about 26 words of slide text; it is set smaller. |
 | Warning — headline or kicker long | Over 9 words, or a kicker over 28 characters. |
+| Warning — diagram text long | A diagram label over 28 characters, a second field over 36 or a value over 12. |
 | Warning — pill not in headline | A cover's `pill:` isn't how its headline ends, so the last word goes in the pill. |
 | Warning — cues shifted / too many | `show:` doesn't have one cue per piece after the first. |
 | Warning — cue not found | A `show:` or diagram cue isn't in that slide's `say:`. |

@@ -524,6 +524,12 @@ def parse_reel(text: str, base_dir: Optional[Path] = None) -> ReelScript:
                 scene.diagram = parse_diagram(sec["diagram"][0])
                 if not scene.diagram.placed:         # it will be fitted to the room under the slide's text: check it fits there too
                     parse_diagram(sec["diagram"][0], box=(100, 0, 880, 380))
+                if scene.diagram.long_text:
+                    shown = ", ".join(f"'{x}'" for x in scene.diagram.long_text[:3])
+                    reel.issues.append(SpecIssue("WARN", "DIAGRAM_TEXT_LONG",
+                                                 f"Slide {i + 1}'s diagram has text that is too long to read at reel size ({shown}); it will be shrunk, wrapped or cut with …",
+                                                 slide=i + 1, line=sec["diagram"][1],
+                                                 hint="Keep a label to 28 characters or fewer, a second line to 36 and a value to 12."))
             except DiagramError as e:
                 reel.issues.append(SpecIssue("ERROR", "DIAGRAM_BAD", f"Slide {i + 1}'s diagram: {e}",
                                              slide=i + 1, line=sec["diagram"][1], hint=e.hint or None))

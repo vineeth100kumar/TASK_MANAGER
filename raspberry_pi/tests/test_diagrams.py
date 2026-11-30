@@ -159,6 +159,30 @@ class ErrorTests(unittest.TestCase):
         self.assertTrue(e.hint)
 
 
+class TextFitTests(unittest.TestCase):
+    """Nothing a diagram prints leaves its frame, however long the labels are."""
+
+    LONG = "Attract shoppers from everywhere around town"
+
+    def test_every_text_stays_inside_the_frame(self):
+        import re
+        for lay in ("timeline", "flow", "bars", "funnel", "swimlane"):
+            items = "\n".join(f"item: {self.LONG if i % 2 == 0 else 'Squeeze both sides hard'} | 12 | {i + 1}" for i in range(3))
+            d = parse_diagram(f"{lay}\n{items}")
+            for m in re.finditer(r'<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>(.*?)</text>', d.svg()):
+                x, size, anchor, text = float(m[1]), float(m[2]), m[3], m[4]
+                tw = D.text_w(text, size)
+                left = x if anchor == "start" else x - tw if anchor == "end" else x - tw / 2
+                self.assertGreaterEqual(left, -0.5, f"{lay}: {text}")
+                self.assertLessEqual(left + tw, d.w + 0.5, f"{lay}: {text}")
+
+    def test_long_timeline_labels_wrap_and_long_ones_are_flagged(self):
+        d = parse_diagram(f"timeline\nitem: {self.LONG} | a\nitem: Mid | b\nitem: {self.LONG} | c")
+        self.assertGreater(d.svg().count("<text"), 6)             # the long labels took two lines
+        self.assertEqual(d.long_text, [self.LONG])
+        self.assertEqual(parse_diagram("timeline\nitem: Short | a\nitem: Mid | b").long_text, [])
+
+
 class ReviewFixTests(unittest.TestCase):
     def test_tab_indent_stays_in_diagram(self):
         r = parse_reel(script("diagram: seatmap\n\trows: 2 x 2\n\ton: 1"))
@@ -337,6 +361,11 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(errs[0].slide, 1)
         self.assertIn("seatmap", errs[0].hint)
         self.assertFalse(r.ok)
+
+    def test_long_diagram_text_is_warned_about(self):
+        r = parse_reel(script("diagram: timeline\n  item: Attract shoppers from everywhere around town | a\n  item: Mid | b"))
+        self.assertTrue(r.ok)
+        self.assertTrue(any(i.code == "DIAGRAM_TEXT_LONG" for i in r.issues))
 
     def test_a_cue_missing_from_the_narration_is_warned_about(self):
         r = parse_reel(script("diagram: waffle\n  on: 1-3 @ \"seventeen\""))
