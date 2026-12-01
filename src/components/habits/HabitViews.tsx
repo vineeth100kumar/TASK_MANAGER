@@ -1,7 +1,7 @@
 import { Check, X, Flame, Trash2, Bell, Globe, Mail } from 'lucide-react';
 import { Habit } from '../../services/types';
 import { formatShortDate } from '../../utils/quickAddParser';
-import { HabitDay, bestStreakOf, doneThisWeek, habitDay, lastNDays, recentWeeks, streakOf } from '../../utils/habits';
+import { HabitDay, bestStreakOf, doseFraction, doneThisWeek, habitDay, lastNDays, recentWeeks, streakOf } from '../../utils/habits';
 import { Select } from '../common/Select';
 import { TimePicker } from '../common/TimePicker';
 import { DoseTimesPicker } from '../common/DoseTimesPicker';
@@ -11,11 +11,12 @@ import { doseProgress, habitDosesOn, normalizeDoses } from '../../utils/doses';
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 const STATE_LABEL: Record<HabitDay, string> = {
-  done: 'done', missed: 'missed', open: 'not done yet', future: 'upcoming', before: 'before you started',
+  done: 'done', partial: 'partly done', missed: 'missed', open: 'not done yet', future: 'upcoming', before: 'before you started',
 };
 
 const cellClass = (state: HabitDay) => ({
   done: 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25',
+  partial: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
   missed: 'bg-red-50 text-red-500 dark:bg-red-500/15 dark:text-red-400',
   open: 'bg-transparent text-emerald-600 dark:text-emerald-400 border-2 border-dashed border-emerald-400/70',
   future: 'bg-gray-50 text-gray-300 dark:bg-white/[0.03] dark:text-gray-600',
@@ -94,7 +95,7 @@ export function HabitTodayCard({ habits, today, onToggle, onToggleDose }: TodayP
                       title={`${formatShortDate(date)}: ${STATE_LABEL[state]}`}
                       aria-label={`${habit.name}, ${formatShortDate(date)}, ${STATE_LABEL[state]}`}
                       className={`w-6 h-6 rounded-md text-[9.5px] font-bold flex items-center justify-center transition-colors ${cellClass(state)}`}>
-                      {state === 'done' ? <Check size={11} strokeWidth={3} /> : state === 'missed' ? <X size={11} strokeWidth={3} /> : weekdayLetter(date)}
+                      {state === 'done' ? <Check size={11} strokeWidth={3} /> : state === 'missed' ? <X size={11} strokeWidth={3} /> : state === 'partial' ? doseFraction(habit, date) : weekdayLetter(date)}
                     </button>
                   );
                 })}
@@ -182,7 +183,7 @@ export function HabitHistory({ habit, today, onToggle, onUpdate, onDelete }: His
                   title={`${formatShortDate(date)}: ${STATE_LABEL[state]}`}
                   aria-label={`${formatShortDate(date)}, ${STATE_LABEL[state]}`}
                   className={`h-8 rounded-lg text-[11px] font-semibold flex items-center justify-center transition-colors ${cellClass(state)} ${state === 'future' ? 'cursor-default' : 'hover:opacity-80'}`}>
-                  {state === 'missed' ? <X size={12} strokeWidth={3} /> : Number(date.slice(8))}
+                  {state === 'missed' ? <X size={12} strokeWidth={3} /> : state === 'partial' ? doseFraction(habit, date) : Number(date.slice(8))}
                 </button>
               );
             })}
@@ -191,6 +192,7 @@ export function HabitHistory({ habit, today, onToggle, onUpdate, onDelete }: His
       </div>
       <div className="flex flex-wrap gap-3 text-[11px] text-gray-400">
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-emerald-500" />Done</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-amber-200 dark:bg-amber-500/40" />Partly (1/2)</span>
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-red-200 dark:bg-red-500/40" />Missed</span>
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded border-2 border-dashed border-emerald-400/70" />Today</span>
         <span>Tap a day to change it.</span>
