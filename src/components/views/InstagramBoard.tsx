@@ -49,12 +49,8 @@ function Kpis({ data, days }: { data: SocialOverview; days: number }) {
   );
 }
 
-function Trend({ daily }: { daily: SocialOverview['daily'] }) {
-  const keys = TREND_KEYS.filter(k => daily.some(d => typeof d[k] === 'number'));
-  const [picked, setPicked] = useState('');
-  const key = keys.includes(picked) ? picked : (keys.includes('views') && daily.some(d => Number(d.views) > 0) ? 'views' : keys[0]);
-  const [hover, setHover] = useState<number | null>(null);
-  // Draw at the real width so the text stays 11px on a phone instead of shrinking with the picture.
+// Width of an element, kept up to date, so a chart can draw at its real size (text stays 11px on any screen).
+function useWidth(dep: unknown): [React.RefObject<HTMLDivElement | null>, number] {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(640);
   useEffect(() => {
@@ -65,7 +61,87 @@ function Trend({ daily }: { daily: SocialOverview['daily'] }) {
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [key]);
+  }, [dep]);
+  return [box, W];
+}
+
+const SERIES_COLORS: Record<string, string> = {
+  followers: '#6366f1', views: '#0ea5e9', reach: '#10b981', total_interactions: '#f59e0b', likes: '#ef4444',
+  comments: '#a855f7', saves: '#14b8a6', shares: '#ec4899', accounts_engaged: '#64748b',
+};
+
+// Every metric on one chart. They differ a lot in size (followers in thousands, comments in tens),
+// so each line is drawn against its own peak; hover shows the real numbers. PC only.
+function Overview({ daily }: { daily: SocialOverview['daily'] }) {
+  const keys = TREND_KEYS.filter(k => daily.some(d => typeof d[k] === 'number'));
+  const [off, setOff] = useState<string[]>([]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [box, W] = useWidth(keys.length);
+  if (daily.length < 2 || keys.length < 2) return null;
+  const H = 260, L = 8, R = 8, T = 14, B = 26;
+  const shown = keys.filter(k => !off.includes(k));
+  const x = (i: number) => L + (i / (daily.length - 1)) * (W - L - R);
+  const lines = shown.map(k => {
+    const vals = daily.map(d => Number(d[k]) || 0);
+    const lo = k === 'followers' ? Math.min(...vals) : 0;
+    const hi = Math.max(...vals, lo + 1);
+    const y = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    return { k, vals, d: vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ') };
+  });
+  const fmt = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const move = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const frac = (e.clientX - r.left) / r.width;
+    setHover(Math.max(0, Math.min(daily.length - 1, Math.round(((frac * W - L) / (W - L - R)) * (daily.length - 1)))));
+  };
+  const toggle = (k: string) => setOff(o => (o.includes(k) ? o.filter(v => v !== k) : [...o, k]));
+  return (
+    <div className={`${CARD} p-4 hidden lg:block`}>
+      <h3 className="text-[15px] font-semibold mb-2">Everything together</h3>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mb-3" role="group" aria-label="Legend: click a name to show or hide its line">
+        {keys.map(k => (
+          <button key={k} type="button" onClick={() => toggle(k)} aria-pressed={!off.includes(k)}
+            className={`flex items-center gap-1.5 text-[12.5px] font-semibold ${off.includes(k) ? 'opacity-40' : ''}`}>
+            <span className="w-3 h-3 rounded-full" style={{ background: SERIES_COLORS[k] }} />{metricLabel(k)}
+          </button>
+        ))}
+      </div>
+      <div className="relative" ref={box}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img"
+          aria-label={`${shown.map(metricLabel).join(', ')} over ${daily.length} days`}
+          onPointerMove={move} onPointerLeave={() => setHover(null)}>
+          {[0, 0.5, 1].map(f => (
+            <line key={f} x1={L} x2={W - R} y1={T + f * (H - T - B)} y2={T + f * (H - T - B)} stroke="currentColor" className="text-black/10 dark:text-white/10" />
+          ))}
+          {lines.map(l => <path key={l.k} d={l.d} fill="none" stroke={SERIES_COLORS[l.k]} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
+          {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="currentColor" strokeDasharray="3 3" opacity="0.4" />}
+          {[0, Math.floor((daily.length - 1) / 2), daily.length - 1].map((i, n) => (
+            <text key={i} x={x(i)} y={H - 7} textAnchor={n === 0 ? 'start' : n === 2 ? 'end' : 'middle'} className="fill-gray-400" fontSize="11">{fmt(String(daily[i].day))}</text>
+          ))}
+        </svg>
+        {hover !== null && (
+          <div className="absolute top-0 pointer-events-none rounded-xl bg-white dark:bg-neutral-800 shadow-lg border border-black/5 dark:border-white/10 px-3 py-2 text-[12px] tabular-nums"
+            style={{ left: `${(x(hover) / W) * 100}%`, transform: `translateX(${hover > daily.length / 2 ? '-105%' : '5%'})` }}>
+            <p className="text-gray-400 mb-0.5">{fmt(String(daily[hover].day))}</p>
+            {lines.map(l => (
+              <p key={l.k} className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full" style={{ background: SERIES_COLORS[l.k] }} />{metricLabel(l.k)} <b className="ml-auto pl-3">{metricValue(l.k, l.vals[hover])}</b>
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className="text-[11.5px] text-gray-400">Each line is drawn against its own highest point so small numbers (comments) stay visible next to big ones (followers). Hover for the real values. Click a name above to hide it.</p>
+    </div>
+  );
+}
+
+function Trend({ daily }: { daily: SocialOverview['daily'] }) {
+  const keys = TREND_KEYS.filter(k => daily.some(d => typeof d[k] === 'number'));
+  const [picked, setPicked] = useState('');
+  const key = keys.includes(picked) ? picked : (keys.includes('views') && daily.some(d => Number(d.views) > 0) ? 'views' : keys[0]);
+  const [hover, setHover] = useState<number | null>(null);
+  const [box, W] = useWidth(key);
   if (!key) return null;
   const pts = daily.map(d => Number(d[key]) || 0);
   const H = W < 480 ? 170 : 220, L = 8, R = 8, T = 14, B = 26;
@@ -261,6 +337,7 @@ export function InstagramBoard({ data, media, days }: { data: SocialOverview; me
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px] items-start">
         <div className="space-y-4 min-w-0">
           <Trend daily={data.daily} />
+          <Overview daily={data.daily} />
           <TopPosts posts={media?.posts || []} days={days} />
         </div>
         <Side data={data} media={media} days={days} />
