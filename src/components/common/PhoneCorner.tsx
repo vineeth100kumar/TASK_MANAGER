@@ -1,6 +1,7 @@
 // PhoneCorner - The iPhone's notifications, now playing and home/away, in the
-// bottom-right corner. Not shown on the phone-sized layout: the phone itself
-// is where those notifications arrive.
+// bottom-right corner, with Sage's own control center (volume, play/pause) on
+// top. On the phone-sized layout only the control center shows: the phone
+// itself is where those notifications arrive.
 //
 // The Pi reads them from the phone over Bluetooth (raspberry_pi/phone_link.py)
 // and sends changes on its live stream. A new notification slides in and folds
@@ -9,7 +10,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Smartphone, X, Play, Pause, SkipForward, SkipBack, Music2 } from 'lucide-react';
+import { Smartphone, SlidersHorizontal, X, Play, Pause, SkipForward, SkipBack, Music2 } from 'lucide-react';
+import { ControlCenter } from './ControlCenter';
 import { piBackendUrl, piHeaders } from '../../services/piBackend';
 import { PHONE_EVENT } from '../../services/liveStream';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -155,21 +157,22 @@ export const PhoneCorner = () => {
   };
 
   const hasMedia = !!media?.title;
-  if (isMobile || !baseUrl || (!status?.available && notifications.length === 0)) return null;
+  if (!baseUrl) return null;
+  const phoneShown = !isMobile && (!!status?.available || notifications.length > 0);
 
   const dot = status?.connected && status?.home ? 'bg-emerald-500' : status?.home ? 'bg-amber-400' : 'bg-gray-300 dark:bg-gray-600';
   const presence = status?.home ? (status?.presenceReason ? `Home · ${status.presenceReason}` : status?.connected ? 'Home · phone connected' : 'Home · phone just left range') : 'Away';
 
   return (
-    <div ref={panelRef} className="fixed z-[90] right-4 bottom-4 flex flex-col-reverse items-end gap-2 w-[22rem] pointer-events-none">
-      <button onClick={() => { setOpen(o => !o); setPeek(null); }} aria-expanded={open} aria-label={`Phone: ${presence}, ${notifications.length} notifications`}
+    <div ref={panelRef} className="fixed z-[90] right-3 md:right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-4 flex flex-col-reverse items-end gap-2 w-[min(22rem,calc(100vw-1.5rem))] md:w-[22rem] pointer-events-none">
+      <button onClick={() => { setOpen(o => !o); setPeek(null); }} aria-expanded={open} aria-label={phoneShown ? `Control center. Phone: ${presence}, ${notifications.length} notifications` : 'Control center'}
         className="pointer-events-auto h-8 pl-2 pr-2.5 rounded-full flex items-center gap-1.5 bg-white/80 dark:bg-[#1c1c1f]/80 backdrop-blur-xl backdrop-saturate-150 ring-1 ring-black/[0.06] dark:ring-white/10 shadow-sm text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors">
         <span className="relative">
-          <Smartphone size={15} />
-          <span className={`absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#1c1c1f] ${dot}`} />
+          {phoneShown ? <Smartphone size={15} /> : <SlidersHorizontal size={15} />}
+          {phoneShown && <span className={`absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-[#1c1c1f] ${dot}`} />}
         </span>
-        {hasMedia && media!.playing && <Music2 size={13} className="text-gray-400" />}
-        {notifications.length > 0 && (
+        {phoneShown && hasMedia && media!.playing && <Music2 size={13} className="text-gray-400" />}
+        {phoneShown && notifications.length > 0 && (
           <span className="min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[10.5px] font-semibold flex items-center justify-center">
             {notifications.length}
           </span>
@@ -177,7 +180,7 @@ export const PhoneCorner = () => {
       </button>
 
       <AnimatePresence initial={false}>
-        {peek && !open && (
+        {phoneShown && peek && !open && (
           <motion.div key={peek.id} initial={{ opacity: 0, y: -8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 24, transition: { duration: 0.18 } }}
             transition={{ type: 'spring', stiffness: 480, damping: 34 }}
             className="pointer-events-auto w-full rounded-2xl bg-white/90 dark:bg-[#1c1c1f]/90 backdrop-blur-xl backdrop-saturate-150 ring-1 ring-black/[0.06] dark:ring-white/10 shadow-xl shadow-black/10 overflow-hidden">
@@ -189,7 +192,9 @@ export const PhoneCorner = () => {
           <motion.div key="panel" initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.14 } }}
             transition={{ type: 'spring', stiffness: 520, damping: 36 }}
             className="pointer-events-auto w-full rounded-2xl bg-white/95 dark:bg-[#1c1c1f]/95 backdrop-blur-xl backdrop-saturate-150 ring-1 ring-black/[0.06] dark:ring-white/10 shadow-xl shadow-black/10 overflow-hidden">
-            <div className="flex items-center gap-2 px-3.5 pt-3 pb-2">
+            <div className="px-0 pt-2"><ControlCenter /></div>
+            {phoneShown && <>
+            <div className="flex items-center gap-2 px-3.5 pt-2 pb-2">
               <span className={`w-2 h-2 rounded-full ${dot}`} />
               <span className="text-[12px] font-medium text-gray-500 dark:text-gray-400 truncate">{status?.deviceName || 'iPhone'} · {presence}</span>
               {notifications.length > 0 && (
@@ -221,6 +226,7 @@ export const PhoneCorner = () => {
                 notifications.map(n => <NotificationCard key={n.id} item={n} onDismiss={() => dismiss(n.id)} />)
               )}
             </div>
+            </>}
           </motion.div>
         )}
       </AnimatePresence>
