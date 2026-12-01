@@ -1,12 +1,15 @@
 // InstagramBoard - the numbers of one connected Instagram page, laid out as a dashboard:
 // a strip of key numbers, a trend line, the best posts, and a side panel (interactions, formats, hashtags).
 // Everything here is read from what the Pi has saved (see ContentStats for the connect flow and header).
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Film, Image as ImageIcon } from 'lucide-react';
 import { POST_KIND_LABELS, SocialOverview, SocialPost, SocialPosts, compact, metricLabel, metricValue } from '../../services/social';
 import { openPosts } from '../../services/posts';
 import { openReels } from '../../services/reels';
 
+// Pills: a bigger tap target on a phone, compact on a PC. Rows of them scroll sideways instead of wrapping.
+const pill = (on: boolean) => `shrink-0 h-9 sm:h-7 px-3 sm:px-2.5 rounded-full text-[13px] sm:text-[12px] font-semibold ${on ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`;
+const PILL_ROW = 'flex gap-1.5 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 const CARD = 'surface rounded-3xl border border-black/5 dark:border-white/5';
 const TREND_KEYS = ['followers', 'views', 'reach', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'accounts_engaged'];
 const SORTS: Array<[string, string]> = [['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['saved', 'Saves'], ['shares', 'Shares'], ['reach', 'Reach']];
@@ -34,14 +37,12 @@ function Kpis({ data, days }: { data: SocialOverview; days: number }) {
     { label: 'Posts', value: compact(data.mediaCount || 0), delta: null },
   ];
   return (
-    <div className={`${CARD} grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-x divide-y xl:divide-y-0 divide-black/5 dark:divide-white/5`}>
+    <div className={`${CARD} grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 [&>*]:border-black/5 dark:[&>*]:border-white/5 [&>*]:border-b [&>*:nth-last-child(-n+2)]:border-b-0 md:[&>*:nth-last-child(-n+3)]:border-b-0 md:[&>*:nth-last-child(3)]:border-b-0 xl:[&>*]:border-b-0 [&>*:nth-child(odd)]:border-r md:[&>*]:border-r md:[&>*:nth-child(3n)]:border-r-0 xl:[&>*:nth-child(3n)]:border-r xl:[&>*:last-child]:border-r-0`}>
       {items.map(i => (
-        <div key={i.label} className="px-4 py-3.5">
-          <p className="text-[12px] font-semibold text-gray-500">{i.label}</p>
-          <p className="flex items-baseline gap-1.5 text-[22px] font-semibold tabular-nums leading-tight">
-            {i.value}{i.delta}
-          </p>
-          <p className="text-[11px] text-gray-400">last {days}d</p>
+        <div key={i.label} className="px-4 py-3 min-w-0">
+          <p className="text-[12px] font-semibold text-gray-500 truncate">{i.label}</p>
+          <p className="text-[22px] font-semibold tabular-nums leading-tight">{i.value}</p>
+          <p className="text-[11px] text-gray-400 h-4">{i.delta || <>last {days}d</>}</p>
         </div>
       ))}
     </div>
@@ -53,9 +54,21 @@ function Trend({ daily }: { daily: SocialOverview['daily'] }) {
   const [picked, setPicked] = useState('');
   const key = keys.includes(picked) ? picked : (keys.includes('views') && daily.some(d => Number(d.views) > 0) ? 'views' : keys[0]);
   const [hover, setHover] = useState<number | null>(null);
+  // Draw at the real width so the text stays 11px on a phone instead of shrinking with the picture.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setW(Math.max(260, Math.round(el.clientWidth)));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [key]);
   if (!key) return null;
   const pts = daily.map(d => Number(d[key]) || 0);
-  const W = 640, H = 210, L = 8, R = 8, T = 14, B = 26;
+  const H = W < 480 ? 170 : 220, L = 8, R = 8, T = 14, B = 26;
   const lo = key === 'followers' ? Math.min(...pts) : 0;
   const hi = Math.max(...pts, lo + 1);
   const x = (i: number) => (pts.length < 2 ? W / 2 : L + (i / (pts.length - 1)) * (W - L - R));
@@ -72,17 +85,17 @@ function Trend({ daily }: { daily: SocialOverview['daily'] }) {
   const at = hover !== null ? hover : null;
   return (
     <div className={`${CARD} p-4`}>
-      <div className="flex flex-wrap items-center gap-1.5 mb-2">
-        <h3 className="text-[15px] font-semibold mr-2">Trends</h3>
+      <h3 className="text-[15px] font-semibold mb-2">Trends</h3>
+      <div className={`${PILL_ROW} mb-2`}>
         {keys.map(k => (
           <button key={k} type="button" onClick={() => setPicked(k)} aria-pressed={k === key}
-            className={`h-7 px-2.5 rounded-full text-[12px] font-semibold ${k === key ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`}>
+            className={pill(k === key)}>
             {metricLabel(k)}
           </button>
         ))}
       </div>
-      <div className="relative">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto text-sky-500 touch-pan-y" role="img"
+      <div className="relative" ref={box}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full text-sky-500 touch-pan-y" role="img"
           aria-label={`${metricLabel(key)} over ${pts.length} days`}
           onPointerMove={move} onPointerLeave={() => setHover(null)}>
           {[0, 0.5, 1].map(f => (
@@ -122,51 +135,54 @@ function TopPosts({ posts, days }: { posts: SocialPost[]; days: number }) {
   const list = useMemo(() => [...inRange].sort((a, b) => (b.metrics[sort] ?? -1) - (a.metrics[sort] ?? -1)).slice(0, 8), [inRange, sort]);
   return (
     <div className={`${CARD} overflow-hidden`}>
-      <div className="flex flex-wrap items-center gap-1.5 p-4 pb-2">
-        <h3 className="text-[15px] font-semibold mr-2">Top posts</h3>
+      <h3 className="text-[15px] font-semibold px-4 pt-4 pb-2">Top posts</h3>
+      <div className={`${PILL_ROW} px-4 sm:px-4 sm:mx-0 mb-1`}>
         {SORTS.map(([k, label]) => (
           <button key={k} type="button" onClick={() => setSort(k)} aria-pressed={sort === k}
-            className={`h-7 px-2.5 rounded-full text-[12px] font-semibold ${sort === k ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`}>{label}</button>
+            className={pill(sort === k)}>{label}</button>
         ))}
       </div>
       {!list.length ? (
         <p className="px-4 pb-4 text-[13px] text-gray-500">No posts in the last {days} days yet. Press <b>Pull now</b>, or wait for the morning pull.</p>
       ) : (
         <ul className="divide-y divide-black/5 dark:divide-white/5">
-          {list.map((p, i) => (
-            <li key={p.id} className="px-4 py-3 flex items-center gap-3">
-              <span className="w-4 text-[12px] font-semibold text-gray-400 tabular-nums">{i + 1}</span>
-              {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" className="w-12 h-12 rounded-xl object-cover shrink-0" />
-                : <div className="w-12 h-12 rounded-xl bg-black/[0.05] dark:bg-white/10 shrink-0" />}
-              <div className="min-w-0 flex-1">
-                <p className="text-[13.5px] font-semibold leading-snug line-clamp-1">{p.caption.split('\n')[0] || 'No caption'}</p>
-                <p className="text-[11.5px] text-gray-400 flex items-center gap-1">
-                  {p.kind === 'REELS' ? <Film size={11} /> : <ImageIcon size={11} />}{POST_KIND_LABELS[p.kind] || p.kind}
-                  {p.postedAt ? ` · ${new Date(p.postedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}
-                  {p.sageId ? ' · made in Sage' : ''}
-                </p>
-                <p className="mt-0.5 flex flex-wrap gap-x-3 text-[11.5px] text-gray-500 tabular-nums">
-                  {Object.entries(p.metrics).filter(([k]) => ['views', 'reach', 'likes', 'comments', 'saved', 'shares'].includes(k)).map(([k, v]) => (
-                    <span key={k}>{metricLabel(k)} <b className={k === sort ? 'text-sky-600 dark:text-sky-400' : ''}>{metricValue(k, v)}</b></span>
-                  ))}
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                {p.vsAverage !== null && (
-                  <span className={`inline-block text-[11.5px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full ${p.vsAverage >= 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-black/[0.05] dark:bg-white/10 text-gray-500'}`}>
-                    {p.vsAverage >= 0 ? '+' : ''}{p.vsAverage}%
-                  </span>
-                )}
-                <div className="mt-0.5 flex gap-2 justify-end">
-                  {p.sageId && (
-                    <button type="button" onClick={() => (p.sageKind === 'reel' ? openReels({ reelId: p.sageId! }) : openPosts({ postId: p.sageId! }))}
-                      className="text-[11.5px] font-semibold text-sky-600 dark:text-sky-400">Script</button>
-                  )}
-                  {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer" className="text-[11.5px] font-semibold text-gray-400 hover:text-gray-700 dark:hover:text-white">Open</a>}
+          {list.map((p, i) => {
+            const mainValue = p.metrics[sort];
+            const open = () => p.permalink && window.open(p.permalink, '_blank', 'noreferrer');
+            return (
+              <li key={p.id} className="px-4 py-3 flex items-center gap-3 active:bg-black/[0.03] dark:active:bg-white/[0.04] cursor-pointer" onClick={open}>
+                <span className="hidden sm:block w-4 text-[12px] font-semibold text-gray-400 tabular-nums">{i + 1}</span>
+                {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                  : <div className="w-12 h-12 rounded-xl bg-black/[0.05] dark:bg-white/10 shrink-0" />}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] sm:text-[13.5px] font-semibold leading-snug line-clamp-2 sm:line-clamp-1">{p.caption.split('\n')[0] || 'No caption'}</p>
+                  <p className="text-[12px] sm:text-[11.5px] text-gray-400 flex items-center gap-1 flex-wrap">
+                    {p.kind === 'REELS' ? <Film size={11} /> : <ImageIcon size={11} />}{POST_KIND_LABELS[p.kind] || p.kind}
+                    {p.postedAt ? ` · ${new Date(p.postedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}
+                    {p.sageId && (
+                      <button type="button" onClick={e => { e.stopPropagation(); p.sageKind === 'reel' ? openReels({ reelId: p.sageId! }) : openPosts({ postId: p.sageId! }); }}
+                        className="font-semibold text-sky-600 dark:text-sky-400 -my-2 py-2 px-1">· Script</button>
+                    )}
+                  </p>
+                  {/* The other numbers only fit beside a title on a wide screen. */}
+                  <p className="hidden sm:flex flex-wrap gap-x-3 mt-0.5 text-[11.5px] text-gray-500 tabular-nums">
+                    {Object.entries(p.metrics).filter(([k]) => ['views', 'reach', 'likes', 'comments', 'saved', 'shares'].includes(k) && k !== sort).map(([k, v]) => (
+                      <span key={k}>{metricLabel(k)} <b>{metricValue(k, v)}</b></span>
+                    ))}
+                  </p>
                 </div>
-              </div>
-            </li>
-          ))}
+                <div className="shrink-0 text-right tabular-nums">
+                  <p className="text-[17px] font-semibold leading-tight">{typeof mainValue === 'number' ? metricValue(sort, mainValue) : '-'}</p>
+                  <p className="text-[11px] text-gray-400">{metricLabel(sort)}</p>
+                  {p.vsAverage !== null && (
+                    <span className={`inline-block mt-0.5 text-[11.5px] font-semibold px-1.5 rounded-full ${p.vsAverage >= 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-black/[0.05] dark:bg-white/10 text-gray-500'}`}>
+                      {p.vsAverage >= 0 ? '+' : ''}{p.vsAverage}%
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -185,7 +201,7 @@ function Side({ data, media, days }: { data: SocialOverview; media: SocialPosts 
   }, {}));
   const tags = media?.hashtagStats;
   return (
-    <div className="space-y-4">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1 items-start">
       <div className={`${CARD} p-4`}>
         <h3 className="text-[15px] font-semibold mb-1">Interactions <span className="text-[12px] font-normal text-gray-400">last {days}d</span></h3>
         <p className="text-[26px] font-semibold tabular-nums leading-tight">{typeof t.total_interactions === 'number' ? compact(t.total_interactions) : '-'}</p>

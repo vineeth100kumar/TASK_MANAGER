@@ -124,30 +124,31 @@ export function ContentStats({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {data.picture && <img src={data.picture} alt="" className="w-8 h-8 rounded-full" />}
-        <div>
-          <p className="text-[14px] font-semibold leading-tight">@{data.username}</p>
-          <p className="text-[11.5px] text-gray-400">
-            {data.lastPull ? `Pulled ${new Date(data.lastPull).toLocaleString()}` : 'Not pulled yet'}
+      <div className="flex items-center gap-2.5">
+        {data.picture && <img src={data.picture} alt="" className="w-9 h-9 rounded-full shrink-0" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold leading-tight truncate">@{data.username}</p>
+          <p className="text-[11.5px] text-gray-400 truncate">
+            {data.lastPull ? `Pulled ${new Date(data.lastPull).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not pulled yet'}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-1.5">
-          {(data.ranges || [7, 30, 90]).map(d => (
-            <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
-              className={`h-7 px-2.5 rounded-full text-[12px] font-semibold ${days === d ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`}>
-              {d}d
-            </button>
-          ))}
-          <button type="button" onClick={refresh} disabled={busy}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full text-[12px] font-semibold bg-black/[0.05] dark:bg-white/10 disabled:opacity-50">
-            <RefreshCw size={12} className={busy ? 'animate-spin' : ''} /> Pull now
+        <button type="button" onClick={refresh} disabled={busy} aria-label="Pull now from Instagram"
+          className="flex items-center justify-center gap-1.5 h-10 w-10 sm:w-auto sm:h-8 sm:px-3 rounded-full text-[13px] sm:text-[12px] font-semibold bg-black/[0.05] dark:bg-white/10 disabled:opacity-50">
+          <RefreshCw size={15} className={busy ? 'animate-spin' : ''} /><span className="hidden sm:inline">Pull now</span>
+        </button>
+        <button type="button" onClick={forget} title="Disconnect this Instagram account" aria-label="Disconnect this Instagram account"
+          className="flex items-center justify-center h-10 w-10 sm:h-8 sm:w-8 rounded-full text-gray-500 hover:bg-black/[0.05] dark:hover:bg-white/10">
+          <Unlink size={15} />
+        </button>
+      </div>
+      {/* One segmented control, full width on a phone so every range is one easy tap. */}
+      <div role="group" aria-label="Date range" className="flex p-1 rounded-2xl bg-black/[0.05] dark:bg-white/10 sm:inline-flex">
+        {(data.ranges || [7, 30, 90]).map(d => (
+          <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
+            className={`flex-1 sm:flex-none h-9 sm:h-8 sm:px-4 rounded-xl text-[13px] font-semibold ${days === d ? 'bg-white dark:bg-neutral-700 shadow-sm text-sky-700 dark:text-sky-300' : 'text-gray-500'}`}>
+            {d}D
           </button>
-          <button type="button" onClick={forget} title="Disconnect this Instagram account"
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full text-[12px] font-semibold text-gray-500 hover:bg-black/[0.05] dark:hover:bg-white/10">
-            <Unlink size={12} />
-          </button>
-        </div>
+        ))}
       </div>
 
       {data.problem && (
