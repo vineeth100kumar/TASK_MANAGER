@@ -55,6 +55,10 @@ export interface SocialPost {
   sageId: string | null;
   metrics: Record<string, number>;
   vsAverage: number | null;   // percent against this page's average reach
+  title?: string;
+  hashtags?: string[];
+  watchSeconds?: number;      // reels: how long the average viewer stayed
+  holdPct?: number;           // reels made in Sage: share of the reel watched
 }
 
 export interface SocialPosts {
@@ -99,7 +103,7 @@ export const socialApi = {
   forget: (projectId: string) => call<SocialStatus>(`/api/social/${enc(projectId)}`, { method: 'DELETE' }),
   overview: (projectId: string, days = 30) =>
     call<SocialOverview>(`/api/social/${enc(projectId)}/overview?days=${days}`),
-  posts: (projectId: string, limit = 100) =>
+  posts: (projectId: string, limit = 300) =>
     call<SocialPosts>(`/api/social/${enc(projectId)}/posts?limit=${limit}`),
   refresh: (projectId: string) =>
     call<SocialOverview>(`/api/social/${enc(projectId)}/refresh`, { method: 'POST' }),

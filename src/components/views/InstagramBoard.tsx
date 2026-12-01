@@ -10,6 +10,7 @@ import { openReels } from '../../services/reels';
 // Pills: a bigger tap target on a phone, compact on a PC. Rows of them scroll sideways instead of wrapping.
 const pill = (on: boolean) => `shrink-0 h-9 sm:h-7 px-3 sm:px-2.5 rounded-full text-[13px] sm:text-[12px] font-semibold ${on ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`;
 const PILL_ROW = 'flex gap-1.5 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+const PILL_ROW_IN = 'flex gap-1.5 overflow-x-auto px-4 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 const CARD = 'surface rounded-3xl border border-black/5 dark:border-white/5';
 const TREND_KEYS = ['followers', 'views', 'reach', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'accounts_engaged'];
 const SORTS: Array<[string, string]> = [['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['saved', 'Saves'], ['shares', 'Shares'], ['reach', 'Reach']];
@@ -212,7 +213,7 @@ function TopPosts({ posts, days }: { posts: SocialPost[]; days: number }) {
   return (
     <div className={`${CARD} overflow-hidden`}>
       <h3 className="text-[15px] font-semibold px-4 pt-4 pb-2">Top posts</h3>
-      <div className={`${PILL_ROW} px-4 sm:px-4 sm:mx-0 mb-1`}>
+      <div className={`${PILL_ROW_IN} mb-1`}>
         {SORTS.map(([k, label]) => (
           <button key={k} type="button" onClick={() => setSort(k)} aria-pressed={sort === k}
             className={pill(sort === k)}>{label}</button>
@@ -256,6 +257,84 @@ function TopPosts({ posts, days }: { posts: SocialPost[]; days: number }) {
                     </span>
                   )}
                 </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const FROM_FILTERS: Array<['all' | 'sage' | 'other', string]> = [['all', 'All'], ['sage', 'Made in Sage'], ['other', 'Not made in Sage']];
+
+// Every post Instagram has given Sage, newest first, whether or not Sage made it. Nothing is cut by
+// date range or count: this is the full list with all the details.
+function AllPosts({ posts }: { posts: SocialPost[] }) {
+  const [from, setFrom] = useState<'all' | 'sage' | 'other'>('all');
+  const [open, setOpen] = useState<string | null>(null);
+  const sage = posts.filter(p => p.sageId).length;
+  const counts = { all: posts.length, sage, other: posts.length - sage };
+  const list = posts.filter(p => from === 'all' || (from === 'sage') === Boolean(p.sageId));
+  return (
+    <div className={`${CARD} overflow-hidden`}>
+      <h3 className="text-[15px] font-semibold px-4 pt-4 pb-2">All posts <span className="text-[12px] font-normal text-gray-400">{posts.length} saved</span></h3>
+      <div className={`${PILL_ROW_IN} mb-1`}>
+        {FROM_FILTERS.map(([k, label]) => (
+          <button key={k} type="button" onClick={() => setFrom(k)} aria-pressed={from === k} className={pill(from === k)}>{label} {counts[k]}</button>
+        ))}
+      </div>
+      {!list.length ? (
+        <p className="px-4 pb-4 text-[13px] text-gray-500">Nothing here yet. Press <b>Pull now</b>.</p>
+      ) : (
+        <ul className="divide-y divide-black/5 dark:divide-white/5">
+          {list.map(p => {
+            const isOpen = open === p.id;
+            const entries = Object.entries(p.metrics).filter(([, v]) => typeof v === 'number');
+            return (
+              <li key={p.id} className="px-4 py-3">
+                <button type="button" onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen} className="w-full flex items-start gap-3 text-left">
+                  {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" className="w-14 h-14 rounded-xl object-cover shrink-0" />
+                    : <div className="w-14 h-14 rounded-xl bg-black/[0.05] dark:bg-white/10 shrink-0" />}
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-[14px] font-semibold leading-snug ${isOpen ? '' : 'line-clamp-2'}`}>{p.caption.split('\n')[0] || 'No caption'}</p>
+                    <p className="text-[12px] text-gray-400 flex items-center gap-1 flex-wrap">
+                      {p.kind === 'REELS' ? <Film size={11} /> : <ImageIcon size={11} />}{POST_KIND_LABELS[p.kind] || p.kind}
+                      {p.postedAt ? ` · ${new Date(p.postedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}
+                    </p>
+                    <span className={`inline-block mt-0.5 px-2 rounded-full text-[11px] font-semibold ${p.sageId ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' : 'bg-black/[0.06] dark:bg-white/10 text-gray-500'}`}>
+                      {p.sageId ? (p.sageKind === 'reel' ? 'Made in Sage · reel' : 'Made in Sage · post') : 'Posted outside Sage'}
+                    </span>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-[16px] font-semibold leading-tight">{typeof p.metrics.views === 'number' ? compact(p.metrics.views) : '-'}</p>
+                    <p className="text-[11px] text-gray-400">Views</p>
+                  </div>
+                </button>
+                {isOpen && (
+                  <div className="mt-3 sm:pl-[68px] space-y-3">
+                    <p className="text-[13px] text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">{p.caption || 'No caption.'}</p>
+                    {p.hashtags && p.hashtags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {p.hashtags.map(h => <span key={h} className="px-2 py-0.5 rounded-full text-[12px] bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300">#{h}</span>)}
+                      </div>
+                    )}
+                    <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[13px]">
+                      {entries.map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500">{metricLabel(k)}</dt><dd className="font-semibold tabular-nums">{metricValue(k, v)}</dd></div>
+                      ))}
+                      {p.vsAverage !== null && <div className="flex justify-between gap-2"><dt className="text-gray-500">Reach vs your average</dt><dd className="font-semibold tabular-nums">{p.vsAverage >= 0 ? '+' : ''}{p.vsAverage}%</dd></div>}
+                      {typeof p.holdPct === 'number' && <div className="flex justify-between gap-2"><dt className="text-gray-500">Watched of the reel</dt><dd className="font-semibold tabular-nums">{p.holdPct}%</dd></div>}
+                    </dl>
+                    <div className="flex gap-4 text-[13px] font-semibold">
+                      {p.sageId && (
+                        <button type="button" onClick={() => (p.sageKind === 'reel' ? openReels({ reelId: p.sageId! }) : openPosts({ postId: p.sageId! }))}
+                          className="py-2 text-sky-600 dark:text-sky-400">Open Sage script</button>
+                      )}
+                      {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer" className="py-2 text-gray-500 hover:text-gray-900 dark:hover:text-white">Open on Instagram</a>}
+                    </div>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -339,6 +418,7 @@ export function InstagramBoard({ data, media, days }: { data: SocialOverview; me
           <Trend daily={data.daily} />
           <Overview daily={data.daily} />
           <TopPosts posts={media?.posts || []} days={days} />
+          <AllPosts posts={media?.posts || []} />
         </div>
         <Side data={data} media={media} days={days} />
       </div>

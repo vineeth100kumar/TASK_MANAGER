@@ -72,7 +72,7 @@ MEDIA_FIELDS = ("id,caption,media_type,media_product_type,permalink,timestamp,"
 SNAP_DAYS = [1, 3, 7, 30]
 PULL_HOUR = int(os.getenv("SAGE_SOCIAL_HOUR", "6"))      # local time
 REFRESH_WHEN_DAYS_LEFT = 15
-MEDIA_PER_PULL = int(os.getenv("SAGE_SOCIAL_MEDIA", "25"))
+MEDIA_PER_PULL = int(os.getenv("SAGE_SOCIAL_MEDIA", "100"))
 
 DB_PATH = "sage_sync.db"
 SECRETS_FILE = Path(os.getenv("SAGE_DB_PATH", "sage_sync.db")).resolve().parent / "sage_secrets.json"
@@ -348,11 +348,22 @@ async def account_insights(token: str, ig_user_id: str, host: str = GRAPH) -> Tu
 
 
 async def media_list(token: str, limit: int, host: str = GRAPH, ig_user_id: str = "") -> List[dict]:
+    """Newest first, following Instagram's pages until `limit` posts (so older posts, and posts Sage
+    didn't make, are saved too)."""
     node = f"/{ig_user_id}/media" if (host == GRAPH_FB and ig_user_id) else "/me/media"
+    out: List[dict] = []
+    after = ""
     async with httpx.AsyncClient() as client:
-        body = await _get(client, node, {"fields": MEDIA_FIELDS, "limit": limit,
-                                         "access_token": token}, host=host)
-        return list(body.get("data") or [])
+        while len(out) < limit:
+            params = {"fields": MEDIA_FIELDS, "limit": min(50, limit - len(out)), "access_token": token}
+            if after:
+                params["after"] = after
+            body = await _get(client, node, params, host=host)
+            out += list(body.get("data") or [])
+            after = ((body.get("paging") or {}).get("cursors") or {}).get("after") or ""
+            if not after or not (body.get("paging") or {}).get("next"):
+                break
+    return out[:limit]
 
 
 async def media_insights(token: str, media_id: str, kind: str, host: str = GRAPH) -> Tuple[Dict[str, float], List[str]]:
@@ -822,7 +833,7 @@ def posts(project_id: str, limit: int = 30, sort: str = "date") -> dict:
     try:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM social_media WHERE project_id = ? ORDER BY posted_at DESC LIMIT ?",
-            (project_id, max(1, min(100, limit)))).fetchall()]
+            (project_id, max(1, min(500, limit)))).fetchall()]
     finally:
         conn.close()
     out = []

@@ -73,7 +73,7 @@ export function ContentStats({ projectId }: { projectId: string }) {
       const over = await socialApi.overview(projectId, days);
       setData(over);
       setError('');
-      setMedia(over.connected ? await socialApi.posts(projectId, 30) : null);
+      setMedia(over.connected ? await socialApi.posts(projectId, 300) : null);
     } catch (e: any) {
       setError(e.message || "Can't reach the Pi");
     }

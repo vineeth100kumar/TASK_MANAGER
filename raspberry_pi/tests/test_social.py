@@ -299,6 +299,24 @@ class ScheduleTest(unittest.TestCase):
         self.assertFalse(social.token_due(-1, old, now))    # already expired: refreshing can't help
 
 
+class MediaListPagingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_follows_instagram_pages_until_the_limit_or_the_end(self):
+        pages = [{"data": [{"id": "1"}, {"id": "2"}], "paging": {"cursors": {"after": "c1"}, "next": "x"}},
+                 {"data": [{"id": "3"}], "paging": {"cursors": {"after": "c2"}}}]
+        calls = []
+
+        async def fake_get(client, path, params, host=social.GRAPH):
+            calls.append(dict(params))
+            return pages[len(calls) - 1]
+
+        with mock.patch.object(social, "_get", fake_get):
+            got = await social.media_list("t", 100)
+            self.assertEqual([m["id"] for m in got], ["1", "2", "3"])
+            self.assertEqual(calls[1].get("after"), "c1")
+            calls.clear()
+            self.assertEqual(len(await social.media_list("t", 2)), 2)
+
+
 class MediaKindTest(unittest.TestCase):
     def test_clips_count_as_reels_and_anything_odd_as_feed(self):
         self.assertEqual(social._kind({"media_product_type": "CLIPS"}), "REELS")
