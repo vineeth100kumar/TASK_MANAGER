@@ -130,6 +130,13 @@ def connect(db_path: str) -> None:
             taken_at TEXT,
             PRIMARY KEY (media_id, age_days)
         );
+        -- One row per post per day, kept forever: the growth history of every post.
+        CREATE TABLE IF NOT EXISTS social_media_day (
+            media_id TEXT,
+            day TEXT,
+            metrics TEXT,
+            PRIMARY KEY (media_id, day)
+        );
         """
     )
     # host was added when Meta moved newer apps to Unified login (graph.facebook.com).
@@ -404,6 +411,7 @@ def forget(project_id: str) -> None:
         conn.execute("DELETE FROM social_media WHERE project_id = ?", (project_id,))
         for media_id in ids:
             conn.execute("DELETE FROM social_media_snap WHERE media_id = ?", (media_id,))
+            conn.execute("DELETE FROM social_media_day WHERE media_id = ?", (media_id,))
         conn.commit()
     finally:
         conn.close()
@@ -564,6 +572,8 @@ async def pull(project_id: str) -> dict:
                      str(item.get("permalink") or ""),
                      str(item.get("thumbnail_url") or item.get("media_url") or ""),
                      posted_at, sage_kind, sage_id, json.dumps(stats), _iso(now)))
+                conn.execute("INSERT OR REPLACE INTO social_media_day (media_id, day, metrics) VALUES (?, ?, ?)",
+                             (media_id, day, json.dumps(stats)))
                 age = _age_days(posted_at, now)
                 if age is not None:
                     slot = next((d for d in SNAP_DAYS if age <= d), None)
@@ -674,36 +684,60 @@ async def window_insights(project_id: str, days: int) -> Optional[dict]:
     return result
 
 
-def overview(project_id: str, days: int = 30) -> dict:
-    conn = _db()
-    try:
-        rows = [dict(r) for r in conn.execute(
-            "SELECT * FROM social_day WHERE project_id = ? ORDER BY day DESC LIMIT ?",
-            (project_id, max(2, min(400, days)))).fetchall()]
-    finally:
-        conn.close()
-    rows.reverse()
-    daily = []
-    for r in rows:
-        metrics = json.loads(r.get("metrics") or "{}")
-        daily.append({"day": r["day"], "followers": r.get("followers") or 0,
-                      "mediaCount": r.get("media_count") or 0, **metrics})
-    first, last = (daily[0], daily[-1]) if daily else ({}, {})
+# Range buttons: these three always, and each longer one once Sage has kept that many days.
+BASE_RANGES = (7, 30, 90)
+EXTRA_RANGES = (100, 200, 300)
+
+
+def available_ranges(stored_days: int) -> List[int]:
+    return list(BASE_RANGES) + [d for d in EXTRA_RANGES if stored_days >= d]
+
+
+def _sum_days(daily: List[dict]) -> Dict[str, float]:
     totals: Dict[str, float] = {}
     for d in daily:
         for key, value in d.items():
-            if key in ("day",) or not isinstance(value, (int, float)):
-                continue
-            if key in ("followers", "mediaCount"):
+            if key in ("day", "followers", "mediaCount", "follows") or not isinstance(value, (int, float)):
                 continue
             totals[key] = totals.get(key, 0) + value
-    followers = last.get("followers") or 0
+    return totals
+
+
+def overview(project_id: str, days: int = 30) -> dict:
+    days = max(2, min(400, days))
+    conn = _db()
+    try:
+        # Twice the window: the second half is the period before, for "up/down from last time".
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM social_day WHERE project_id = ? ORDER BY day DESC LIMIT ?",
+            (project_id, days * 2)).fetchall()]
+        stored = conn.execute("SELECT COUNT(*) FROM social_day WHERE project_id = ?", (project_id,)).fetchone()[0]
+    finally:
+        conn.close()
+    rows.reverse()
+    every = []
+    for r in rows:
+        metrics = json.loads(r.get("metrics") or "{}")
+        every.append({"day": r["day"], "followers": r.get("followers") or 0, "follows": r.get("follows") or 0,
+                      "mediaCount": r.get("media_count") or 0, **metrics})
+    daily, before = every[-days:], every[:-days]
+    totals = _sum_days(daily)
+    changes: Dict[str, float] = {}
+    if before:
+        prior = _sum_days(before)
+        for key, value in totals.items():
+            if prior.get(key):
+                changes[key] = round(100 * (value - prior[key]) / prior[key])
+    followers = daily[-1].get("followers") or 0 if daily else 0
     reach = totals.get("reach") or 0
     return {
-        "projectId": project_id, "days": len(daily), "daily": daily, "totals": totals,
+        "projectId": project_id, "days": len(daily), "daily": daily, "totals": totals, "changes": changes,
         "followers": followers,
-        "followersChange": followers - (first.get("followers") or 0) if daily else 0,
+        "following": daily[-1].get("follows") or 0 if daily else 0,
+        "mediaCount": daily[-1].get("mediaCount") or 0 if daily else 0,
+        "followersChange": followers - (daily[0].get("followers") or 0) if daily else 0,
         "engagementRate": round(100 * (totals.get("total_interactions") or 0) / reach, 2) if reach else None,
+        "storedDays": stored, "ranges": available_ranges(stored),
         **status(project_id),
     }
 
@@ -832,6 +866,8 @@ def post(media_id: str) -> dict:
             raise SocialError("No such Instagram post is saved.", 404)
         snaps = [dict(s) for s in conn.execute(
             "SELECT * FROM social_media_snap WHERE media_id = ? ORDER BY age_days", (media_id,)).fetchall()]
+        daily = [dict(d) for d in conn.execute(
+            "SELECT day, metrics FROM social_media_day WHERE media_id = ? ORDER BY day", (media_id,)).fetchall()]
     finally:
         conn.close()
     return {"id": row["id"], "projectId": row["project_id"], "kind": row["kind"],
@@ -840,7 +876,8 @@ def post(media_id: str) -> dict:
             "thumbnail": row["thumbnail"], "postedAt": row["posted_at"],
             "sageKind": row["sage_kind"], "sageId": row["sage_id"],
             "metrics": json.loads(row["metrics"] or "{}"),
-            "growth": [{"ageDays": s["age_days"], "metrics": json.loads(s["metrics"] or "{}")} for s in snaps]}
+            "growth": [{"ageDays": s["age_days"], "metrics": json.loads(s["metrics"] or "{}")} for s in snaps],
+            "daily": [{"day": d["day"], "metrics": json.loads(d["metrics"] or "{}")} for d in daily]}
 
 
 # --- Worker ---
@@ -944,14 +981,15 @@ def social_forget(project: str):
 async def social_overview(project: str, days: int = 30):
     out = overview(project, days)
     try:
-        live = await window_insights(project, days)
+        # Meta only remembers ~90 days; longer ranges are Sage's own saved days.
+        live = await window_insights(project, days) if days <= 90 else None
     except Exception as e:  # Meta slow or down: keep the stored numbers
         logstore.log("warn", "social", f"live window failed: {e}")
         live = None
         out["problem"] = out.get("problem") or str(e)
     if live and live["totals"]:
         reach = live["totals"].get("reach") or 0
-        out.update(storedDays=out["days"], days=live["days"], totals=live["totals"], live=True, approxReach=live["approxReach"],
+        out.update(days=live["days"], totals=live["totals"], live=True, approxReach=live["approxReach"],
                    engagementRate=round(100 * (live["totals"].get("total_interactions") or 0) / reach, 2) if reach else None)
     else:
         out["live"] = False

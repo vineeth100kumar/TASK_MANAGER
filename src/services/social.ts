@@ -29,7 +29,11 @@ export interface SocialDay {
 
 export interface SocialOverview extends SocialStatus {
   days: number;
-  storedDays?: number;        // days Sage has kept itself (followers change covers these)
+  storedDays?: number;        // days Sage has kept itself; grows forever
+  ranges?: number[];          // range buttons: 7/30/90, plus 100/200/300 once that many days are saved
+  changes?: Record<string, number>; // percent against the period before, from saved days
+  following?: number;
+  mediaCount?: number;
   live?: boolean;             // totals came straight from Instagram for this window
   approxReach?: boolean;      // 90d reach is summed from pieces, so it can run a little high
   daily: SocialDay[];
@@ -57,6 +61,7 @@ export interface SocialPosts {
   projectId: string;
   posts: SocialPost[];
   averageReach: number | null;
+  hashtagStats?: Array<{ tag: string; posts: number; avgViews: number | null }>;
 }
 
 export interface SocialApp {
@@ -94,7 +99,7 @@ export const socialApi = {
   forget: (projectId: string) => call<SocialStatus>(`/api/social/${enc(projectId)}`, { method: 'DELETE' }),
   overview: (projectId: string, days = 30) =>
     call<SocialOverview>(`/api/social/${enc(projectId)}/overview?days=${days}`),
-  posts: (projectId: string, limit = 30) =>
+  posts: (projectId: string, limit = 100) =>
     call<SocialPosts>(`/api/social/${enc(projectId)}/posts?limit=${limit}`),
   refresh: (projectId: string) =>
     call<SocialOverview>(`/api/social/${enc(projectId)}/refresh`, { method: 'POST' }),
@@ -102,6 +107,7 @@ export const socialApi = {
 
 /** Instagram's own labels for the metric names the Pi stores. */
 export const METRIC_LABELS: Record<string, string> = {
+  followers: 'Followers',
   reach: 'Reach',
   views: 'Views',
   total_interactions: 'Interactions',

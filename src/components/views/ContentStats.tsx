@@ -3,46 +3,16 @@
 // connected page when the dropdown says All.
 //
 // Until a page has an account connected, it offers the connect flow, one step at a time like
-// the Add flow. After that it is four tiles; "Details" opens the follower line Sage keeps
-// itself and the posts table, each measured against the page's own average.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, ChevronDown, LoaderCircle, RefreshCw, TriangleAlert, Unlink } from 'lucide-react';
+// the Add flow. After that it is the Instagram dashboard (InstagramBoard): key numbers, trend,
+// top posts and a side panel. Range buttons: 7/30/90d, plus 100/200/300d once Sage has saved that many days.
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, LoaderCircle, RefreshCw, TriangleAlert, Unlink } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Project } from '../../services/types';
-import {
-  POST_KIND_LABELS, SocialOverview, SocialPosts, compact, metricLabel, metricValue,
-  socialApi, socialAvailable,
-} from '../../services/social';
-import { openPosts } from '../../services/posts';
-import { openReels } from '../../services/reels';
+import { SocialOverview, SocialPosts, compact, socialApi, socialAvailable } from '../../services/social';
+import { InstagramBoard } from './InstagramBoard';
 import { inSide, type ContentSide } from '../../services/contentPieces';
 import { useToast } from '../../context/ToastContext';
-
-const TILE_METRICS = ['reach', 'views', 'total_interactions'];
-
-function FollowerLine({ daily }: { daily: SocialOverview['daily'] }) {
-  const points = daily.map(d => Number(d.followers) || 0);
-  if (points.length < 2) return null;
-  const lo = Math.min(...points), hi = Math.max(...points);
-  const span = hi - lo || 1;
-  const path = points.map((v, i) => `${(i / (points.length - 1)) * 100},${28 - ((v - lo) / span) * 24}`).join(' ');
-  const up = points[points.length - 1] >= points[0];
-  return (
-    <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4">
-      <div className="flex items-baseline justify-between mb-2">
-        <h3 className="text-[13px] font-semibold text-gray-500">Followers</h3>
-        <span className="text-[12px] tabular-nums text-gray-400">{lo.toLocaleString()} – {hi.toLocaleString()}</span>
-      </div>
-      <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img"
-        aria-label={`Followers from ${lo} to ${hi} over ${points.length} days`}
-        className={`w-full h-20 ${up ? 'text-emerald-500' : 'text-red-500'}`}>
-        <polyline points={path} fill="none" stroke="currentColor" strokeWidth="0.8"
-          strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <p className="mt-1 text-[11.5px] text-gray-400">{points.length} days Sage has kept. Instagram itself forgets these.</p>
-    </div>
-  );
-}
 
 function Connect({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const { showToast } = useToast();
@@ -96,7 +66,6 @@ export function ContentStats({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(30);
-  const [details, setDetails] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
   const load = useCallback(async () => {
@@ -135,12 +104,6 @@ export function ContentStats({ projectId }: { projectId: string }) {
     }
   };
 
-  const best = useMemo(() => {
-    const list = media?.posts || [];
-    return list.reduce<typeof list[number] | null>((top, p) =>
-      (p.metrics.reach || 0) > (top?.metrics.reach || 0) ? p : top, null);
-  }, [media]);
-
   // Without a Pi there is nothing to show, and the rest of the dashboard says why.
   if (!socialAvailable()) return null;
   if (error) return <p className="text-[13px] text-red-600">{error}</p>;
@@ -152,7 +115,7 @@ export function ContentStats({ projectId }: { projectId: string }) {
     return (
       <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4 flex flex-wrap items-center gap-3">
         <BarChart3 size={18} className="text-sky-500 shrink-0" />
-        <p className="flex-1 min-w-[12rem] text-[13.5px] text-gray-600 dark:text-gray-300">Connect this page's Instagram to see its numbers here. Free, and it stays on your Pi.</p>
+        <p className="flex-1 min-w-[12rem] text-[13.5px] text-gray-600 dark:text-gray-300">Connect this page's Instagram to see its dashboard here. Free, and it stays on your Pi.</p>
         <button type="button" onClick={() => setConnecting(true)}
           className="h-9 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[13px] font-semibold">Connect Instagram</button>
       </div>
@@ -161,30 +124,31 @@ export function ContentStats({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {data.picture && <img src={data.picture} alt="" className="w-8 h-8 rounded-full" />}
-        <div>
-          <p className="text-[14px] font-semibold leading-tight">@{data.username}</p>
-          <p className="text-[11.5px] text-gray-400">
-            {data.lastPull ? `Pulled ${new Date(data.lastPull).toLocaleString()}` : 'Not pulled yet'}
+      <div className="flex items-center gap-2.5">
+        {data.picture && <img src={data.picture} alt="" className="w-9 h-9 rounded-full shrink-0" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold leading-tight truncate">@{data.username}</p>
+          <p className="text-[11.5px] text-gray-400 truncate">
+            {data.lastPull ? `Pulled ${new Date(data.lastPull).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not pulled yet'}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-1.5">
-          {[7, 30, 90].map(d => (
-            <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
-              className={`h-7 px-2.5 rounded-full text-[12px] font-semibold ${days === d ? 'bg-sky-600 text-white' : 'bg-black/[0.05] dark:bg-white/10 text-gray-600 dark:text-gray-300'}`}>
-              {d}d
-            </button>
-          ))}
-          <button type="button" onClick={refresh} disabled={busy}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full text-[12px] font-semibold bg-black/[0.05] dark:bg-white/10 disabled:opacity-50">
-            <RefreshCw size={12} className={busy ? 'animate-spin' : ''} /> Pull now
+        <button type="button" onClick={refresh} disabled={busy} aria-label="Pull now from Instagram"
+          className="flex items-center justify-center gap-1.5 h-10 w-10 sm:w-auto sm:h-8 sm:px-3 rounded-full text-[13px] sm:text-[12px] font-semibold bg-black/[0.05] dark:bg-white/10 disabled:opacity-50">
+          <RefreshCw size={15} className={busy ? 'animate-spin' : ''} /><span className="hidden sm:inline">Pull now</span>
+        </button>
+        <button type="button" onClick={forget} title="Disconnect this Instagram account" aria-label="Disconnect this Instagram account"
+          className="flex items-center justify-center h-10 w-10 sm:h-8 sm:w-8 rounded-full text-gray-500 hover:bg-black/[0.05] dark:hover:bg-white/10">
+          <Unlink size={15} />
+        </button>
+      </div>
+      {/* One segmented control, full width on a phone so every range is one easy tap. */}
+      <div role="group" aria-label="Date range" className="flex p-1 rounded-2xl bg-black/[0.05] dark:bg-white/10 sm:inline-flex">
+        {(data.ranges || [7, 30, 90]).map(d => (
+          <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
+            className={`flex-1 sm:flex-none h-9 sm:h-8 sm:px-4 rounded-xl text-[13px] font-semibold ${days === d ? 'bg-white dark:bg-neutral-700 shadow-sm text-sky-700 dark:text-sky-300' : 'text-gray-500'}`}>
+            {d}D
           </button>
-          <button type="button" onClick={forget} title="Disconnect this Instagram account"
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full text-[12px] font-semibold text-gray-500 hover:bg-black/[0.05] dark:hover:bg-white/10">
-            <Unlink size={12} />
-          </button>
-        </div>
+        ))}
       </div>
 
       {data.problem && (
@@ -198,90 +162,7 @@ export function ContentStats({ projectId }: { projectId: string }) {
       )}
       {data.note && <p className="text-[13px] text-gray-500">{data.note}</p>}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4">
-          <p className="text-[12px] font-semibold text-gray-500">Followers</p>
-          <p className="text-[24px] font-semibold tabular-nums leading-tight">{compact(data.followers)}</p>
-          <p className={`text-[12px] font-semibold tabular-nums ${data.followersChange >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-            {data.followersChange >= 0 ? '+' : ''}{data.followersChange} in {data.storedDays ?? data.days}d
-          </p>
-        </div>
-        {TILE_METRICS.map(key => (
-          <div key={key} className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4">
-            <p className="text-[12px] font-semibold text-gray-500">{metricLabel(key)}</p>
-            <p className="text-[24px] font-semibold tabular-nums leading-tight">
-              {typeof data.totals[key] === 'number' ? metricValue(key, data.totals[key]) : '-'}
-            </p>
-            <p className="text-[12px] text-gray-400">
-              {key === 'total_interactions' && data.engagementRate !== null ? `${data.engagementRate}% of reach` : `last ${data.days}d${key === 'reach' && data.approxReach ? ' (about)' : ''}`}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <button type="button" onClick={() => setDetails(d => !d)} aria-expanded={details}
-        className="flex items-center gap-1 text-[12.5px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white">
-        <ChevronDown size={14} className={`transition-transform ${details ? 'rotate-180' : ''}`} /> {details ? 'Hide details' : 'Details: followers and every post'}
-      </button>
-      {details && (<>
-      <FollowerLine daily={data.daily} />
-
-      {best && (
-        <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4">
-          <p className="text-[12px] font-semibold text-gray-500 mb-1">Best by reach</p>
-          <p className="text-[14px] font-semibold leading-snug line-clamp-2">{best.caption.split('\n')[0] || 'Untitled'}</p>
-          <p className="text-[12.5px] text-gray-500">{compact(best.metrics.reach || 0)} reach · {POST_KIND_LABELS[best.kind] || best.kind}</p>
-        </div>
-      )}
-
-      <div className="surface rounded-3xl border border-black/5 dark:border-white/5 overflow-hidden">
-        <div className="flex items-baseline justify-between p-4 pb-2">
-          <h3 className="text-[14px] font-semibold">Posts and reels</h3>
-          {media?.averageReach ? <span className="text-[12px] text-gray-400">average reach {compact(media.averageReach)}</span> : null}
-        </div>
-        {!media?.posts.length ? (
-          <p className="px-4 pb-4 text-[13px] text-gray-500">Nothing pulled yet. Press <b>Pull now</b>, or wait for the morning pull.</p>
-        ) : (
-          <ul className="divide-y divide-black/5 dark:divide-white/5">
-            {media.posts.map(p => (
-              <li key={p.id} className="p-3.5 flex items-start gap-3">
-                {p.thumbnail
-                  ? <img src={p.thumbnail} alt="" loading="lazy" className="w-11 h-11 rounded-xl object-cover shrink-0" />
-                  : <div className="w-11 h-11 rounded-xl bg-black/[0.05] dark:bg-white/10 shrink-0" />}
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-semibold leading-snug line-clamp-2">{p.caption.split('\n')[0] || 'No caption'}</p>
-                  <p className="text-[11.5px] text-gray-400">
-                    {POST_KIND_LABELS[p.kind] || p.kind}
-                    {p.postedAt ? ` · ${new Date(p.postedAt).toLocaleDateString()}` : ''}
-                    {p.sageId ? ' · made in Sage' : ''}
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-gray-500 tabular-nums">
-                    {Object.entries(p.metrics).slice(0, 5).map(([key, value]) => (
-                      <span key={key}>{metricLabel(key)} <b>{metricValue(key, value)}</b></span>
-                    ))}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  {p.vsAverage !== null && (
-                    <span className={`inline-block text-[11.5px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full ${p.vsAverage >= 0 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-black/[0.05] dark:bg-white/10 text-gray-500'}`}>
-                      {p.vsAverage >= 0 ? '+' : ''}{p.vsAverage}%
-                    </span>
-                  )}
-                  <div className="mt-1 flex flex-col items-end gap-1">
-                    {p.sageId && (
-                      <button type="button" onClick={() => (p.sageKind === 'reel' ? openReels({ reelId: p.sageId! }) : openPosts({ postId: p.sageId! }))}
-                        className="text-[11.5px] font-semibold text-sky-600 dark:text-sky-400">Script</button>
-                    )}
-                    {p.permalink && (
-                      <a href={p.permalink} target="_blank" rel="noreferrer" className="text-[11.5px] font-semibold text-gray-400 hover:text-gray-700 dark:hover:text-white">Instagram</a>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <InstagramBoard data={data} media={media} days={days} />
 
       {data.dropped && data.dropped.length > 0 && (
         <p className="text-[11.5px] text-gray-400 flex items-start gap-1.5">
@@ -289,7 +170,6 @@ export function ContentStats({ projectId }: { projectId: string }) {
           Instagram no longer gives these, so they are left out: {data.dropped.join(', ')}.
         </p>
       )}
-      </>)}
     </div>
   );
 }

@@ -79,6 +79,30 @@ class SocialStorageTest(unittest.TestCase):
         self.assertNotIn("mediaCount", out["totals"])
         self.assertEqual(out["engagementRate"], round(100 * 20 / 120, 2))
 
+    def _days(self, n, start=datetime.date(2026, 1, 1)):
+        conn = social._db()
+        for i in range(n):
+            conn.execute("INSERT INTO social_day (project_id, day, followers, follows, media_count, metrics)"
+                         " VALUES (?, ?, ?, 1, 1, ?)",
+                         ("p1", (start + datetime.timedelta(days=i)).isoformat(), 100 + i, json.dumps({"reach": 10})))
+        conn.commit()
+        conn.close()
+
+    def test_longer_ranges_appear_only_once_enough_days_are_saved(self):
+        self._days(99)
+        self.assertEqual(social.overview("p1", 30)["ranges"], [7, 30, 90])
+        self._days(1, datetime.date(2026, 6, 1))
+        self.assertEqual(social.overview("p1", 30)["ranges"], [7, 30, 90, 100])
+        self._days(200, datetime.date(2027, 1, 1))
+        self.assertEqual(social.overview("p1", 30)["ranges"], [7, 30, 90, 100, 200, 300])
+
+    def test_a_long_range_sums_the_saved_days_and_compares_with_the_period_before(self):
+        self._days(20)
+        out = social.overview("p1", 10)
+        self.assertEqual(out["days"], 10)
+        self.assertEqual(out["totals"]["reach"], 100)
+        self.assertEqual(out["changes"]["reach"], 0)
+
     def test_posts_measure_each_one_against_the_page_average(self):
         social._save_account("p1", token="t")
         conn = social._db()
