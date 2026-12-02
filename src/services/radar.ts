@@ -6,6 +6,9 @@
 
 import { piBackendUrl, piHeaders } from './piBackend';
 
+/** Radar is dormant for now: false hides it everywhere. Set true (and SAGE_RADAR=1 on the Pi) to bring it back. */
+export const RADAR_ON = false;
+
 export interface RadarQuote {
   symbol: string;
   name: string;

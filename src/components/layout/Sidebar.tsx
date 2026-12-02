@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { parseLocalDate, getTodayString } from '../../utils/dateUtils';
 import { HabitHistory } from '../habits/HabitViews';
 import { motion, AnimatePresence } from 'framer-motion';
+import { RADAR_ON } from '../../services/radar';
 import { X, Plus, Sun, Moon, LayoutDashboard, Inbox, Target, Activity, FileText, Loader2, Trash2, ExternalLink, Download, Database, Hourglass, Layers, Settings, ChevronUp, ChevronDown, Pencil, PenLine, Radar, AlarmClock, UploadCloud, Coffee, Briefcase, EyeOff, GalleryHorizontal, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { Project, Area, Goal, Habit, Note, LifeFilter, BrandKit } from '../../services/types';
@@ -397,7 +398,7 @@ export function Sidebar({
                 // Private tasks no other list shows, behind the password.
                 { id: 'hidden', name: 'Hidden', icon: EyeOff },
                 // Radar is work, so it stays out of the Personal space.
-                ...(lifeContext === 'personal' ? [] : [{ id: 'radar', name: 'Radar', icon: Radar, color: 'text-purple-500' }]),
+                ...(lifeContext === 'personal' || !RADAR_ON ? [] : [{ id: 'radar', name: 'Radar', icon: Radar, color: 'text-purple-500' }]),
                 // The desk clock: alarms, timers and its settings.
                 { id: 'lumo', name: 'LUMO', icon: AlarmClock, color: 'text-amber-500' }
               ];

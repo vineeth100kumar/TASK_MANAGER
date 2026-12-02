@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'framer-motio
 import { ShieldAlert, CheckCircle, LayoutList, Plus, RotateCcw } from 'lucide-react';
 
 import { api } from './services/api';
+import { RADAR_ON } from './services/radar';
 import { FOCUS_LIMIT } from './services/constants';
 import { LifeFilter } from './services/types';
 import { ToastProvider, useToast } from './context/ToastContext';
@@ -100,7 +101,7 @@ function MainApp() {
   const lifeContext = viewFilter === 'all' ? undefined : viewFilter;
   // Radar is work only; switching to Personal while on it goes back to Today.
   useEffect(() => {
-    if (viewFilter === 'personal' && activeView === 'radar') setActiveView('dashboard');
+    if ((viewFilter === 'personal' || !RADAR_ON) && activeView === 'radar') setActiveView('dashboard');
   }, [viewFilter, activeView]);
   
   // Data State
@@ -547,7 +548,7 @@ function MainApp() {
               <PageSkeleton />
             ) : activeView === 'notes' ? (
               <NotesLock><NotesView lifeContext={lifeContext} openNoteId={openNoteId} /></NotesLock>
-            ) : activeView === 'radar' ? (
+            ) : activeView === 'radar' && RADAR_ON ? (
               <RadarView
                 onOpenProject={(id) => { setActiveWorkspace(id); setPresentationMode('branches'); setActiveView('tasks'); }}
                 onOpenNote={(id) => { setOpenNoteId(id); setActiveView('notes'); }}
