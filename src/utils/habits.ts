@@ -1,4 +1,5 @@
 import { fromDateKey, toDateKey, shiftByDays } from './recurrence';
+import { habitDosesOn, normalizeDoses } from './doses';
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -32,7 +33,7 @@ export function streakOf(history: string[] | undefined, today: string): number {
 export const lastNDays = (today: string, n: number): string[] =>
   Array.from({ length: n }, (_, i) => toDateKey(fromDateKey(shiftByDays(today, -i) as string)));
 
-export type HabitDay = 'done' | 'missed' | 'open' | 'future' | 'before';
+export type HabitDay = 'done' | 'partial' | 'missed' | 'open' | 'future' | 'before';
 
 /**
  * The first day a habit counts from: the day it was added, or an earlier day
@@ -48,9 +49,11 @@ export function habitStart(habit: { createdAt?: string; history?: string[] }): s
  * Every day is its own entry: ticked days are done, past days that weren't are
  * missed, and today stays open until it's over (it never carries over).
  */
-export function habitDay(habit: { createdAt?: string; history?: string[] }, date: string, today: string): HabitDay {
+export function habitDay(habit: { createdAt?: string; history?: string[]; doseTimes?: string[] | null; doseLog?: Record<string, string[]> | null }, date: string, today: string): HabitDay {
   if (dateEntries(habit.history).includes(date)) return 'done';
   if (date > today) return 'future';
+  // Some of a several-times-a-day habit's doses are in: show the progress, not a miss.
+  if (habitDosesOn(habit, date).length > 0) return 'partial';
   if (date < habitStart(habit)) return 'before';
   return date === today ? 'open' : 'missed';
 }
@@ -82,3 +85,7 @@ export function recentWeeks(today: string, weeks: number): string[][] {
   return Array.from({ length: weeks }, (_, w) =>
     thisWeek.map(d => shiftByDays(d, -7 * (weeks - 1 - w)) as string));
 }
+
+/** "1/2" for a partly done several-times-a-day habit on a date. */
+export const doseFraction = (habit: { doseTimes?: string[] | null; doseLog?: Record<string, string[]> | null }, date: string): string =>
+  `${habitDosesOn(habit, date).length}/${normalizeDoses(habit.doseTimes).length}`;
