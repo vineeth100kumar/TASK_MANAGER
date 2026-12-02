@@ -7,6 +7,7 @@ import { CaptureGuide } from './CaptureGuide';
 import { BluetoothSettings } from './BluetoothSettings';
 import { PrinterSettings } from './PrinterSettings';
 import { DeskClockSettings } from './DeskClockSettings';
+import { RADAR_ON } from '../../services/radar';
 import { RadarSettings } from './RadarSettings';
 import { PiStats } from './PiStats';
 import { PostPictureKeys } from './PostPictureKeys';
@@ -34,7 +35,7 @@ const SETTINGS_GROUPS = [
   { label: 'Daily', tabs: ['attention', 'modes', 'holidays'] },
   { label: 'Capture', tabs: ['capture'] },
   { label: 'Devices', tabs: ['security', 'clock', 'bluetooth', 'printers'] },
-  { label: 'Advanced', tabs: ['radar', 'data', 'system'] },
+  { label: 'Advanced', tabs: (RADAR_ON ? ['radar', 'data', 'system'] : ['data', 'system']) as SettingsTabId[] },
 ] as const;
 import { importCSVData } from '../../utils/dataImporter';
 import { useToast } from '../../context/ToastContext';
@@ -371,7 +372,7 @@ export function SettingsModal({ onClose, lifeContext, onDataChanged, initialTab 
 
         {/* LUMO desk clock: pick the clock face */}
         {activeTab === 'clock' && <DeskClockSettings />}
-        {activeTab === 'radar' && <RadarSettings />}
+        {RADAR_ON && activeTab === 'radar' && <RadarSettings />}
 
         {/* Tab 3: Data Portability & Migration */}
         {activeTab === 'data' && (

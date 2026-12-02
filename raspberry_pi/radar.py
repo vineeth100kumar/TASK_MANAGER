@@ -22,7 +22,7 @@ Nifty 50, Nifty Midcap, Nifty Bank and the rupee. Settings > Radar can switch th
 off ("india"). The India filter shows headlines that name India plus
 everything from the Indian sources, even a story about the Fed.
 
-SAGE_RADAR=0 turns the background fetching off. SAGE_RADAR_FEEDS can replace
+SAGE_RADAR=1 turns the background fetching on (it is off by default). SAGE_RADAR_FEEDS can replace
 the feed list with JSON: [{"name": "...", "url": "...", "region": "Europe"}].
 A feed with region "India" counts as an Indian source.
 """
@@ -45,7 +45,8 @@ import httpx
 from fastapi import APIRouter
 import system_health
 
-ENABLED = os.getenv("SAGE_RADAR", "1").strip() != "0"
+# Radar is dormant for now: SAGE_RADAR=1 switches the background fetching back on.
+ENABLED = os.getenv("SAGE_RADAR", "0").strip() == "1"
 
 # Region is None when a source covers the whole world; the headline's own
 # country names decide it then (see guess_region).

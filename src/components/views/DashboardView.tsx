@@ -21,6 +21,7 @@ import { Celebrate } from '../common/Celebrate';
 import { Fold } from '../common/Fold';
 import { TaskRow } from '../common/TaskRow';
 import { ReminderPrompt } from '../common/ReminderPrompt';
+import { RADAR_ON } from '../../services/radar';
 import { RadarBriefCard } from '../radar/RadarBriefCard';
 import { HiddenWorkLine } from '../common/HiddenWorkLine';
 import { holidayMap, nextHoliday, holidayLabel, useHolidayPref } from '../../utils/holidays';
@@ -314,7 +315,7 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
       )}
 
       {/* Radar brief: opt-in in Settings > Radar, and work only. */}
-      {lifeContext !== 'personal' && onNavigateView && <RadarBriefCard onOpen={() => onNavigateView('radar')} />}
+      {RADAR_ON && lifeContext !== 'personal' && onNavigateView && <RadarBriefCard onOpen={() => onNavigateView('radar')} />}
     </div>
   );
 }

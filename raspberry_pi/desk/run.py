@@ -47,6 +47,8 @@ async def run(now: Callable[[], datetime.datetime], events, phone) -> None:
 
 def _radar_line():
     import radar
+    if not radar.ENABLED:
+        return None
     try:
         return radar.lumo_line()
     except Exception as e:  # the clock's tasks matter more than Radar's line
