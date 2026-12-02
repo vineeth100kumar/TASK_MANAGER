@@ -643,7 +643,7 @@ def status(project_id: str) -> dict:
 
 # --- Live windows: what Instagram itself says for the last 7 / 30 / 90 days ---
 
-_WINDOW_TTL = 600  # seconds; the tiles and All view ask often, Meta needn't be asked each time
+_WINDOW_TTL = 3600  # seconds; the tiles and All view ask often, Meta is asked at most once an hour (Refresh clears it)
 _WINDOW_CHUNK = 30  # days; Meta caps one insights call at about 30 days
 _window_cache: Dict[Tuple[str, int], Tuple[float, dict]] = {}
 
@@ -663,6 +663,8 @@ async def window_insights(project_id: str, days: int) -> Optional[dict]:
     key = (project_id, days)
     hit = _window_cache.get(key)
     if hit and time.time() - hit[0] < _WINDOW_TTL:
+        if isinstance(hit[1], Exception):  # a failed ask is remembered too, so a block isn't retried on every open
+            raise hit[1]
         return hit[1]
     row = account_row(project_id)
     if not row or not row.get("token") or not row.get("ig_user_id"):
@@ -671,25 +673,29 @@ async def window_insights(project_id: str, days: int) -> Optional[dict]:
     host = str(row.get("host") or GRAPH)
     until = int(time.time())
     since = until - days * 86400
-    async with httpx.AsyncClient() as client:
-        try:
-            totals, dropped = await _window_once(client, token, ig_user_id, host, since, until)
-            chunked = False
-        except SocialError:
-            totals, dropped, chunked = {}, [], True
-        if chunked or not totals:
-            # One call refused a long range: ask in 30-day pieces and add them up.
-            # Reach counts each account once per piece, so it can run a little high.
-            totals, dropped = {}, []
-            end = until
-            while end > since:
-                start = max(since, end - _WINDOW_CHUNK * 86400)
-                part, drop = await _window_once(client, token, ig_user_id, host, start, end)
-                for k, v in part.items():
-                    totals[k] = totals.get(k, 0) + v
-                dropped += drop
-                end = start
-            chunked = days > _WINDOW_CHUNK
+    try:
+        async with httpx.AsyncClient() as client:
+            try:
+                totals, dropped = await _window_once(client, token, ig_user_id, host, since, until)
+                chunked = False
+            except SocialError:
+                totals, dropped, chunked = {}, [], True
+            if chunked or not totals:
+                # One call refused a long range: ask in 30-day pieces and add them up.
+                # Reach counts each account once per piece, so it can run a little high.
+                totals, dropped = {}, []
+                end = until
+                while end > since:
+                    start = max(since, end - _WINDOW_CHUNK * 86400)
+                    part, drop = await _window_once(client, token, ig_user_id, host, start, end)
+                    for k, v in part.items():
+                        totals[k] = totals.get(k, 0) + v
+                    dropped += drop
+                    end = start
+                chunked = days > _WINDOW_CHUNK
+    except Exception as e:
+        _window_cache[key] = (time.time(), e)
+        raise
     result = {"days": days, "totals": totals, "dropped": sorted(set(dropped)), "approxReach": chunked}
     _window_cache[key] = (time.time(), result)
     return result
@@ -939,7 +945,7 @@ async def run() -> None:
                     logstore.log("info", "social", f"Pulled Instagram numbers for {row.get('username')}")
             except Exception as e:
                 logstore.log("error", "social", f"Instagram pull for {row.get('username') or project_id} failed: {e}")
-        await asyncio.sleep(1800)
+        await asyncio.sleep(3600)
 
 
 # --- Routes ---
@@ -1019,5 +1025,7 @@ def social_post(media_id: str):
 
 @router.post("/api/social/{project}/refresh")
 async def social_refresh(project: str):
+    for k in [k for k in _window_cache if k[0] == project]:
+        del _window_cache[k]
     await pull(project)
     return {"success": True, **overview(project)}
