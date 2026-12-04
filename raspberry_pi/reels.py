@@ -36,6 +36,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -770,6 +771,7 @@ def _finish(reel: dict, folder: Path, code: Optional[int]) -> None:
                     wordTiming=info.get("wordTiming") or "", scenes=info.get("scenes") or reel.get("scenes"),
                     firstComment=info.get("firstComment") or "", clips=info.get("clips") or [],
                     progress={"percent": 100, "stage": "Done"})
+        make_preview(reel["id"])
         caption = out / "caption.txt"
         if caption.exists():
             reel["caption"] = caption.read_text(encoding="utf-8", errors="replace").strip()
@@ -916,7 +918,34 @@ def _strip_media(reel: dict) -> None:
 # and Range requests so the phone can seek and resume the 20 to 60 MB video.
 
 MEDIA_PREFIX = "/media/reels/"
-_MEDIA_FILES = {"video": ("reel.mp4", "video/mp4"), "poster": ("poster.jpg", "image/jpeg")}
+_MEDIA_FILES = {"video": ("reel.mp4", "video/mp4"), "poster": ("poster.jpg", "image/jpeg"),
+                "preview": ("preview.mp4", "video/mp4")}
+_previewing: set = set()
+
+
+def make_preview(reel_id: str) -> bool:
+    """A small 540x960 copy for the in-app player (about a fifth of the size), so watching a reel over the
+    slow public link starts fast. The full reel.mp4 stays for Share and Download. Quiet on any failure."""
+    out = REELS_DIR / reel_id / "out"
+    src, dst = out / "reel.mp4", out / "preview.mp4"
+    if reel_id in _previewing or not src.is_file() or not shutil.which("ffmpeg"):
+        return False
+    _previewing.add(reel_id)
+    tmp = out / "preview.partial.mp4"
+    try:
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-vf", "scale=540:-2",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "29", "-maxrate", "900k", "-bufsize", "1800k",
+               "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-movflags", "+faststart", str(tmp)]
+        done = subprocess.run(cmd, preexec_fn=lambda: lowprio.lower(ENGINE_NICE), capture_output=True, timeout=600)
+        if done.returncode != 0:
+            return False
+        os.replace(tmp, dst)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+    finally:
+        _previewing.discard(reel_id)
+        tmp.unlink(missing_ok=True)
 
 
 def media_token(reel_id: str) -> str:
@@ -931,11 +960,14 @@ def media_info(reel: dict) -> Optional[dict]:
     if reel.get("status") != "done" or not reel.get("size"):
         return None
     return {"base": f"{MEDIA_PREFIX}{reel['id']}", "v": media_version(reel), "t": media_token(reel["id"]),
-            "video": "video/reel.mp4", "poster": "poster/poster.jpg"}
+            "video": "video/reel.mp4", "poster": "poster/poster.jpg",
+            "preview": "preview/preview.mp4" if (REELS_DIR / reel["id"] / "out" / "preview.mp4").is_file() else ""}
 
 
 def with_media(reel: dict) -> dict:
     out = {**reel, "media": media_info(reel)}
+    if out["media"] and not out["media"]["preview"] and reel["id"] not in _previewing:
+        threading.Thread(target=make_preview, args=(reel["id"],), daemon=True).start()   # older reels: made on first open
     out.setdefault("review", "pending")
     out.setdefault("archived", False)
     out["queuePosition"] = queue_position(reel["id"]) if reel.get("status") in ("queued", "running") else 0

@@ -16,7 +16,7 @@ from typing import Iterable, List
 import logstore
 import notifier
 
-REEL_KEEP_OUT = {"reel.mp4", "poster.jpg", "caption.txt", "reel.json", "script.md"}
+REEL_KEEP_OUT = {"reel.mp4", "preview.mp4", "poster.jpg", "caption.txt", "reel.json", "script.md"}
 REEL_KEEP_TOP = {"script.md", "out"}
 POST_DROP = ("contact_sheet.png", "grounding_report.md")
 _CLIP_LINE = re.compile(r"^\s*(clip|broll|footage|bvideo)\s*:", re.I | re.M)
