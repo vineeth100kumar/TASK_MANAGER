@@ -383,3 +383,45 @@ class Advertising(unittest.TestCase):
         self.assertLessEqual(size, 31)
         self.assertEqual(fields["LocalName"], "Sage")
         self.assertEqual(phone_link.PhoneLink.advert_fields("Lumo")["LocalName"], "Lumo")
+
+
+class AncsWriteBurst(unittest.TestCase):
+    """A burst of notifications must not fire overlapping Control Point writes
+    (BlueZ answers "In Progress"), and a failed write must not raise."""
+
+    def _link(self, write):
+        link = phone_link.PhoneLink.__new__(phone_link.PhoneLink)
+        link._ancs_write_lock = asyncio.Lock()
+        link._pending = {}
+        link.say = lambda *a, **k: None
+        link._chars = {phone_link.ANCS_CONTROL_POINT: mock.Mock(call_write_value=write)}
+        return link
+
+    def test_writes_are_one_at_a_time(self):
+        busy = {"now": 0, "max": 0}
+
+        async def write(_req, _opts):
+            busy["now"] += 1
+            busy["max"] = max(busy["max"], busy["now"])
+            await asyncio.sleep(0.001)
+            busy["now"] -= 1
+
+        link = self._link(write)
+
+        async def run():
+            await asyncio.gather(*(link._request_ancs_details(i, b"x") for i in range(20)))
+        asyncio.run(run())
+        self.assertEqual(busy["max"], 1)
+
+    def test_in_progress_is_retried_once_then_dropped(self):
+        calls = []
+
+        async def write(_req, _opts):
+            calls.append(1)
+            raise Exception("In Progress")
+
+        link = self._link(write)
+        link._pending[5] = {}
+        asyncio.run(link._request_ancs_details(5, b"x"))
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn(5, link._pending)

@@ -301,6 +301,10 @@ class PhoneLink:
                                       "duration": 0.0, "elapsed": None, "rate": 1.0, "elapsedAt": 0.0}
         self._pending: Dict[int, dict] = {}
         self._data_buffer = b""
+        # One ANCS Control Point write at a time: BlueZ answers "In Progress"
+        # to a second write while one is pending, and a burst of notifications
+        # (a reconnect dump) used to fire them all at once.
+        self._ancs_write_lock = asyncio.Lock()
         self._bus = None
         self._chars: Dict[str, Any] = {}
         # Value watchers by characteristic path. They outlive a failed
@@ -1104,6 +1108,26 @@ class PhoneLink:
                 asyncio.ensure_future(self._on_value(uuid, bytes(changed["Value"].value)))
         return handler
 
+    async def _request_ancs_details(self, uid: int, request: bytes) -> None:
+        """Ask the phone for one notification's details, queued behind any write
+        in flight. A write that still fails is dropped with one log line, not an
+        unhandled task exception."""
+        async with self._ancs_write_lock:
+            for attempt in (1, 2):
+                try:
+                    char = self._chars.get(ANCS_CONTROL_POINT)
+                    if char is None:
+                        break
+                    await char.call_write_value(request, {})
+                    return
+                except Exception as e:
+                    if attempt == 1 and "In Progress" in str(e):
+                        await asyncio.sleep(0.2)
+                        continue
+                    self.say("ancs-write", f"notification details request for uid={uid} failed: {e}")
+                    break
+        self._pending.pop(uid, None)
+
     async def _on_value(self, uuid: str, data: bytes) -> None:
         # Real bytes from the phone: the clearest proof the BLE link is alive.
         self._alive_at = time.time()
@@ -1125,7 +1149,7 @@ class PhoneLink:
             elif (not note["preExisting"] or fetch_existing()) and ANCS_CONTROL_POINT in self._chars:
                 self._pending[note["uid"]] = note
                 request = bytes([0]) + struct.pack("<I", note["uid"]) + ATTR_REQUEST
-                await self._chars[ANCS_CONTROL_POINT].call_write_value(request, {})
+                await self._request_ancs_details(note["uid"], request)
         elif uuid == ANCS_DATA_SOURCE:
             # Replies can span several packets; join until one parses.
             self._data_buffer = data if data[:1] == b"\x00" and not self._data_buffer else self._data_buffer + data
