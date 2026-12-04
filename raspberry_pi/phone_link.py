@@ -128,6 +128,20 @@ CATEGORIES = [
 # ANCS attribute ids: 0 app id, 1 title, 3 message (each with a max length).
 ATTR_REQUEST = bytes([0]) + bytes([1]) + struct.pack("<H", 64) + bytes([3]) + struct.pack("<H", 256)
 
+# Order in which a burst of notifications gets its details. Only the category
+# is known before the details come, so: 0 = calls, voicemail and calendar,
+# 1 = people (the social category: WhatsApp, Instagram, Messages), 2 = the rest.
+DETAIL_WAIT = 3.0      # seconds to wait for the phone's reply before asking for the next
+DETAIL_GAP = 0.1       # breathing room between requests
+
+
+def notification_tier(note: dict) -> int:
+    category = note.get("category") or ""
+    if category in ("incoming call", "missed call", "voicemail", "schedule"):
+        return 0
+    return 1 if category == "social" else 2
+
+
 # AMS entities and attributes.
 AMS_PLAYER, AMS_TRACK = 0, 2
 # Seconds to let the phone take a fresh notify before asking it for songs.
@@ -302,10 +316,16 @@ class PhoneLink:
                                       "duration": 0.0, "elapsed": None, "rate": 1.0, "elapsedAt": 0.0}
         self._pending: Dict[int, dict] = {}
         self._data_buffer = b""
-        # One ANCS Control Point write at a time: BlueZ answers "In Progress"
-        # to a second write while one is pending, and a burst of notifications
-        # (a reconnect dump) used to fire them all at once.
-        self._ancs_write_lock = asyncio.Lock()
+        # Detail requests wait in a priority queue and go out one at a time
+        # (BlueZ answers "In Progress" to a second Control Point write while one
+        # is pending; a reconnect dump used to fire them all at once).
+        self._detail_queue: Optional[asyncio.PriorityQueue] = None
+        self._detail_worker: Optional[asyncio.Task] = None
+        self._detail_seq = 0
+        self._detail_waiting: Dict[int, asyncio.Event] = {}
+        # Notifications waiting to be saved, written in batches off the event loop.
+        self._log_buffer: List[dict] = []
+        self._log_flushing = False
         self._bus = None
         self._chars: Dict[str, Any] = {}
         # Value watchers by characteristic path. They outlive a failed
@@ -407,10 +427,7 @@ class PhoneLink:
         }
         self.notifications = deque((n for n in self.notifications if n["id"] != entry["id"]), maxlen=KEEP)
         self.notifications.append(entry)
-        try:
-            await asyncio.to_thread(notification_log.record, entry)
-        except Exception as e:
-            log.warning("Could not save the notification to the log: %s", e)
+        self._save_to_log(entry)
         await self._emit({"type": "PHONE_NOTIFICATION", "notification": entry})
 
     async def remove_notification(self, notification_id: str, from_phone: bool = False) -> None:
@@ -1113,25 +1130,66 @@ class PhoneLink:
                 asyncio.ensure_future(self._on_value(uuid, bytes(changed["Value"].value)))
         return handler
 
-    async def _request_ancs_details(self, uid: int, request: bytes) -> None:
-        """Ask the phone for one notification's details, queued behind any write
-        in flight. A write that still fails is dropped with one log line, not an
-        unhandled task exception."""
-        async with self._ancs_write_lock:
-            for attempt in (1, 2):
-                try:
+    def _queue_details(self, note: dict) -> None:
+        """Line a notification up for its details. Calls and system first, then
+        people, then the rest; within a tier, live ones before the phone's old
+        ones (the newest old one first)."""
+        if self._detail_queue is None:
+            self._detail_queue = asyncio.PriorityQueue()
+        self._detail_seq += 1
+        old = bool(note.get("preExisting"))
+        self._detail_queue.put_nowait(((notification_tier(note), old, -self._detail_seq if old else self._detail_seq), note))
+        if self._detail_worker is None or self._detail_worker.done():
+            self._detail_worker = asyncio.ensure_future(self._detail_loop())
+
+    async def _detail_loop(self) -> None:
+        """Ask for one notification's details at a time, and wait for the phone's
+        answer before the next, so each one is read whole and none is lost."""
+        queue = self._detail_queue
+        while not queue.empty():
+            _key, note = queue.get_nowait()
+            uid = note["uid"]
+            request = bytes([0]) + struct.pack("<I", uid) + ATTR_REQUEST
+            reply = self._detail_waiting[uid] = asyncio.Event()
+            try:
+                for attempt in (1, 2):
                     char = self._chars.get(ANCS_CONTROL_POINT)
                     if char is None:
                         break
-                    await char.call_write_value(request, {})
-                    return
+                    try:
+                        await char.call_write_value(request, {})
+                        await asyncio.wait_for(reply.wait(), DETAIL_WAIT)
+                        break
+                    except asyncio.TimeoutError:
+                        break
+                    except Exception as e:
+                        if attempt == 1 and "In Progress" in str(e):
+                            await asyncio.sleep(0.2)
+                            continue
+                        self.say("ancs-write", f"notification details request for uid={uid} failed: {e}")
+                        break
+            finally:
+                self._detail_waiting.pop(uid, None)
+                self._pending.pop(uid, None)
+            await asyncio.sleep(DETAIL_GAP)
+
+    def _save_to_log(self, entry: dict) -> None:
+        """Queue one notification for the database; a single task writes them in batches."""
+        self._log_buffer.append(entry)
+        if not self._log_flushing:
+            self._log_flushing = True
+            asyncio.ensure_future(self._flush_log())
+
+    async def _flush_log(self) -> None:
+        try:
+            while self._log_buffer:
+                batch, self._log_buffer = self._log_buffer, []
+                try:
+                    await asyncio.to_thread(notification_log.record_many, batch)
                 except Exception as e:
-                    if attempt == 1 and "In Progress" in str(e):
-                        await asyncio.sleep(0.2)
-                        continue
-                    self.say("ancs-write", f"notification details request for uid={uid} failed: {e}")
-                    break
-        self._pending.pop(uid, None)
+                    log.warning("Could not save %d notifications to the log: %s", len(batch), e)
+        finally:
+            self._log_flushing = False
 
     async def _on_value(self, uuid: str, data: bytes) -> None:
         # Real bytes from the phone: the clearest proof the BLE link is alive.
@@ -1153,8 +1211,7 @@ class PhoneLink:
                 await self.remove_notification(str(note["uid"]), from_phone=True)
             elif (not note["preExisting"] or fetch_existing()) and ANCS_CONTROL_POINT in self._chars:
                 self._pending[note["uid"]] = note
-                request = bytes([0]) + struct.pack("<I", note["uid"]) + ATTR_REQUEST
-                await self._request_ancs_details(note["uid"], request)
+                self._queue_details(note)
         elif uuid == ANCS_DATA_SOURCE:
             # Replies can span several packets; join until one parses.
             self._data_buffer = data if data[:1] == b"\x00" and not self._data_buffer else self._data_buffer + data
@@ -1165,6 +1222,9 @@ class PhoneLink:
                 return
             self._data_buffer = b""
             note = self._pending.pop(attrs["uid"], {})
+            waiting = self._detail_waiting.get(attrs["uid"])
+            if waiting:
+                waiting.set()
             self.say("ancs-detail", f"ANCS details: uid={attrs.get('uid')} app={attrs.get('appId', '')[:40]}")
             await self.add_notification({**note, **attrs})
             if on_phone_notification and self.notifications:

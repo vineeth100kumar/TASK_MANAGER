@@ -29,13 +29,19 @@ class NotificationLog(unittest.TestCase):
         link = phone_link.PhoneLink.__new__(phone_link.PhoneLink)
         link.notifications = phone_link.deque(maxlen=20)
         link.say = lambda *a, **k: None
+        link._log_buffer = []
+        link._log_flushing = False
 
         async def emit(_e):
             pass
         link._emit = emit
-        asyncio.run(link.add_notification({"uid": 7, "appId": "net.whatsapp.WhatsApp", "title": "Ravi",
-                                           "message": "On my way", "category": "social", "important": True,
-                                           "positive": True}))
+
+        async def go():
+            await link.add_notification({"uid": 7, "appId": "net.whatsapp.WhatsApp", "title": "Ravi",
+                                         "message": "On my way", "category": "social", "important": True,
+                                         "positive": True})
+            await asyncio.sleep(0.3)   # the batch is written in the background
+        asyncio.run(go())
         rows = notification_log.recent()
         self.assertEqual(len(rows), 1)
         r = rows[0]
@@ -48,3 +54,27 @@ class NotificationLog(unittest.TestCase):
         notification_log.record({"id": "1", "title": "a", "at": 1000})
         notification_log.record({"id": "2", "title": "b", "at": 2000})
         self.assertEqual([r["title"] for r in notification_log.recent()], ["b", "a"])
+
+    def test_a_burst_of_200_is_saved_in_few_batches_without_blocking(self):
+        link = phone_link.PhoneLink.__new__(phone_link.PhoneLink)
+        link.notifications = phone_link.deque(maxlen=20)
+        link.say = lambda *a, **k: None
+        link._log_buffer = []
+        link._log_flushing = False
+        batches = []
+        real = notification_log.record_many
+        notification_log.record_many = lambda items: (batches.append(len(items)), real(items))
+
+        async def emit(_e):
+            pass
+        link._emit = emit
+
+        async def go():
+            await asyncio.gather(*(link.add_notification({"uid": i, "title": str(i)}) for i in range(200)))
+            await asyncio.sleep(0.5)
+        try:
+            asyncio.run(go())
+        finally:
+            notification_log.record_many = real
+        self.assertEqual(len(notification_log.recent(500)), 200)
+        self.assertLessEqual(len(batches), 3)

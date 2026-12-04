@@ -386,32 +386,56 @@ class Advertising(unittest.TestCase):
 
 
 class AncsWriteBurst(unittest.TestCase):
-    """A burst of notifications must not fire overlapping Control Point writes
-    (BlueZ answers "In Progress"), and a failed write must not raise."""
+    """A burst of notifications must never overlap Control Point writes (BlueZ
+    answers "In Progress"), must go calls, then people, then the rest, and a
+    failed write must not raise."""
 
-    def _link(self, write):
+    def _link(self, write, reply=True):
         link = phone_link.PhoneLink.__new__(phone_link.PhoneLink)
-        link._ancs_write_lock = asyncio.Lock()
+        link._detail_queue = None
+        link._detail_worker = None
+        link._detail_seq = 0
+        link._detail_waiting = {}
         link._pending = {}
         link.say = lambda *a, **k: None
         link._chars = {phone_link.ANCS_CONTROL_POINT: mock.Mock(call_write_value=write)}
+
+        async def answered(req, opts):
+            await write(req, opts)
+            if reply:
+                link._detail_waiting[struct.unpack("<I", req[1:5])[0]].set()
+        link._chars[phone_link.ANCS_CONTROL_POINT].call_write_value = answered
         return link
 
-    def test_writes_are_one_at_a_time(self):
-        busy = {"now": 0, "max": 0}
+    def _burst(self, link, notes):
+        async def run():
+            for n in notes:
+                link._pending[n["uid"]] = n
+                link._queue_details(n)
+            await link._detail_worker
+        with mock.patch.object(phone_link, "DETAIL_GAP", 0), mock.patch.object(phone_link, "DETAIL_WAIT", 0.05):
+            asyncio.run(run())
 
-        async def write(_req, _opts):
+    def test_one_at_a_time_in_priority_order(self):
+        busy = {"now": 0, "max": 0}
+        order = []
+
+        async def write(req, _opts):
             busy["now"] += 1
             busy["max"] = max(busy["max"], busy["now"])
+            order.append(struct.unpack("<I", req[1:5])[0])
             await asyncio.sleep(0.001)
             busy["now"] -= 1
 
-        link = self._link(write)
-
-        async def run():
-            await asyncio.gather(*(link._request_ancs_details(i, b"x") for i in range(20)))
-        asyncio.run(run())
+        notes = [{"uid": i, "category": "other"} for i in range(1, 51)]
+        notes += [{"uid": 100 + i, "category": "social"} for i in range(5)]
+        notes += [{"uid": 200, "category": "incoming call"}, {"uid": 201, "category": "other", "preExisting": True}]
+        self._burst(self._link(write), notes)
         self.assertEqual(busy["max"], 1)
+        self.assertEqual(len(order), 57)
+        self.assertEqual(order[0], 200)
+        self.assertEqual(order[1:6], [100, 101, 102, 103, 104])
+        self.assertEqual(order[-1], 201)   # old ones come after the live ones of their tier
 
     def test_in_progress_is_retried_once_then_dropped(self):
         calls = []
@@ -421,7 +445,15 @@ class AncsWriteBurst(unittest.TestCase):
             raise Exception("In Progress")
 
         link = self._link(write)
-        link._pending[5] = {}
-        asyncio.run(link._request_ancs_details(5, b"x"))
+        self._burst(link, [{"uid": 5, "category": "social"}])
         self.assertEqual(len(calls), 2)
         self.assertNotIn(5, link._pending)
+
+    def test_phone_that_never_answers_does_not_stall_the_rest(self):
+        order = []
+
+        async def write(req, _opts):
+            order.append(struct.unpack("<I", req[1:5])[0])
+
+        self._burst(self._link(write, reply=False), [{"uid": i, "category": "other"} for i in range(1, 4)])
+        self.assertEqual(order, [1, 2, 3])

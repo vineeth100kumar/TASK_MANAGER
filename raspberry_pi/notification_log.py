@@ -25,24 +25,32 @@ def _db() -> str:
     return os.getenv("SAGE_DB_PATH", "sage_sync.db")
 
 
-def record(item: dict) -> None:
-    """Add one notification (the dict Sage got from the phone, before any cut-down)."""
+def _row(item: dict) -> tuple:
     actions = item.get("actions") or {}
+    return (int(item.get("at") or time.time() * 1000), str(item.get("id") or item.get("uid") or ""),
+            item.get("app", ""), item.get("appId", ""), item.get("title", ""), item.get("message", ""),
+            item.get("category", ""), int(bool(item.get("important"))), int(bool(item.get("preExisting"))),
+            int(bool(actions.get("positive", item.get("positive")))), int(bool(actions.get("negative", item.get("negative")))),
+            json.dumps(item, default=str))
+
+
+def record_many(items: List[dict]) -> None:
+    """Add notifications (the dicts Sage got from the phone), all in one transaction."""
     conn = sqlite3.connect(_db())
     try:
         conn.execute(_SCHEMA)
         conn.execute("CREATE INDEX IF NOT EXISTS phone_notification_log_at ON phone_notification_log (at_ms)")
-        conn.execute(
+        conn.executemany(
             "INSERT INTO phone_notification_log (at_ms, uid, app, app_id, title, message, category, important,"
             " pre_existing, can_act_positive, can_act_negative, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (int(item.get("at") or time.time() * 1000), str(item.get("id") or item.get("uid") or ""),
-             item.get("app", ""), item.get("appId", ""), item.get("title", ""), item.get("message", ""),
-             item.get("category", ""), int(bool(item.get("important"))), int(bool(item.get("preExisting"))),
-             int(bool(actions.get("positive", item.get("positive")))), int(bool(actions.get("negative", item.get("negative")))),
-             json.dumps(item, default=str)))
+            [_row(i) for i in items])
         conn.commit()
     finally:
         conn.close()
+
+
+def record(item: dict) -> None:
+    record_many([item])
 
 
 def recent(limit: int = 100) -> List[dict]:
