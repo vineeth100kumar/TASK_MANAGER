@@ -834,7 +834,7 @@ def _social_project(ref: Any) -> str:
 
 def social_overview(args: dict) -> dict:
     project_id = _social_project(args.get("project"))
-    days = int(args.get("days") or 30)
+    days = int(args.get("days") or 400)  # everything stored, unless asked for less
     out = social.overview(project_id, days)
     out["project"] = (_find("projects", project_id) or {}).get("name")
     if not out.get("daily"):
@@ -863,11 +863,11 @@ def social_posts(args: dict) -> dict:
     sort = str(args.get("sort") or "date").lower()
     if sort not in social.SORT_KEYS:
         raise ApiError(400, "sort is one of: " + ", ".join(social.SORT_KEYS))
-    out = social.posts(project_id, int(args.get("limit") or 30), sort)
+    out = social.posts(project_id, int(args.get("limit") or 500), sort, detail=True)
     for p in out["posts"]:
-        p["source"] = _sage_source(p.get("sageKind"), p.get("sageId"))
+        p["source"] = _sage_source(p.get("sageKind"), p.get("sageId"), full=True)
     for w in out["top"].values():
-        w["source"] = _sage_source(w.get("sageKind"), w.get("sageId"))
+        w["source"] = _sage_source(w.get("sageKind"), w.get("sageId"), full=True)
     out["project"] = (_find("projects", project_id) or {}).get("name")
     return out
 
@@ -1768,17 +1768,17 @@ def _tools() -> List[dict]:
          "days). Says if the page isn't connected yet. Use it before suggesting what to post.",
          "inputSchema": {"type": "object", "properties": {
              "project": {"type": "string", "description": "The content project (id or name). Left out, the only connected page"},
-             "days": {"type": "integer", "description": "How many days back (default 30, max 400)"}}}},
+             "days": {"type": "integer", "description": "How many days back (default and max 400: everything Sage kept)"}}}},
         {"name": "sage_social_posts", "description": "The page's Instagram posts and reels, each with its title (the "
          "caption's first line), full caption, hashtags, reach, views, likes, comments, shares, saves and (for reels) "
          "average watch time (`watchSeconds`, and `holdPct` of the reel when its Sage script is known), how it did against the page's average reach, and which Sage post or reel it was made "
          "from. `top` names the winner for views, likes, comments, saves, shares and reach, with its full caption, "
-         "hashtags and topic. `source` is the Sage script behind a post (title = its topic). `hashtagStats` gives "
+         "hashtags and topic. Every post also carries its `growth` curve and `daily` numbers. `source` is the full Sage script behind a post (title = its topic). `hashtagStats` gives "
          "each hashtag's post count and average views, likes and reach. Sort it to answer which posts, captions "
          "and hashtags actually work.",
          "inputSchema": {"type": "object", "properties": {
              "project": {"type": "string", "description": "The content project (id or name)"},
-             "limit": {"type": "integer", "description": "At most this many (default 30, max 100)"},
+             "limit": {"type": "integer", "description": "At most this many (default and max 500: every saved post)"},
              "sort": {"type": "string", "enum": list(social.SORT_KEYS),
                       "description": "Order the posts by this number, best first (default date = newest first)"}}}},
         {"name": "sage_social_post", "description": "One Instagram post or reel in full: its numbers now, its growth "

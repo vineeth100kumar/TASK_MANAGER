@@ -449,6 +449,20 @@ class PostsForAiTest(unittest.TestCase):
         self.assertEqual(out["a"]["hashtags"], ["india", "markets"])
         self.assertEqual(social.hashtags("a #x #X, not#this & #y_z"), ["x", "y_z"])
 
+    def test_detail_adds_growth_and_daily_to_every_post(self):
+        conn = social._db()
+        conn.execute("INSERT INTO social_media_snap (media_id, age_days, metrics, taken_at)"
+                     " VALUES ('a', 1, '{\"views\": 5}', 'x')")
+        conn.execute("INSERT INTO social_media_day (media_id, day, metrics) VALUES ('a', '2026-01-01', '{}')")
+        conn.commit()
+        conn.close()
+        plain = {p["id"]: p for p in social.posts("p1")["posts"]}
+        full = {p["id"]: p for p in social.posts("p1", detail=True)["posts"]}
+        self.assertNotIn("growth", plain["a"])
+        self.assertEqual(full["a"]["growth"][0]["metrics"]["views"], 5)
+        self.assertEqual(full["a"]["daily"][0]["day"], "2026-01-01")
+        self.assertEqual(full["b"]["growth"], [])
+
     def test_top_names_the_winner_with_its_caption(self):
         top = social.posts("p1")["top"]
         self.assertEqual(top["views"]["id"], "a")

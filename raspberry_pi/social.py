@@ -834,12 +834,23 @@ def _add_watch(posts_: List[dict]) -> None:
         conn.close()
 
 
-def posts(project_id: str, limit: int = 30, sort: str = "date") -> dict:
+def posts(project_id: str, limit: int = 30, sort: str = "date", detail: bool = False) -> dict:
+    """`detail` adds each post's growth curve and day-by-day numbers (for an AI that wants everything)."""
     conn = _db()
     try:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM social_media WHERE project_id = ? ORDER BY posted_at DESC LIMIT ?",
             (project_id, max(1, min(500, limit)))).fetchall()]
+        extra: Dict[str, dict] = {}
+        if detail:
+            for r in rows:
+                extra[r["id"]] = {
+                    "growth": [{"ageDays": s["age_days"], "metrics": json.loads(s["metrics"] or "{}")}
+                               for s in conn.execute("SELECT * FROM social_media_snap WHERE media_id = ?"
+                                                     " ORDER BY age_days", (r["id"],)).fetchall()],
+                    "daily": [{"day": d["day"], "metrics": json.loads(d["metrics"] or "{}")}
+                              for d in conn.execute("SELECT day, metrics FROM social_media_day WHERE media_id = ?"
+                                                    " ORDER BY day", (r["id"],)).fetchall()]}
     finally:
         conn.close()
     out = []
@@ -850,7 +861,7 @@ def posts(project_id: str, limit: int = 30, sort: str = "date") -> dict:
                     "title": _title(caption), "hashtags": hashtags(caption),
                     "permalink": r.get("permalink"), "thumbnail": r.get("thumbnail"),
                     "postedAt": r.get("posted_at"), "sageKind": r.get("sage_kind"),
-                    "sageId": r.get("sage_id"), "metrics": metrics})
+                    "sageId": r.get("sage_id"), "metrics": metrics, **extra.get(r["id"], {})})
     reaches = [p["metrics"].get("reach") for p in out if isinstance(p["metrics"].get("reach"), (int, float))]
     average = sum(reaches) / len(reaches) if reaches else None
     _add_watch(out)
