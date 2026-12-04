@@ -28,6 +28,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
+import notification_log
 import presence
 import system_health
 
@@ -406,6 +407,10 @@ class PhoneLink:
         }
         self.notifications = deque((n for n in self.notifications if n["id"] != entry["id"]), maxlen=KEEP)
         self.notifications.append(entry)
+        try:
+            await asyncio.to_thread(notification_log.record, entry)
+        except Exception as e:
+            log.warning("Could not save the notification to the log: %s", e)
         await self._emit({"type": "PHONE_NOTIFICATION", "notification": entry})
 
     async def remove_notification(self, notification_id: str, from_phone: bool = False) -> None:
