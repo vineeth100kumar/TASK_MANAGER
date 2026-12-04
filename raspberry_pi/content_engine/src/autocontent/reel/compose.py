@@ -832,12 +832,16 @@ def encode(timeline: Timeline, audio: Optional[Path], out: Path, fps: int = 30,
             "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
             "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-profile:v", "high", "-level", "4.2",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-g", str(fps * 2),
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-af", "apad",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-af", "apad",
             "-t", f"{total:.3f}", "-movflags", "+faststart", str(tmp)]
     if quality != "standard" or fps > 30:
         # slow presets use many reference frames; level 4.2 at this size allows 4. Standard 30 fps stays as it was.
         i = cmd.index("-level") + 2
         cmd[i:i] = ["-x264-params", "ref=4", "-maxrate", "25M", "-bufsize", "50M"]
+    else:
+        # a cap, so busy footage can't balloon to 4 Mbps+ (32 MB a minute is slow to open or download over the relay)
+        i = cmd.index("-level") + 2
+        cmd[i:i] = ["-maxrate", "2500k", "-bufsize", "5M"]
     if threads:
         cmd[cmd.index("-c:v"):cmd.index("-c:v")] = ["-threads", str(threads)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

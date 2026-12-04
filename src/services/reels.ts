@@ -64,7 +64,7 @@ export interface Reel {
   media?: ReelMedia | null;
 }
 
-export interface ReelMedia { base: string; v: string; t: string; video: string; poster: string }
+export interface ReelMedia { base: string; v: string; t: string; video: string; poster: string; preview?: string }
 
 export interface ReelMakerStatus {
   ready: boolean;
@@ -187,6 +187,11 @@ export function videoUrl(reel: Reel, download = ''): string {
   const m = reel.media;
   if (!m) return '';
   return `${piBackendUrl()}${m.base}/${m.video}?v=${enc(m.v)}&t=${enc(m.t)}${download ? `&download=${enc(download)}` : ''}`;
+}
+/** The small copy for the in-app player (falls back to the full video until it has been made). */
+export function previewUrl(reel: Reel): string {
+  const m = reel.media;
+  return m?.preview ? `${piBackendUrl()}${m.base}/${m.preview}?v=${enc(m.v)}&t=${enc(m.t)}` : videoUrl(reel);
 }
 /** Fetch the video in Range slices, each retried, so a flaky relay costs a slice, not the whole file.
  *  A slice that times out is retried smaller; a slice that is not the bytes asked for (a cached or

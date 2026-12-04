@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { drawAtText, whenText } from '../../services/contentPieces';
 import {
-  REEL_EVENT, Reel, ReelMakerStatus, ReviewAction, canShareVideo, fetchVideoChunked, fileName, formatSeconds, posterUrl, qrPath, reelLink, reelsApi, uploadVoice, videoUrl,
+  REEL_EVENT, Reel, ReelMakerStatus, ReviewAction, canShareVideo, fetchVideoChunked, fileName, formatSeconds, posterUrl, previewUrl, qrPath, reelLink, reelsApi, uploadVoice, videoUrl,
 } from '../../services/reels';
 import { copyText, fetchBlob } from '../../services/posts';
 import { InstagramLink } from '../common/InstagramLink';
@@ -279,7 +279,7 @@ export function ReelPage({ reelId, onBack, onEdit, onDeleted }: Props) {
           <div className="flex justify-center">
             {reel.archivedIn ? <p className="text-[14px] text-gray-700 dark:text-gray-200"><b>Files packed into weekly archive</b> {reel.archivedIn}. The script and caption are kept here.</p> : reel.media ? <video
               key={stamp}
-              src={videoUrl(reel)}
+              src={previewUrl(reel)}
               poster={posterUrl(reel)}
               controls
               playsInline
