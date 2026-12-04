@@ -19,10 +19,14 @@ import phone_link  # noqa: E402
 class NotificationLog(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        self.old_db = os.environ.get("SAGE_DB_PATH")
         os.environ["SAGE_DB_PATH"] = str(Path(self.dir.name) / "t.db")
 
     def tearDown(self):
-        os.environ.pop("SAGE_DB_PATH", None)
+        if self.old_db is None:
+            os.environ.pop("SAGE_DB_PATH", None)
+        else:
+            os.environ["SAGE_DB_PATH"] = self.old_db
         self.dir.cleanup()
 
     def test_add_notification_saves_a_row_with_everything(self):
