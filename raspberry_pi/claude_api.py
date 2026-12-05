@@ -227,6 +227,19 @@ def logs(since: str = "", level: str = "", source: str = "", q: str = "", limit:
     return _logs(since=since, level=level, source=source, q=q, limit=limit)
 
 
+def notifications(args: dict) -> dict:
+    """The phone-notification log (notification_log.py), read-only; no other table is reachable from here."""
+    import notification_log as _nl
+    since_ms = 0
+    if args.get("since"):
+        try:
+            since_ms = int(datetime.datetime.fromisoformat(str(args["since"]).replace("Z", "+00:00")).timestamp() * 1000)
+        except ValueError:
+            raise ApiError(400, "since must be an ISO-8601 time, e.g. 2026-12-04T00:00:00Z")
+    return _nl.read(since_ms, args.get("app", ""), args.get("q", ""), args.get("category", ""),
+                    args.get("limit", 100), bool(args.get("raw")))
+
+
 def registry(since: str = "", level: str = "", source: str = "",
              kind: str = "", q: str = "", limit: int = 200) -> dict:
     """The live event registry: structured timestamped events for every action,
@@ -1848,6 +1861,17 @@ def _tools() -> List[dict]:
              "source": {"type": "string", "description": "Only entries whose source contains this, e.g. request, backup, sync, auth, notifier, slow (requests that took 800 ms or more, each with its request id)"},
              "q": {"type": "string", "description": "Only entries whose message contains this text"},
              "limit": {"type": "integer", "description": "At most this many (default 100, max 1000)"}}}},
+        {"name": "sage_notifications", "description": "Every iPhone notification Sage has saved (read only, only this "
+         "table): time, app, title, message, category, whether the phone marked it important and whether it was an "
+         "old one re-sent on reconnect, newest first, with a count per app. Use it to see what is saved and which "
+         "notifications matter. Contains private message text.",
+         "inputSchema": {"type": "object", "properties": {
+             "since": {"type": "string", "description": "Only notifications at or after this ISO-8601 time"},
+             "app": {"type": "string", "description": "Only this app (part of its name or app id, e.g. whatsapp, gmail)"},
+             "category": {"type": "string", "description": "Only this ANCS category, e.g. social, email, incoming call, other"},
+             "q": {"type": "string", "description": "Only notifications whose title or message contains this text"},
+             "raw": {"type": "boolean", "description": "Include the full raw record of each"},
+             "limit": {"type": "integer", "description": "At most this many (default 100, max 500)"}}}},
         {"name": "sage_registry", "description": "Sage's live event registry: a structured, "
          "timestamped record of every action, reaction, check, Herald line, backup, sync, "
          "notifier push, BLE event, worker tick and HTTP request, newest first. Each event "
@@ -1950,6 +1974,8 @@ async def _call_tool(name: str, args: dict) -> dict:
     if name == "sage_logs":
         return logs(args.get("since", ""), args.get("level", ""), args.get("source", ""),
                     args.get("q", ""), args.get("limit", 100))
+    if name == "sage_notifications":
+        return notifications(args)
     if name == "sage_registry":
         return registry(args.get("since", ""), args.get("level", ""), args.get("source", ""),
                         args.get("kind", ""), args.get("q", ""), args.get("limit", 200))
