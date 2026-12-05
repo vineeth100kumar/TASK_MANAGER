@@ -61,3 +61,34 @@ def recent(limit: int = 100) -> List[dict]:
         return [dict(r) for r in conn.execute("SELECT * FROM phone_notification_log ORDER BY id DESC LIMIT ?", (limit,))]
     finally:
         conn.close()
+
+
+def read(since_ms: int = 0, app: str = "", q: str = "", category: str = "", limit: int = 100, raw: bool = False) -> dict:
+    """Read-only look for the connector: newest first, plus how many there are per app. Only this table."""
+    limit = max(1, min(int(limit or 100), 500))
+    where, args = ["at_ms >= ?"], [int(since_ms or 0)]
+    if app:
+        where.append("(LOWER(app) LIKE ? OR LOWER(app_id) LIKE ?)")
+        args += [f"%{app.lower()}%"] * 2
+    if category:
+        where.append("category = ?")
+        args.append(category)
+    if q:
+        where.append("(LOWER(title) LIKE ? OR LOWER(message) LIKE ?)")
+        args += [f"%{q.lower()}%"] * 2
+    cond = " AND ".join(where)
+    conn = sqlite3.connect(_db())
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(_SCHEMA)
+        total = conn.execute(f"SELECT COUNT(*) FROM phone_notification_log WHERE {cond}", args).fetchone()[0]
+        by_app = [dict(r) for r in conn.execute(
+            f"SELECT app_id, COUNT(*) AS n FROM phone_notification_log WHERE {cond} GROUP BY app_id ORDER BY n DESC LIMIT 50", args)]
+        rows = [dict(r) for r in conn.execute(
+            f"SELECT * FROM phone_notification_log WHERE {cond} ORDER BY id DESC LIMIT ?", args + [limit])]
+    finally:
+        conn.close()
+    if not raw:
+        for r in rows:
+            r.pop("raw", None)
+    return {"total": total, "returned": len(rows), "byApp": by_app, "entries": rows}

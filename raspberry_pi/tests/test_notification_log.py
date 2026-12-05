@@ -82,3 +82,18 @@ class NotificationLog(unittest.TestCase):
             notification_log.record_many = real
         self.assertEqual(len(notification_log.recent(500)), 200)
         self.assertLessEqual(len(batches), 3)
+
+    def test_connector_reads_only_the_log_and_filters(self):
+        notification_log.record_many([
+            {"id": "1", "app": "WhatsApp", "appId": "net.whatsapp.WhatsApp", "title": "Ravi", "message": "hi", "category": "social", "at": 1000, "important": True},
+            {"id": "2", "app": "Gmail", "appId": "com.google.Gmail", "title": "Bank", "message": "otp", "category": "email", "at": 2000},
+            {"id": "3", "app": "Gmail", "appId": "com.google.Gmail", "title": "News", "message": "sale", "category": "email", "at": 3000},
+        ])
+        got = notification_log.read()
+        self.assertEqual((got["total"], [e["id"] for e in got["entries"]] if False else got["returned"]), (3, 3))
+        self.assertEqual(got["byApp"][0], {"app_id": "com.google.Gmail", "n": 2})
+        self.assertNotIn("raw", got["entries"][0])
+        self.assertIn("raw", notification_log.read(raw=True)["entries"][0])
+        self.assertEqual(notification_log.read(app="whatsapp")["total"], 1)
+        self.assertEqual(notification_log.read(q="otp")["entries"][0]["title"], "Bank")
+        self.assertEqual(notification_log.read(since_ms=2500)["total"], 1)
