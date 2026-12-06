@@ -7,7 +7,8 @@
 #   sudo deploy/install_pi.sh --list              # show the parts
 #
 # The parts, in the order they run: packages settings server depth talk web
-# autosync services audio check (talk = local speech to text: voice needs it, nothing is sent to a cloud). On a small Pi, run them one by one
+# autosync services audio check (talk = local speech to text: voice needs it, nothing is sent to a cloud;
+# it installs faster-whisper plus a ~150 MB model, so it is heavy and is part of a full install now). On a small Pi, run them one by one
 # (the heavy ones are server, depth and web) rather than all together.
 #
 # Run it from the checkout you want the Pi to serve. It is safe to run again:

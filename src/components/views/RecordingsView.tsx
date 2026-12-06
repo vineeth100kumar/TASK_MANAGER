@@ -1,7 +1,7 @@
-// RecordingsView - Record audio from the Pi's USB microphone, play back and
-// transcribe (not available yet: speech to text runs on the Pi only).
+// RecordingsView - Record audio from the Pi's USB microphone, play back.
+// No transcribe button: speech to text runs on the Pi only and is not wired to recordings yet.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Copy, Loader2, Mic, MicOff, Pause, Play, Square, Trash2, Type } from 'lucide-react';
+import { AlertTriangle, Copy, Loader2, Mic, MicOff, Pause, Play, Square, Trash2 } from 'lucide-react';
 import { Recording, CaptureDevice, RecordingStatus, recordingsApi, formatDuration, formatFileSize } from '../../services/recordings';
 import { useToast } from '../../context/ToastContext';
 
@@ -34,9 +34,6 @@ export function RecordingsView() {
   // Editing title
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
-
-  // Transcribing
-  const [transcribingIds, setTranscribingIds] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -110,23 +107,6 @@ export function RecordingsView() {
     audio.play();
     audioRef.current = audio;
     setPlayingId(rec.id);
-  };
-
-  const transcribeRecording = async (id: string) => {
-    setTranscribingIds(prev => new Set([...prev, id]));
-    try {
-      const r = await recordingsApi.transcribe(id);
-      if (r.success) {
-        showToast('Transcription complete');
-        load();
-      } else {
-        showToast(r.error || 'Transcription failed');
-      }
-    } catch (e: any) {
-      showToast(e.message || 'Transcription failed');
-    } finally {
-      setTranscribingIds(prev => { const n = new Set(prev); n.delete(id); return n; });
-    }
   };
 
   const saveTitle = async (id: string) => {
@@ -280,18 +260,6 @@ export function RecordingsView() {
                       title={playingId === rec.id ? 'Pause' : 'Play'}
                     >
                       {playingId === rec.id ? <Pause size={16} /> : <Play size={16} />}
-                    </button>
-
-                    {/* Transcribe */}
-                    <button
-                      onClick={() => transcribeRecording(rec.id)}
-                      disabled
-                      className="p-1.5 rounded-lg text-gray-500 disabled:opacity-40 transition-colors"
-                      title="Transcription runs on the Pi only; not available for recordings yet"
-                    >
-                      {transcribingIds.has(rec.id) || rec.transcribing
-                        ? <Loader2 size={16} className="animate-spin" />
-                        : <Type size={16} />}
                     </button>
 
                     {/* Delete */}

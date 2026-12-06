@@ -47,4 +47,5 @@ class STTService:
     async def transcribe_wav(self, wav_bytes: bytes, mime_type: Optional[str] = None) -> Optional[str]:
         """Disabled by policy: speech never goes to a cloud service. Sage's own backend
         (raspberry_pi/voice_stt.py, local faster-whisper) is the only speech-to-text."""
-        raise RuntimeError("Cloud speech-to-text is disabled by policy; speech-to-text runs on the Pi only.")
+        logger.warning("Cloud speech-to-text is disabled by policy; speech-to-text runs on the Pi only.")
+        return None

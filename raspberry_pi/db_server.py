@@ -2373,7 +2373,7 @@ async def speaker_say(body: Dict[str, Any]):
 
 @app.post("/api/voice/transcribe")
 async def voice_transcribe(request: Request):
-    """One spoken clip (the request body: wav, mp4, ogg or webm audio) to text, on
+    """One spoken clip (the request body: WAV audio, 16 kHz mono) to text, on
     the Pi only (local_stt, never a cloud service). Headers: X-Audio-Seconds (its length), X-Voice-Mode ("wake" when it
     came from always-listening), X-Voice-Lang."""
     import voice_stt

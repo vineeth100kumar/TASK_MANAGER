@@ -122,7 +122,7 @@ class VoiceService:
             # 1. Transition to THINKING
             await self.state_mgr.set_state(VoiceState.THINKING)
 
-            # 2. Transcribe (cloud STT is disabled by policy: this raises)
+            # 2. Transcribe (cloud STT is disabled by policy: returns None, so the turn ends idle)
             transcript = await self.stt.transcribe_wav(audio_bytes, mime_type=mime_type)
             if not transcript or not transcript.strip():
                 logger.info("No speech detected in audio turn.")
@@ -182,7 +182,7 @@ class VoiceService:
             "mic_available": self.audio_capture.is_available(),
             "device": self.audio_capture.device,
             "voice_name": self.tts.voice,
-            "groq_configured": self.stt.is_configured(),
+            "stt_configured": self.stt.is_configured(),
             "has_player": self.tts._player_bin is not None
         })
         return status
