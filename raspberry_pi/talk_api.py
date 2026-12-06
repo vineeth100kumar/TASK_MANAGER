@@ -12,16 +12,23 @@ same SQLite file. The table is NOT in db_server.SYNC_TABLES, so it never leaves
 the Pi. The token itself is shown once, when it is made. A token is 256 random
 bits, so a hash needs no salt; wrong guesses are still rationed per address.
 
+Commands (understand, commit, undo): Talk never calls an AI. /understand reads
+the words with the rules only, keeps the real Command object for 2 minutes and
+says how risky it is; /commit runs that stored object (never the text again);
+/undo deletes a record Talk itself just made. Alarms and timers are not run
+here: the page runs them (see /api/talk/alarm and /api/talk/timer in db_server.py).
+
 Note: with SAGE_TALK_LOCAL_ONLY off, a Talk token can also spend the Groq
 transcription quota through /api/voice/transcribe.
 """
 import hashlib
 import hmac
+import re
 import secrets
 import sqlite3
 import time
 from collections import deque
-from typing import Deque, Dict, Optional
+from typing import Any, Deque, Dict, Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -159,3 +166,229 @@ def token_revoke(token_id: str):
 def status():
     """Reached only with a good Talk token, a password session or the API key."""
     return {"success": True, "ok": True}
+
+
+# --- Commands: understand, commit, undo ---------------------------------------
+
+PENDING_S = 120          # how long an understood command waits for its commit
+UNDO_S = 60              # how long after Talk made a record it may be undone
+MAX_PENDING = 50
+MAX_CREATED = 200
+_pending: Dict[str, dict] = {}                 # id -> {at, kind, cmd, ctx, now, say, card}
+_created: Dict[tuple, float] = {}              # (table, id) Talk made -> when
+after_device = None                            # set by db_server: async fn(result) after a device command
+
+# Risk tiers by intent. Anything not listed is "change" (a card, then Yes).
+TASK_TIER = {"query": "read", "add": "create", "remind": "create", "event": "create", "habit": "create",
+             "note": "create", "complete": "change", "snooze": "change", "move": "change",
+             "delete": "blocked", "remove": "blocked", "cancel": "blocked", "clear": "blocked"}
+DEVICE_TIER = {"stopwatch": "read", "screen": "read", "lights": "read", "music": "read", "volume": "read",
+               "now_playing": "read", "mode": "read", "briefing": "read",
+               "alarm_set": "create", "timer_start": "create", "timer_add": "create", "timer": "read", "ring": "read",
+               "alarm_cancel": "change", "alarm_off": "change", "alarm_on": "change"}
+_DELETE_WORDS = re.compile(r"^(?:please\s+)?(?:delete|remove|erase|wipe|trash|discard|clear|cancel|get rid of)\b", re.I)
+BLOCKED_SAY = "I don't delete or cancel things by voice. Do that in Sage."
+
+
+def _clock() -> float:
+    return time.time()
+
+
+def _now():
+    import datetime
+    import notifier
+    return datetime.datetime.now(notifier._tz(notifier.get_prefs()))
+
+
+def _forget_old() -> None:
+    cutoff = _clock() - PENDING_S
+    for key in [k for k, v in _pending.items() if v["at"] < cutoff]:
+        del _pending[key]
+    while len(_pending) >= MAX_PENDING:
+        del _pending[next(iter(_pending))]
+    for key in [k for k, at in _created.items() if at < _clock() - UNDO_S]:
+        del _created[key]
+    while len(_created) > MAX_CREATED:
+        del _created[next(iter(_created))]
+
+
+class Understand(BaseModel):
+    text: str
+
+
+class Commit(BaseModel):
+    id: str
+    choice: Optional[int] = None
+
+
+class Undo(BaseModel):
+    table: str
+    id: str
+
+
+def _said(cmd, now) -> str:
+    """One line for what the rules understood (shown on the card)."""
+    import voice_command as vc
+    today = now.date()
+    title = cmd.title or cmd.target or "that"
+    if cmd.intent == "complete":
+        return f"Mark {title} done?"
+    if cmd.intent == "snooze":
+        return f"Snooze {title}?"
+    if cmd.intent == "move":
+        return f"Move {title} {vc._say_when(cmd.date, cmd.time, today)}?".replace("  ", " ")
+    if cmd.intent == "query":
+        return "Checking your tasks."
+    verb = {"note": "Note", "habit": "Track", "remind": "Remind you to", "event": "Book"}.get(cmd.intent, "Add")
+    return f"{verb} {title}."
+
+
+def _result(id_, text, say, tier, card=None, command=None, client=None) -> dict:
+    out = {"id": id_, "heard": text, "say": say, "tier": tier, "card": card, "command": command}
+    if client:
+        out["client"] = client
+    return out
+
+
+def _store(entry: dict) -> str:
+    _forget_old()
+    id_ = secrets.token_urlsafe(9)
+    _pending[id_] = {"at": _clock(), **entry}
+    return id_
+
+
+def _options_for(cmd, ctx) -> list:
+    """Up to 3 existing items the words may mean, as [{id, label}]."""
+    import voice_command as vc
+    ranked = [it for sc, it in vc.match_items(cmd.target, ctx.items) if sc >= 0.4][:3]
+    return [{"id": it["id"], "label": it.get("title") or "Untitled"} for it in ranked]
+
+
+def _numbered(pick: list) -> list:
+    return [{"label": o["label"], "choice": n} for n, o in enumerate(pick, 1)]
+
+
+def understand(text: str) -> dict:
+    """Rules only. Nothing is changed here; the command waits for /commit."""
+    import voice_assistant
+    import voice_command as vc
+    text = (text or "").strip()[:300]
+    if not text:
+        return _result(None, "", "I didn't catch anything.", "read")
+    now = _now()
+    device = voice_assistant.parse_device(text)
+    if device and device["intent"] in voice_assistant._CLIENT:
+        tier = DEVICE_TIER.get(device["intent"], "change")
+        return _result(None, text, "The app will do that.", tier, client=voice_assistant.client_command(device))
+    if device:
+        tier = DEVICE_TIER.get(device["intent"], "change")
+        id_ = _store({"kind": "device", "cmd": device, "now": now})
+        return _result(id_, text, "Okay.", tier, card={"kind": "confirm", "options": []} if tier == "change" else None,
+                       command={"intent": device["intent"]})
+    if _DELETE_WORDS.match(text):
+        return _result(None, text, BLOCKED_SAY, "blocked")
+    ctx = vc.load_context()          # open items only: hidden tasks are left out
+    cmd = vc.understand(text, now, ctx, use_ai=False)
+    tier = TASK_TIER.get(cmd.intent, "change")
+    if tier == "blocked":
+        return _result(None, text, BLOCKED_SAY, "blocked", command=cmd.public())
+    existing = cmd.intent in ("complete", "snooze", "move")
+    card, pick = None, []
+    if existing and not cmd.target_id and cmd.notes:
+        _, close, _ = vc.pick_item(cmd.target, ctx.items)
+        pick = [{"id": it["id"], "label": it.get("title") or "Untitled"} for it in close[:3]]
+        card, tier, say = {"kind": "pick", "options": _numbered(pick)}, "change", "Which one?"
+    elif cmd.intent != "query" and cmd.confidence < vc.LOW_CONFIDENCE:
+        pick = _options_for(cmd, ctx) if existing else []
+        card, tier, say = {"kind": "unsure", "options": _numbered(pick) + [{"label": "Save to Inbox as typed", "choice": 0}]}, "change", "I'm not sure what you meant."
+    else:
+        say = _said(cmd, now)
+        if tier == "change":
+            card = {"kind": "confirm", "options": []}
+    id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "card": card})
+    return _result(id_, text, say, tier, card=card, command=cmd.public())
+
+
+def _created_record(cmd, done: dict) -> Optional[dict]:
+    if not done.get("saved") or cmd.intent not in ("add", "remind", "event", "note", "habit"):
+        return None
+    if cmd.intent in ("note", "habit"):
+        rec = done.get("record")
+        return {"table": "notes" if cmd.intent == "note" else "habits", "id": rec["id"]} if rec else None
+    item = done.get("item")
+    return {"table": "workItems", "id": item["id"]} if item else None
+
+
+async def commit(id_: str, choice: Optional[int]) -> dict:
+    """Run the stored command. Never reads the words again."""
+    import voice_assistant
+    import voice_command as vc
+    _forget_old()
+    entry = _pending.get(id_)
+    if not entry:
+        return {"ok": False, "say": "That ran out of time. Say it again."}
+    if entry["kind"] == "device":
+        _pending.pop(id_, None)
+        try:
+            done = await voice_assistant.execute(entry["cmd"])
+        except Exception as e:
+            return {"ok": False, "say": f"That didn't work: {e}"}
+        if done.get("event") == "life-mode" and after_device:
+            await after_device(done)
+        return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}
+    cmd, card, pick = entry["cmd"], entry["card"], entry["pick"]
+    if card and card["kind"] in ("pick", "unsure"):
+        valid = (choice is not None and 1 <= choice <= len(pick)) or (card["kind"] == "unsure" and choice == 0)
+        if not valid:
+            return {"ok": False, "say": "Tap one of the choices."}
+        if choice == 0:                   # Save to Inbox as typed: the existing safe default
+            cmd.intent, cmd.title, cmd.confidence = "add", "", 0.0
+        else:
+            chosen = pick[choice - 1]
+            cmd.target_id, cmd.title, cmd.notes, cmd.confidence = chosen["id"], chosen["label"], [], 0.9
+    elif choice is not None:
+        return {"ok": False, "say": "That command has no choices."}
+    _pending.pop(id_, None)
+    try:
+        done = await vc.execute(cmd, entry["now"], entry["ctx"])
+    except Exception as e:
+        return {"ok": False, "say": f"Sage couldn't do that: {e}"}
+    out: Dict[str, Any] = {"ok": not done.get("clarify"), "say": done.get("say") or "Done."}
+    made = _created_record(cmd, done)
+    if made:
+        _created[(made["table"], made["id"])] = _clock()
+        out["created"] = made
+    return out
+
+
+async def undo(table: str, record_id: str) -> Optional[dict]:
+    """Delete one record Talk just made, and nothing else. None when it may not."""
+    import claude_api
+    _forget_old()
+    if (table, record_id) not in _created:
+        return None
+    del _created[(table, record_id)]
+    try:
+        await claude_api.delete_record(table, record_id)
+    except claude_api.ApiError:
+        pass                              # already gone
+    return {"ok": True, "say": "Undone."}
+
+
+@router.post("/api/talk/understand")
+async def talk_understand(body: Understand):
+    import asyncio
+    return {"success": True, **await asyncio.to_thread(understand, body.text)}
+
+
+@router.post("/api/talk/commit")
+async def talk_commit(body: Commit):
+    return {"success": True, **await commit(body.id, body.choice)}
+
+
+@router.post("/api/talk/undo")
+async def talk_undo(body: Undo):
+    out = await undo(body.table, body.id)
+    if out is None:
+        return JSONResponse({"success": False, "ok": False, "say": "Talk can only undo what it just made."}, status_code=403)
+    return {"success": True, **out}

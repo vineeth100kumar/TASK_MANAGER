@@ -1,0 +1,327 @@
+"""Sage Talk's commands (talk_api.py): understand, commit and undo. Rules only,
+no AI; nothing changes before commit; undo reaches only what Talk just made.
+
+    cd raspberry_pi && python -m unittest discover -s tests
+"""
+
+import datetime
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+client = db_server = claude_api = talk_api = access_gate = vc = va = None
+PASSWORD = "1234"
+UTC = datetime.timezone.utc
+
+
+def setUpModule():
+    global client, db_server, claude_api, talk_api, access_gate, vc, va
+    if "db_server" not in sys.modules:
+        os.environ["SAGE_DB_PATH"] = str(Path(tempfile.mkdtemp()) / "talk_commands.db")
+        os.environ["SAGE_GAS_URL"] = "http://127.0.0.1:9/none"
+    import access_gate as _ag
+    import claude_api as _ca
+    import db_server as _db
+    import talk_api as _ta
+    import voice_assistant as _va
+    import voice_command as _vc
+    access_gate, claude_api, db_server, talk_api, va, vc = _ag, _ca, _db, _ta, _va, _vc
+    client = TestClient(db_server.app)
+
+
+class TalkCommands(unittest.TestCase):
+    def setUp(self):
+        self.ai = [mock.patch.object(vc, "ask_llm", side_effect=RuntimeError("no AI on the Talk path")),
+                   mock.patch.object(vc, "_ask_groq", side_effect=RuntimeError("no Groq on the Talk path")),
+                   mock.patch.object(va, "ask_groq", side_effect=RuntimeError("no Groq on the Talk path"))]
+        patches = [mock.patch.object(db_server, "API_SECRET", ""),
+                   mock.patch.object(db_server.notifier, "_tz", return_value=UTC)]
+        self.started = [p.start() for p in self.ai + patches]
+        for p in self.ai + patches:
+            self.addCleanup(p.stop)
+        talk_api._pending.clear()
+        talk_api._created.clear()
+        self.wipe()
+        self.addCleanup(self.wipe)
+
+    def wipe(self):
+        client.post("/api/sync/clear", content='{"confirm": "DELETE"}')
+
+    def post(self, path, body):
+        r = client.post(path, json=body)
+        return r
+
+    def understand(self, text):
+        r = self.post("/api/talk/understand", {"text": text})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def commit(self, id_, choice=None):
+        body = {"id": id_} if choice is None else {"id": id_, "choice": choice}
+        r = self.post("/api/talk/commit", body)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def rows(self, table="workItems"):
+        return claude_api._rows(table)
+
+    def add(self, **fields):
+        import asyncio
+        fields.setdefault("status", "todo")
+        return asyncio.run(claude_api.create_record("workItems", {"entityType": "task", **fields}))
+
+    def status_of(self, item_id):
+        return next(r for r in self.rows() if r["id"] == item_id)["status"]
+
+    # --- the tiers ---
+
+    def test_read_answers_and_changes_nothing(self):
+        self.add(title="Call mom", dueDate=datetime.date.today().isoformat())
+        u = self.understand("what's on today")
+        self.assertEqual((u["tier"], u["card"]), ("read", None))
+        self.assertEqual(u["command"]["intent"], "query")
+        done = self.commit(u["id"])
+        self.assertTrue(done["ok"])
+        self.assertIn("Call mom", done["say"])
+        self.assertNotIn("created", done)
+
+    def test_create_waits_for_commit_then_saves_and_can_be_undone(self):
+        u = self.understand("tomorrow 5pm call mom urgent")
+        self.assertEqual(u["tier"], "create")
+        self.assertEqual(self.rows(), [])                     # understanding changes nothing
+        done = self.commit(u["id"])
+        self.assertTrue(done["ok"])
+        self.assertEqual(done["created"]["table"], "workItems")
+        self.assertEqual([r["title"] for r in self.rows()], ["Call mom"])
+        r = self.post("/api/talk/undo", done["created"])
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_note_is_created_and_undone_from_the_notes_table(self):
+        u = self.understand("note: idea for the reel")
+        self.assertEqual(u["tier"], "create")
+        done = self.commit(u["id"])
+        self.assertEqual(done["created"]["table"], "notes")
+        self.assertEqual(len(self.rows("notes")), 1)
+        self.assertEqual(self.post("/api/talk/undo", done["created"]).status_code, 200)
+        self.assertEqual(self.rows("notes"), [])
+
+    def test_change_needs_a_yes_before_anything_changes(self):
+        item = self.add(title="Call mom")
+        u = self.understand("mark call mom done")
+        self.assertEqual((u["tier"], u["card"]["kind"]), ("change", "confirm"))
+        self.assertEqual(self.status_of(item["id"]), "todo")
+        done = self.commit(u["id"])
+        self.assertTrue(done["ok"])
+        self.assertEqual(self.status_of(item["id"]), "done")
+        self.assertNotIn("created", done)                      # a change is never undoable
+
+    def test_a_commit_runs_once(self):
+        self.add(title="Call mom")
+        u = self.understand("mark call mom done")
+        self.assertTrue(self.commit(u["id"])["ok"])
+        self.assertFalse(self.commit(u["id"])["ok"])
+
+    def test_the_stored_command_runs_not_the_text_or_the_clock(self):
+        u = self.understand("call mom tomorrow")
+        expected = (datetime.datetime.now(UTC).date() + datetime.timedelta(days=1)).isoformat()
+        later = datetime.datetime.now(UTC) + datetime.timedelta(days=10)
+        with mock.patch.object(talk_api, "_now", return_value=later), \
+                mock.patch.object(vc, "understand", side_effect=AssertionError("understood again")), \
+                mock.patch.object(vc, "understand_rules", side_effect=AssertionError("understood again")):
+            done = self.commit(u["id"])
+        self.assertTrue(done["ok"])
+        self.assertEqual(self.rows()[0]["dueDate"], expected)
+
+    def test_blocked_deletes_do_nothing(self):
+        item = self.add(title="Call mom")
+        for text in ("delete call mom", "remove the call mom task", "clear my inbox", "cancel call mom"):
+            u = self.understand(text)
+            self.assertEqual(u["tier"], "blocked", text)
+            self.assertIsNone(u["id"])
+        self.assertEqual(self.status_of(item["id"]), "todo")
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_blocked_intents_and_unknown_intents(self):
+        self.assertEqual(talk_api.TASK_TIER["delete"], "blocked")
+        self.assertEqual(talk_api.TASK_TIER.get("something_new", "change"), "change")
+        cmd = vc.Command("x")
+        cmd.intent, cmd.confidence, cmd.title = "archive", 0.9, "x"
+        with mock.patch.object(vc, "understand", return_value=cmd):
+            u = self.understand("do the odd thing")
+        self.assertEqual(u["tier"], "change")
+
+    def test_hidden_items_are_never_matched_or_spoken(self):
+        item = self.add(title="Secret surprise party", isHidden=True, dueDate=datetime.date.today().isoformat())
+        u = self.understand("what's on today")
+        self.assertNotIn("Secret", self.commit(u["id"])["say"])
+        u = self.understand("mark secret surprise party done")
+        self.assertEqual(u["tier"], "change")
+        self.assertEqual(u["card"]["kind"], "unsure")
+        self.assertNotIn("Secret", str(u["card"]))
+        self.assertEqual(self.status_of(item["id"]), "todo")
+
+    # --- cards ---
+
+    def test_several_matches_ask_which_one(self):
+        mom = self.add(title="Call mom")
+        dentist = self.add(title="Call dentist")
+        u = self.understand("mark call done")
+        self.assertEqual(u["card"]["kind"], "pick")
+        self.assertEqual(len(u["card"]["options"]), 2)
+        self.assertFalse(self.commit(u["id"])["ok"])           # no choice, nothing done
+        self.assertEqual({self.status_of(mom["id"]), self.status_of(dentist["id"])}, {"todo"})
+        label = {o["choice"]: o["label"] for o in u["card"]["options"]}
+        pick = next(n for n, t in label.items() if t == "Call dentist")
+        self.assertTrue(self.commit(u["id"], pick)["ok"])
+        self.assertEqual((self.status_of(mom["id"]), self.status_of(dentist["id"])), ("todo", "done"))
+
+    def test_unclear_words_offer_the_inbox(self):
+        u = self.understand("uh")
+        self.assertEqual((u["tier"], u["card"]["kind"]), ("change", "unsure"))
+        self.assertEqual(u["card"]["options"][-1], {"label": "Save to Inbox as typed", "choice": 0})
+        self.assertLessEqual(len(u["card"]["options"]), 4)
+        self.assertEqual(self.rows(), [])
+        self.assertFalse(self.commit(u["id"])["ok"])
+        done = self.commit(u["id"], 0)
+        self.assertTrue(done["ok"])
+        self.assertEqual(self.rows()[0]["labels"], ["check"])
+        self.assertEqual(done["created"]["table"], "workItems")
+
+    def test_a_choice_must_be_one_the_card_offered(self):
+        self.add(title="Call mom")
+        u = self.understand("mark call mom done")
+        self.assertFalse(self.commit(u["id"], 1)["ok"])
+        self.assertTrue(self.commit(u["id"])["ok"])
+        u = self.understand("uh")
+        self.assertFalse(self.commit(u["id"], 7)["ok"])
+
+    # --- undo ---
+
+    def test_undo_only_reaches_what_talk_made_and_only_that_record(self):
+        mine = self.add(title="Made elsewhere")
+        r = self.post("/api/talk/undo", {"table": "workItems", "id": mine["id"]})
+        self.assertEqual(r.status_code, 403)
+        done = self.commit(self.understand("buy milk")["id"])
+        other = self.commit(self.understand("buy bread")["id"])
+        self.assertEqual(self.post("/api/talk/undo", done["created"]).status_code, 200)
+        self.assertEqual(sorted(r["title"] for r in self.rows()), ["Buy bread", "Made elsewhere"])
+        self.assertEqual(self.post("/api/talk/undo", done["created"]).status_code, 403)   # once only
+        self.assertEqual(self.post("/api/talk/undo", other["created"]).status_code, 200)
+        self.assertEqual(self.post("/api/talk/undo", {"table": "projects", "id": "inbox"}).status_code, 403)
+
+    def test_undo_expires_after_60_seconds(self):
+        done = self.commit(self.understand("buy milk")["id"])
+        late = self.commit(self.understand("buy bread")["id"])
+        t0 = talk_api._clock()
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 59):
+            self.assertEqual(self.post("/api/talk/undo", done["created"]).status_code, 200)
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 61):
+            self.assertEqual(self.post("/api/talk/undo", late["created"]).status_code, 403)
+        self.assertEqual([r["title"] for r in self.rows()], ["Buy bread"])
+
+    def test_an_understood_command_expires_after_2_minutes_and_the_store_is_bounded(self):
+        u = self.understand("buy milk")
+        t0 = talk_api._clock()
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 121):
+            self.assertFalse(self.commit(u["id"])["ok"])
+        self.assertEqual(self.rows(), [])
+        for _ in range(talk_api.MAX_PENDING + 20):
+            self.understand("buy milk")
+        self.assertLessEqual(len(talk_api._pending), talk_api.MAX_PENDING)
+        self.assertFalse(self.commit("no-such-id")["ok"])
+
+    # --- the app runs these ---
+
+    def test_alarms_and_timers_go_back_to_the_page(self):
+        # The rules never produce these on the Pi (the page's parseVoice takes them first); a
+        # parsed one is handed back, never run here.
+        with mock.patch.object(va, "execute", new=mock.AsyncMock(side_effect=AssertionError("ran on the Pi"))):
+            with mock.patch.object(va, "parse_device", return_value={"intent": "timer_start", "seconds": 600}):
+                u = self.understand("timer")
+            self.assertEqual((u["tier"], u["client"], u["id"]), ("create", {"kind": "timer_start", "seconds": 600}, None))
+            with mock.patch.object(va, "parse_device", return_value={"intent": "alarm_cancel", "time": "18:00", "all": False}):
+                u = self.understand("alarm")
+        self.assertEqual((u["tier"], u["client"]["kind"]), ("change", "alarm_cancel"))
+
+    def test_a_device_command_runs_the_stored_one_with_no_ai(self):
+        ran = mock.AsyncMock(return_value={"say": "Louder"})
+        u = self.understand("volume up")
+        self.assertEqual(u["tier"], "read")
+        with mock.patch.object(va, "parse_device", side_effect=AssertionError("parsed again")), \
+                mock.patch.object(va, "execute", new=ran):
+            done = self.commit(u["id"])
+        self.assertEqual(done, {"success": True, "ok": True, "say": "Louder"})
+        ran.assert_awaited_once()
+        self.assertEqual(ran.await_args.args[0]["intent"], "volume")
+
+    def test_no_ai_and_no_network_on_the_talk_path(self):
+        self.add(title="Call mom")
+        net = [mock.patch("httpx.AsyncClient.send", side_effect=AssertionError("network")),
+               mock.patch("httpx.Client.send", side_effect=AssertionError("network"))]
+        for p in net:
+            p.start()
+            self.addCleanup(p.stop)
+        for text in ("buy milk", "mark call mom done", "what's on today", "uh", "snooze the gym", "volume up", "hmm okay"):
+            u = self.understand(text)
+            if u["id"]:
+                self.commit(u["id"], 0 if (u["card"] or {}).get("kind") == "unsure" else None)
+        for mocked in self.started[:3]:
+            mocked.assert_not_called()
+
+    def test_the_talk_alarm_and_timer_routes_need_the_clock(self):
+        self.assertEqual(client.post("/api/talk/timer", json={"action": "start", "seconds": 60}).status_code, 409)
+        self.assertEqual(client.get("/api/talk/ring").status_code, 409)
+
+
+class TalkTokenScope(unittest.TestCase):
+    """A Talk token reaches the Talk routes (new ones too) and nothing else."""
+
+    def setUp(self):
+        stored = access_gate.hash_password(PASSWORD, iterations=1000)
+        for target, attr, value in ((access_gate, "PASSWORD_HASH", stored), (access_gate, "enabled", True),
+                                    (access_gate, "ASK_EVERY_OPEN", False), (db_server, "API_SECRET", "")):
+            p = mock.patch.object(target, attr, value)
+            p.start()
+            self.addCleanup(p.stop)
+        talk_api._failures.clear()
+        self.anon = TestClient(db_server.app, follow_redirects=False)
+        me = TestClient(db_server.app, follow_redirects=False)
+        me.post("/login", data={"password": PASSWORD, "next": "/"})
+        self.token = me.post("/api/talk/token", json={}).json()["token"]
+        self.headers = {"X-Talk-Token": self.token}
+        self.addCleanup(lambda: talk_api.revoke(talk_api.listing()[0]["id"]))
+
+    def test_the_new_routes_take_the_token_and_not_a_stranger(self):
+        for method, path, body in (("post", "/api/talk/understand", {"text": "hi"}), ("post", "/api/talk/commit", {"id": "x"}),
+                                   ("post", "/api/talk/undo", {"table": "workItems", "id": "x"}),
+                                   ("get", "/api/talk/alarm", None), ("post", "/api/talk/timer", {"action": "cancel"}),
+                                   ("get", "/api/talk/ring", None)):
+            self.assertEqual(getattr(self.anon, method)(path, **({"json": body} if body else {})).status_code, 401, path)
+            r = getattr(self.anon, method)(path, headers=self.headers, **({"json": body} if body else {}))
+            self.assertNotIn(r.status_code, (401, 303), path)
+
+    def test_other_apis_stay_closed_to_it(self):
+        for method, path in (("post", "/api/voice"), ("post", "/api/voice/command"), ("get", "/api/desk/alarms"),
+                             ("post", "/api/desk/timer"), ("delete", "/api/desk/alarms/x"), ("get", "/api/sync/all"),
+                             ("get", "/api/talk/tokens"), ("post", "/api/talk/token")):
+            r = getattr(self.anon, method)(path, headers=self.headers)
+            self.assertIn(r.status_code, (401, 303), path)
+
+    def test_the_timer_route_never_returns_the_clocks_token(self):
+        with mock.patch("desk.run.running", return_value=True), \
+                mock.patch("desk.run.timer", new=mock.AsyncMock()), \
+                mock.patch.object(db_server.desk, "ENABLED", True):
+            r = self.anon.post("/api/talk/timer", json={"action": "cancel"}, headers=self.headers)
+        self.assertEqual((r.status_code, r.json()), (200, {"success": True}))
+
+
+if __name__ == "__main__":
+    unittest.main()

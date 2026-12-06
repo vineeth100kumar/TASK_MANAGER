@@ -1,16 +1,23 @@
 // TalkApp - Sage Talk, the phone app: one big mic ring. Tap (or it starts on
 // its own when the phone allows) and speak; it stops after a pause or 20 s,
 // the Pi turns the clip into text (raspberry_pi/local_stt.py), and the words
-// are shown. Commands come later; for now it only shows what it heard.
+// are shown (tap them to fix and Send). Alarms and timers run here (parseVoice,
+// runVoice, as the main app does); everything else goes to the Pi's rules
+// (talkApi.ts), which say how risky it is: reading and creating just happen
+// (creating can be undone for 10 s), changing asks first, deleting is refused.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
-import { transcribeClip } from '../services/voiceCommands';
+import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
+import { commit, talkVoiceApi, undo, understand } from './talkApi';
+import { clientConfirm, clientTier, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
 type Phase = 'idle' | 'listening' | 'working' | 'result' | 'error';
+// What is under the words: an answer (maybe with Undo) or a question with buttons.
+interface Panel { say: string; ok?: boolean; actions?: { label: string; run: () => void }[]; undo?: () => Promise<unknown> }
 
 const MAX_SECONDS = 20;
 const NO_TOKEN = 'This Talk link is missing or no longer works. In Sage, open Settings, then Sign-in, and create a new Talk link.';
@@ -33,9 +40,61 @@ export function TalkApp() {
   const [needToken, setNeedToken] = useState(false);
   const [pasted, setPasted] = useState('');
   const clipped = useRef(false);        // stopping the mic sent a clip (so the phase is "working", not idle)
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);   // the transcript being fixed
 
   phaseRef.current = phase;
   const fail = (text: string) => { setMessage(text); setPhase('error'); };
+
+  const answer = (say: string, ok = true, undoFn?: () => Promise<unknown>) => setPanel({ say, ok, undo: undoFn });
+  const ask = (say: string, actions: { label: string; run: () => void }[]) =>
+    setPanel({ say, actions: [...actions, { label: 'Cancel', run: () => setPanel(null) }] });
+  const attempt = async (run: () => Promise<void>) => {
+    try { await run(); } catch (e: any) { answer(e?.message || "Couldn't reach the Pi.", false); }
+  };
+
+  // An alarm or timer, run here. Cancel/off/all ask first; a new one can be undone.
+  const runClient = async (cmd: VoiceCommand, confirmed: boolean): Promise<boolean> => {
+    if (clientTier(cmd) === 'change' && !confirmed) { ask(clientConfirm(cmd), [{ label: 'Yes', run: () => attempt(async () => { await runClient(cmd, true); }) }]); return true; }
+    const r = await runVoice(cmd, false, talkVoiceApi);
+    if (r.nothingRinging) return false;
+    const undoFn = !r.ok ? undefined : cmd.kind === 'alarm_set' && r.alarmId ? () => talkVoiceApi.deleteAlarm(r.alarmId!)
+      : cmd.kind === 'timer_start' ? () => talkVoiceApi.timer('cancel') : undefined;
+    answer(r.say, r.ok, undoFn);
+    return true;
+  };
+
+  const finish = (say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }) =>
+    answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined);
+
+  const run = async (id: string, tier: Tier, choice?: number) => {
+    setPhase('working');
+    await attempt(async () => { const r = await commit(id, choice); finish(r.say, r.ok, tier, r.created); });
+    setPhase('result');
+  };
+
+  // The words to an action: this page's alarm and timer rules first, then the Pi's.
+  const submit = async (text: string) => {
+    setPhase('working'); setPanel(null); setEditing(null);
+    await attempt(async () => {
+      const local = parseVoice(text);
+      if (local && await runClient(local, false)) return;
+      const u = await understand(text);
+      if (u.client) { await runClient(u.client as VoiceCommand, false); return; }
+      const step = stepFor(u.tier, u.card);
+      if (step === 'stop' || !u.id) answer(u.say, u.tier !== 'blocked' && !!u.id);
+      else if (step === 'run') await run(u.id, u.tier);
+      else if (step === 'confirm') ask(u.say, [{ label: 'Yes', run: () => run(u.id!, u.tier) }]);
+      else ask(u.say, u.card!.options.map(o => ({ label: o.label, run: () => run(u.id!, u.tier, o.choice) })));
+    });
+    setPhase('result');
+  };
+
+  useEffect(() => {          // Undo stays for 10 s
+    if (!panel?.undo) return;
+    const t = window.setTimeout(() => setPanel(p => (p ? { ...p, undo: undefined } : p)), UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [panel]);
 
   const stop = useCallback(() => {
     window.clearTimeout(cap.current);
@@ -49,7 +108,7 @@ export function TalkApp() {
     if (!window.isSecureContext || !micAvailable()) { fail('The microphone needs a secure (https) address. Open the Talk link Sage gave you.'); return; }
     discard.current = false; clipped.current = false;
     const round = ++seq.current;
-    setHeard(''); setMessage('');
+    setHeard(''); setMessage(''); setPanel(null); setEditing(null);
     const l = new VoiceListener({
       level: setSpeaking,
       error: text => { listener.current = null; fail(text); },
@@ -63,7 +122,7 @@ export function TalkApp() {
           if (round !== seq.current) return;           // a newer listener has opened since
           setHeard(text);
           setMessage(text ? '' : "I didn't catch that. Tap and try again.");
-          setPhase('result');
+          if (text) await submit(text); else setPhase('result');
         } catch (e: any) {
           if (round !== seq.current) return;
           if (await tokenWorks()) fail(e?.message || "Couldn't reach the Pi.");
@@ -133,7 +192,31 @@ export function TalkApp() {
         <Icon size={72} className={phase === 'working' ? 'animate-spin' : ''} />
       </button>
       <p className="text-sm font-medium text-gray-500 dark:text-gray-400" role="status">{label}</p>
-      {heard && <p className="text-2xl font-semibold tracking-tight max-w-md">{heard}</p>}
+      {heard && editing === null && (
+        <p className="text-2xl font-semibold tracking-tight max-w-md" onClick={e => { if (phase === 'result') { e.stopPropagation(); setEditing(heard); } }}>{heard}</p>
+      )}
+      {editing !== null && (
+        <form className="flex gap-2 max-w-sm w-full" onClick={e => e.stopPropagation()}
+          onSubmit={e => { e.preventDefault(); if (editing.trim()) { setHeard(editing.trim()); submit(editing.trim()); } }}>
+          <input autoFocus value={editing} onChange={e => setEditing(e.target.value)} aria-label="What I heard"
+            className="flex-1 min-w-0 rounded-lg border border-gray-300 dark:border-white/20 bg-transparent px-3 py-2 text-lg" />
+          <button className="rounded-lg bg-blue-600 text-white px-3 py-2 text-sm font-medium">Send</button>
+        </form>
+      )}
+      {panel && (
+        <div className="max-w-sm w-full flex flex-col items-center gap-3" onClick={e => e.stopPropagation()} role="group" aria-label="Result">
+          <p className={`text-lg ${panel.ok === false ? 'text-red-600 dark:text-red-400' : ''}`}>{panel.say}</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {panel.actions?.map(a => (
+              <button key={a.label} onClick={a.run} className={`rounded-lg px-4 py-2 text-sm font-medium ${a.label === 'Cancel' ? 'border border-gray-300 dark:border-white/20' : 'bg-blue-600 text-white'}`}>{a.label}</button>
+            ))}
+            {panel.undo && (
+              <button onClick={() => attempt(async () => { await panel.undo!(); answer('Undone.'); })}
+                className="rounded-lg border border-gray-300 dark:border-white/20 px-4 py-2 text-sm font-medium">Undo</button>
+            )}
+          </div>
+        </div>
+      )}
       {needToken && isStandalone() && (
         <div className="flex gap-2 max-w-xs w-full" onClick={e => e.stopPropagation()}>
           <input value={pasted} onChange={e => setPasted(e.target.value)} placeholder="Paste the Talk link"
