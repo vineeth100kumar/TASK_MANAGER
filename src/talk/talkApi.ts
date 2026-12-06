@@ -16,7 +16,7 @@ export interface Understood {
   card: TalkCard | null;
   client?: any;      // an alarm or timer command for this page to run (VoiceCommand)
 }
-export interface Committed { ok: boolean; say: string; created?: { table: string; id: string } }
+export interface Committed { ok: boolean; say: string; created?: { table: string; id: string }; spoken?: boolean }
 
 async function call<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(`${piBackendUrl()}${path}`, {

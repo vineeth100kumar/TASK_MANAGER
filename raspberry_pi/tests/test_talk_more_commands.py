@@ -1,0 +1,238 @@
+"""Sage Talk's extra commands: volume and music (run on the Pi), the spoken question forms
+(tasks left, reminders, events, the week), and Herald speaking answers at home. Rules only, no AI.
+
+    cd raspberry_pi && python -m unittest tests.test_talk_more_commands
+"""
+
+import asyncio
+import datetime
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_talk_commands as base  # noqa: E402  (sets up the app and the temp database)
+
+NOW = datetime.datetime(2026, 12, 6, 10, 0, tzinfo=datetime.timezone.utc)   # a Sunday
+TODAY, TOMORROW, YESTERDAY = "2026-12-06", "2026-12-07", "2026-12-05"
+
+setUpModule = base.setUpModule
+
+# phrase -> (intent for a device command, or the query kind)
+DEVICE_PHRASES = {
+    "volume 40": "volume", "turn it up": "volume", "turn the volume down a bit": "volume", "mute": "volume",
+    "unmute": "volume", "max volume": "volume", "play": "music", "pause the music": "music", "resume": "music",
+    "skip": "music", "next song": "music", "previous song": "music", "shuffle on": "music", "what's playing": "now_playing",
+}
+QUERY_PHRASES = {
+    "what tasks are remaining today": "tasks", "what's left for today": "tasks", "what do I have left to do": "tasks",
+    "what are my reminders for today": "reminders", "any reminders today": "reminders",
+    "what events do I have today": "events", "what's on my calendar tomorrow": "events",
+    "what's happening this week": "week", "what's overdue": "overdue", "what's next": "next",
+    "how many tasks do I have": "count",
+}
+
+
+class Base(unittest.TestCase):
+    # the helpers of test_talk_commands.TalkCommands, without re-running its tests
+    wipe, post, understand, commit, rows, add = (base.TalkCommands.__dict__[n] for n in ("wipe", "post", "understand", "commit", "rows", "add"))
+
+    def setUp(self):
+        base.TalkCommands.setUp(self)
+        self.addCleanup(self.drop_backup_queue)
+        p = mock.patch.object(base.talk_api, "_now", return_value=NOW)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def drop_backup_queue(self):
+        # test_writer_routing counts this shared queue and the backup worker takes 50 at a time
+        import sqlite3
+        conn = sqlite3.connect(base.db_server.DB_PATH)
+        conn.execute("DELETE FROM unsynced_batches")
+        conn.commit()
+        conn.close()
+
+    def ask(self, text):
+        u = self.understand(text)
+        self.assertEqual(u["tier"], "read", (text, u))
+        return u, self.commit(u["id"])
+
+
+class Phrases(Base):
+    def test_device_phrases(self):
+        for text, intent in DEVICE_PHRASES.items():
+            with self.subTest(text):
+                u = self.understand(text)
+                self.assertEqual((u["tier"], u["command"]["intent"]), ("read", intent))
+
+    def test_query_phrases(self):
+        for text, kind in QUERY_PHRASES.items():
+            with self.subTest(text):
+                u = self.understand(text)
+                self.assertEqual((u["tier"], u["command"]["intent"], u["command"]["query"]), ("read", "query", kind))
+
+
+class Answers(Base):
+    def seed(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        self.add(title="Old report", dueDate=YESTERDAY)
+        self.add(title="Submit form", dueDate=TODAY, dueTime="17:00")
+        self.add(title="Finished thing", dueDate=TODAY, status="done")
+        self.add(title="Secret plan", dueDate=TODAY, isHidden=True)
+        self.add(title="Wake up", dueDate=TODAY, dueTime="06:30", labels=["alarm"], entityType="reminder")
+        self.add(title="Call mom", dueDate=TODAY, dueTime="18:00", entityType="reminder", remindAt=f"{TODAY}T18:00")
+        self.add(title="Hidden reminder", dueDate=TODAY, entityType="reminder", isHidden=True)
+        self.add(title="Standup", dueDate=TODAY, dueTime="09:30", entityType="event")
+        self.add(title="Dentist", dueDate=TOMORROW, dueTime="15:00", entityType="event")
+        self.add(title="Later task", dueDate="2026-12-09")
+
+    def test_tasks_left(self):
+        self.seed()
+        for text in ("what tasks are remaining today", "what's left for today", "what do I have left to do"):
+            with self.subTest(text):
+                _, r = self.ask(text)
+                self.assertEqual(r["say"], "3 tasks left for today: Old report, Submit form at 5 PM and Pay rent.")
+                for leak in ("Secret plan", "Wake up", "Finished thing", "Call mom", "Standup", "17:00"):
+                    self.assertNotIn(leak, r["say"])
+
+    def test_reminders(self):
+        self.seed()
+        for text in ("what are my reminders for today", "any reminders today"):
+            with self.subTest(text):
+                _, r = self.ask(text)
+                self.assertEqual(r["say"], "1 reminder for today: Call mom at 6 PM.")
+
+    def test_events_and_calendar(self):
+        self.seed()
+        self.assertEqual(self.ask("what events do I have today")[1]["say"], "1 event for today: Standup at 9:30 AM.")
+        self.assertEqual(self.ask("what's on my calendar tomorrow")[1]["say"], "1 event for tomorrow: Dentist at 3 PM.")
+
+    def test_week(self):
+        self.seed()
+        say = self.ask("what's happening this week")[1]["say"]
+        self.assertTrue(say.startswith("Over the next 7 days you have "), say)
+        self.assertIn("Dentist at 3 PM tomorrow", say)
+        self.assertNotIn("Secret plan", say)
+        self.assertNotIn("Wake up", say)
+
+    def test_empty(self):
+        self.assertEqual(self.ask("what tasks are remaining today")[1]["say"], "No tasks left for today.")
+        self.assertEqual(self.ask("any reminders today")[1]["say"], "No reminders for today.")
+        self.assertEqual(self.ask("what events do I have today")[1]["say"], "No events for today.")
+
+    def test_at_most_five_then_and_n_more(self):
+        for n in range(8):
+            self.add(title=f"Chore {n}", dueDate=TODAY, dueTime=f"{8 + n:02d}:00")
+        say = self.ask("what's left for today")[1]["say"]
+        self.assertTrue(say.startswith("8 tasks left for today: "), say)
+        self.assertTrue(say.endswith("and 3 more."), say)
+        self.assertEqual(say.count("Chore"), 5)
+
+    def test_older_answers_unchanged(self):
+        self.seed()
+        self.assertEqual(self.ask("what's overdue")[1]["say"], "1 overdue: Old report.")
+        self.assertIn("open item", self.ask("how many tasks do I have")[1]["say"])
+        self.assertNotIn("Secret plan", self.ask("what's next")[1]["say"])
+
+
+class Herald(Base):
+    """Speaking through Herald: decided in talk_api.herald_speak, run on its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.say = mock.AsyncMock()
+        self.announce = mock.AsyncMock(side_effect=AssertionError("Groq wording must not be used"))
+        self.http = mock.Mock(side_effect=AssertionError("no network call"))
+        import speaker
+        self.sp = speaker
+        self.phone = mock.Mock(available=True, home=True)
+        self.output = True
+        for p in (mock.patch.object(speaker.speaker, "say", self.say),
+                  mock.patch.object(speaker.speaker, "announce_command", self.announce),
+                  mock.patch.object(speaker.speaker, "phone", self.phone),
+                  mock.patch.object(speaker, "has_output", lambda s: self.output),
+                  mock.patch.object(base.vc, "_ask_groq", self.http)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.env = mock.patch.dict("os.environ", {"SAGE_TALK_SPEAK": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def run_commit(self, text):
+        async def go():
+            u = await asyncio.to_thread(base.talk_api.understand, text)
+            r = await base.talk_api.commit(u["id"], None)
+            await asyncio.sleep(0)
+            await asyncio.gather(*list(base.talk_api._speaking))
+            return r
+        return asyncio.run(go())
+
+    def test_home_with_speaker_says_the_answer_verbatim_once(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        r = self.run_commit("what's left for today")
+        self.assertTrue(r["spoken"])
+        self.say.assert_awaited_once_with("1 task left for today: Pay rent.", "command")
+        self.announce.assert_not_called()
+        self.http.assert_not_called()
+
+    def test_create_confirmation_is_spoken(self):
+        r = self.run_commit("remind me to call mom at 5 pm")
+        self.assertTrue(r["spoken"])
+        self.say.assert_awaited_once()
+        self.assertEqual(self.say.await_args.args[0], r["say"])
+
+    def test_silent_cases(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        cases = {"away": lambda: setattr(self.phone, "home", False),
+                 "no phone link": lambda: setattr(self.phone, "available", False),
+                 "no speaker": lambda: setattr(self, "output", False),
+                 "flag off": lambda: os.environ.update(SAGE_TALK_SPEAK="0")}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.phone.home = self.phone.available = True
+                self.output = True
+                os.environ["SAGE_TALK_SPEAK"] = "1"
+                change()
+                self.say.reset_mock()
+                r = self.run_commit("what's left for today")
+                self.assertFalse(r["spoken"])
+                self.say.assert_not_called()
+                self.assertIn("Pay rent", r["say"])            # the screen still shows it
+
+    def test_music_volume_and_changes_stay_quiet(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        with mock.patch.object(base.va, "execute", mock.AsyncMock(return_value={"ok": True, "say": "Paused."})):
+            r = self.run_commit("pause the music")
+        self.assertNotIn("spoken", r)
+        self.say.assert_not_called()
+
+    def test_hidden_title_is_never_spoken(self):
+        self.add(title="Secret plan", dueDate=TODAY, isHidden=True)
+        r = self.run_commit("what's left for today")
+        self.assertNotIn("Secret plan", r["say"])
+        for call in self.say.await_args_list:
+            self.assertNotIn("Secret plan", call.args[0])
+        # and a line that did name a hidden title would be held back
+        self.assertFalse(base.talk_api.herald_speak("Remember Secret plan."))
+
+    def test_speaker_failure_does_not_fail_commit(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        self.say.side_effect = RuntimeError("soundbar gone")
+        with self.assertLogs("talk", "WARNING"):
+            r = self.run_commit("what's left for today")
+        self.assertTrue(r["ok"])
+        self.assertIn("Pay rent", r["say"])
+
+    def test_decision_error_does_not_fail_commit(self):
+        with mock.patch.object(base.talk_api, "_herald_ready", side_effect=RuntimeError("boom")):
+            r = self.run_commit("what's left for today")
+        self.assertTrue(r["ok"])
+        self.assertFalse(r["spoken"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,7 +17,7 @@ import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, t
 
 type Phase = 'idle' | 'listening' | 'working' | 'result' | 'error';
 // What is under the words: an answer (maybe with Undo) or a question with buttons.
-interface Panel { say: string; ok?: boolean; actions?: { label: string; run: () => void }[]; undo?: () => Promise<unknown> }
+interface Panel { say: string; ok?: boolean; spoken?: boolean; actions?: { label: string; run: () => void }[]; undo?: () => Promise<unknown> }
 
 const MAX_SECONDS = 20;
 const NO_TOKEN = 'This Talk link is missing or no longer works. In Sage, open Settings, then Sign-in, and create a new Talk link.';
@@ -49,7 +49,7 @@ export function TalkApp() {
 
   // Only the latest request may touch the screen (a newer recording, Send or tap supersedes it).
   const reqs = useRef(new Requests());
-  const answer = (say: string, ok = true, undoFn?: () => Promise<unknown>) => setPanel({ say, ok, undo: undoFn });
+  const answer = (say: string, ok = true, undoFn?: () => Promise<unknown>, spoken = false) => setPanel({ say, ok, undo: undoFn, spoken });
   const ask = (say: string, actions: { label: string; run: () => void }[]) =>
     setPanel({ say, actions: [...actions, { label: 'Cancel', run: () => setPanel(null) }] });
   const attempt = async (id: number, run: () => Promise<void>) => {
@@ -80,13 +80,13 @@ export function TalkApp() {
     return true;
   };
 
-  const finish = (id: number, say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }) => {
-    if (reqs.current.isLatest(id)) answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined);
+  const finish = (id: number, say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }, spoken?: boolean) => {
+    if (reqs.current.isLatest(id)) answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined, !!spoken);
   };
 
   const run = (tier: Tier, commitId: string, choice?: number) => tapped(i => attempt(i, async () => {
     const r = await commit(commitId, choice);
-    finish(i, r.say, r.ok, tier, r.created);
+    finish(i, r.say, r.ok, tier, r.created, r.spoken);
   }));
 
   // The words to an action: this page's alarm and timer rules first, then the Pi's.
@@ -103,7 +103,7 @@ export function TalkApp() {
       if (step === 'stop' || !u.id) answer(u.say, u.tier !== 'blocked' && !!u.id);
       else if (step === 'run') {
         const r = await commit(u.id, undefined);
-        finish(id, r.say, r.ok, u.tier, r.created);
+        finish(id, r.say, r.ok, u.tier, r.created, r.spoken);
       }
       else if (step === 'confirm') ask(u.say, [{ label: 'Yes', run: () => run(u.tier, u.id!) }]);
       else ask(u.say, u.card!.options.map(o => ({ label: o.label, run: () => run(u.tier, u.id!, o.choice) })));
@@ -228,6 +228,7 @@ export function TalkApp() {
       {panel && (
         <div className="max-w-sm w-full flex flex-col items-center gap-3" onClick={e => e.stopPropagation()} role="group" aria-label="Result">
           <p className={`text-lg ${panel.ok === false ? 'text-red-600 dark:text-red-400' : ''}`}>{panel.say}</p>
+          {panel.spoken && <p className="text-xs text-gray-400" role="status">Herald said it</p>}
           <div className="flex flex-wrap justify-center gap-2">
             {panel.actions?.map(a => (
               <button key={a.label} onClick={() => a.run()} className={`rounded-lg px-4 py-2 text-sm font-medium ${a.label === 'Cancel' ? 'border border-gray-300 dark:border-white/20' : 'bg-blue-600 text-white'}`}>{a.label}</button>

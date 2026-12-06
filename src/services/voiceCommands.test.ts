@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { afterWakeWord, parseVoice, parseClock, parseDuration } from './voiceCommands';
+import { afterWakeWord, parseVoice, parseClock, parseDuration, runVoice } from './voiceCommands';
 
 const now = new Date('2026-11-15T10:00:00');
 
@@ -58,6 +58,23 @@ describe('commands', () => {
     expect(p('delete my alarm')).toMatchObject({ kind: 'alarm_cancel', time: null });
     expect(p('turn off all alarms')).toMatchObject({ kind: 'alarm_off', all: true });
     expect(p('turn on the 6:30 alarm')).toMatchObject({ kind: 'alarm_on', time: '18:30' });   // no am/pm said: runVoice matches either side of the day
+  });
+  it('puts a bare hour in the morning for "wake me" and "tomorrow"', () => {
+    expect(p('wake me up at 7 tomorrow')).toMatchObject({ kind: 'alarm_set', time: '07:00' });
+    expect(p('wake me up at 7')).toMatchObject({ kind: 'alarm_set', time: '07:00' });
+    expect(p('set an alarm for 6 pm tomorrow')).toMatchObject({ time: '18:00' });
+  });
+  it('lists alarms without setting one', () => {
+    for (const q of ['what alarms do I have', 'any alarms', 'show my alarms', 'how many alarms do I have', 'list the alarms'])
+      expect(p(q)).toEqual({ kind: 'alarm_list' });
+    expect(p('set an alarm for 7 am')).toMatchObject({ kind: 'alarm_set' });
+  });
+  it('says the alarms with times and on/off, at most 5', async () => {
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), time: `${String(6 + i).padStart(2, '0')}:30`, enabled: i !== 1 }));
+    const run = (n: number) => runVoice({ kind: 'alarm_list' }, false, { alarms: async () => mk(n) } as any);
+    expect((await run(0)).say).toBe('You have no alarms.');
+    expect((await run(2)).say).toBe('You have 2 alarms: 6:30 AM, 7:30 AM (off).');
+    expect((await run(7)).say).toBe('You have 7 alarms: 6:30 AM, 7:30 AM (off), 8:30 AM, 9:30 AM, 10:30 AM and 2 more.');
   });
   it('runs timers', () => {
     expect(p('set a timer for 10 minutes')).toEqual({ kind: 'timer_start', seconds: 600 });
