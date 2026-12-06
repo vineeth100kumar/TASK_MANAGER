@@ -395,9 +395,14 @@ def speak_enabled() -> bool:
 
 def _herald_ready() -> bool:
     """A speaker is set up and the phone is home (the signal Herald's reminders use)."""
+    import datetime
+    import notifier
     import speaker
     phone = speaker.speaker.phone
-    return bool(speaker.has_output(speaker.get_settings()) and phone and getattr(phone, "available", False)
+    settings = speaker.get_settings()
+    if speaker.in_quiet(datetime.datetime.now(notifier._tz(notifier.get_prefs())), settings["quietStart"], settings["quietEnd"]):
+        return False                    # "command" lines skip quiet hours in the speaker; Talk stays silent in them
+    return bool(speaker.has_output(settings) and phone and getattr(phone, "available", False)
                 and getattr(phone, "home", False))
 
 
@@ -417,11 +422,12 @@ async def _herald_say(text: str) -> None:
         log.warning("Herald could not say a Talk answer: %s", e)
 
 
-def herald_speak(text: str) -> bool:
+def herald_speak(text: str, hidden: Optional[bool] = None) -> bool:
     """Say `text` through Herald when SAGE_TALK_SPEAK is on, a speaker is set up and you're home.
     Returns at once (the speaking runs on its own); False when it stayed silent. Never raises."""
     try:
-        if not text or not speak_enabled() or not _herald_ready() or _names_hidden(text):
+        if not text or not speak_enabled() or not _herald_ready() \
+                or (_names_hidden(text) if hidden is None else hidden):
             return False
         task = asyncio.ensure_future(_herald_say(text))
         _speaking.add(task)
@@ -478,7 +484,8 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
             _created[(made["table"], made["id"])] = _clock()
         out["created"] = made
     if out["ok"] and (cmd.intent == "query" or (made and cmd.intent in SPOKEN_CREATES)):
-        out["spoken"] = herald_speak(out["say"])
+        hidden = await asyncio.to_thread(_names_hidden, out["say"])      # reads every row: keep it off the event loop
+        out["spoken"] = herald_speak(out["say"], hidden)
     return out
 
 

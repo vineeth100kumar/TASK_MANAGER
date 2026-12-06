@@ -568,6 +568,9 @@ _QUERY = [
     (r"\b(?:what(?:'s|s| is| are)?|what do i have|what have i got|anything|do i have|any|show|tell|read|list|give)\b.*\b(?:on|for|due|today|tomorrow|overdue|inbox|pending|plans?|schedule|agenda|tasks?|to ?do|left|next)\b", "list"),
     (r"\b(?:kya hai|kya karna hai|kya baaki hai)\b", "list"),
 ]
+_NEW_KINDS = ("tasks", "reminders", "events", "week")
+_KIND_LEAD = re.compile(r"\b(?:what|which|any|do i have|show|list|tell me|read|how many)\b", re.I)   # a real question lead-in
+_SAVE_LEAD = re.compile(r"^(?:add|remind|set|create|schedule|book|note|remember)\b", re.I)         # a save, even with a "?"
 _QUERY_START = re.compile(r"^(?:what|whats|what's|show|list|read|tell|how many|do i|anything|any|which|when|where|kya|check|am i)\b", re.I)
 
 _COMPLETE = [
@@ -757,8 +760,10 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
     # Questions: scope by the date words in them.
     qtext, qw = extract_when(work, now)
     is_question = bool(_QUERY_START.match(work) or work.rstrip().endswith("?"))
-    if is_question or (re.match(r"^(?:anything|any)\b", work, re.I)):
+    if (is_question or (re.match(r"^(?:anything|any)\b", work, re.I))) and not _SAVE_LEAD.match(work):
         for pat, kind in _QUERY:
+            if kind in _NEW_KINDS and not _KIND_LEAD.search(work):
+                continue
             if re.search(pat, work, re.I):
                 cmd.intent, cmd.query = "query", kind
                 break

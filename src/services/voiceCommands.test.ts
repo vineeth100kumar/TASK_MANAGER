@@ -64,8 +64,12 @@ describe('commands', () => {
     expect(p('wake me up at 7')).toMatchObject({ kind: 'alarm_set', time: '07:00' });
     expect(p('set an alarm for 6 pm tomorrow')).toMatchObject({ time: '18:00' });
   });
+  it('keeps a bare 12 as 12:00, never 00:00', () => {
+    expect(p('wake me at 12')).toMatchObject({ kind: 'alarm_set', time: '12:00' });
+    expect(p('alarm at 12 tomorrow')).toMatchObject({ kind: 'alarm_set', time: '12:00' });
+  });
   it('lists alarms without setting one', () => {
-    for (const q of ['what alarms do I have', 'any alarms', 'show my alarms', 'how many alarms do I have', 'list the alarms'])
+    for (const q of ['what alarms do I have', 'any alarms', 'show my alarms', 'how many alarms do I have', 'list the alarms', 'do I have an alarm set for 7'])
       expect(p(q)).toEqual({ kind: 'alarm_list' });
     expect(p('set an alarm for 7 am')).toMatchObject({ kind: 'alarm_set' });
   });

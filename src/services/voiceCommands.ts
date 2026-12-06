@@ -125,7 +125,7 @@ function fix(h: number, m: number, t: string, now: Date): string {
   if (h > 12) return hhmm(h % 24, m);
   if (/\b(morning|am)\b/.test(t)) return hhmm(h % 12, m);
   if (/\b(afternoon|evening|tonight|night|pm)\b/.test(t)) return hhmm((h % 12) + 12, m);
-  if (/\b(wake me|tomorrow)\b/.test(t)) return hhmm(h % 12, m);   // "wake me up at 7", "alarm at 7 tomorrow": the morning
+  if (/\b(wake me|tomorrow)\b/.test(t)) return hhmm(h === 12 ? 12 : h % 12, m);   // "wake me up at 7"; 12 stays noon, never 00:00 ("wake me at 12"), "alarm at 7 tomorrow": the morning
   return hhmm(nextOccurrence(h, m, now), m);
 }
 
@@ -184,7 +184,7 @@ export function parseVoice(raw: string, now = new Date()): VoiceCommand | null {
     return null;
   }
 
-  if (has(/\balarms?\b/) && has(/^ (?:what|which|any|do i have|how many|show|list|tell|read|check)\b/) && !has(/\b(?:set|cancel|delete|remove|turn|switch|disable|enable|stop|snooze)\b/)) return { kind: 'alarm_list' };
+  if (has(/\balarms?\b/) && has(/^ (?:what|which|any|do i have|how many|show|list|tell|read|check)\b/) && !has(/^ set\b|\b(?:cancel|delete|remove|turn|switch|disable|enable|stop|snooze)\b/)) return { kind: 'alarm_list' };
 
   if (has(/\b(alarms?|wake me)\b/)) {
     const all = has(/\b(all|every|my) alarms\b/) && !has(/\bevery (day|weekday)\b/);

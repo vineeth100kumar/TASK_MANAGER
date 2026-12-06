@@ -43,6 +43,10 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         base.TalkCommands.setUp(self)
+        import sqlite3
+        conn = sqlite3.connect(base.db_server.DB_PATH)
+        self.queue_mark = conn.execute("SELECT COALESCE(MAX(id), 0) FROM unsynced_batches").fetchone()[0]
+        conn.close()
         self.addCleanup(self.drop_backup_queue)
         p = mock.patch.object(base.talk_api, "_now", return_value=NOW)
         p.start()
@@ -52,7 +56,7 @@ class Base(unittest.TestCase):
         # test_writer_routing counts this shared queue and the backup worker takes 50 at a time
         import sqlite3
         conn = sqlite3.connect(base.db_server.DB_PATH)
-        conn.execute("DELETE FROM unsynced_batches")
+        conn.execute("DELETE FROM unsynced_batches WHERE id > ?", (self.queue_mark,))      # only this test's rows
         conn.commit()
         conn.close()
 
@@ -74,6 +78,30 @@ class Phrases(Base):
             with self.subTest(text):
                 u = self.understand(text)
                 self.assertEqual((u["tier"], u["command"]["intent"], u["command"]["query"]), ("read", "query", kind))
+
+
+SAVES = {   # a "?" from the speech engine must not turn a save into a question
+    "When the meeting ends remind me to send notes": "remind",
+    "Set a reminder to call mom at 5?": "remind",
+    "Add a meeting with Sam tomorrow?": "event",
+    "Remind me I left my keys at work?": "remind",
+    "Add a task to review the reminders list?": "add",
+    "Schedule the team events meeting for tomorrow?": "event",
+}
+
+
+class Saves(Base):
+    def test_saves_stay_saves(self):
+        for text in SAVES:
+            with self.subTest(text):
+                u = self.understand(text)
+                self.assertNotEqual(u["command"]["intent"], "query", u)
+                self.assertNotEqual(u["tier"], "read", u)
+
+    def test_title_lookup_is_not_answered_as_an_empty_day(self):
+        u = self.understand("When is my dentist appointment?")      # falls through to the older behaviour
+        self.assertNotEqual(u["command"].get("query"), "events", u)
+        self.assertNotEqual(u["command"]["intent"], "query", u)
 
 
 class Answers(Base):
@@ -155,6 +183,7 @@ class Herald(Base):
                   mock.patch.object(speaker.speaker, "announce_command", self.announce),
                   mock.patch.object(speaker.speaker, "phone", self.phone),
                   mock.patch.object(speaker, "has_output", lambda s: self.output),
+                  mock.patch.object(speaker, "in_quiet", return_value=False),
                   mock.patch.object(base.vc, "_ask_groq", self.http)):
             p.start()
             self.addCleanup(p.stop)
@@ -202,6 +231,14 @@ class Herald(Base):
                 self.assertFalse(r["spoken"])
                 self.say.assert_not_called()
                 self.assertIn("Pay rent", r["say"])            # the screen still shows it
+
+    def test_quiet_hours_stay_silent(self):
+        self.add(title="Pay rent", dueDate=TODAY)
+        with mock.patch.object(self.sp, "in_quiet", return_value=True):     # "command" lines skip quiet hours in the speaker
+            r = self.run_commit("what's left for today")
+        self.assertFalse(r["spoken"])
+        self.say.assert_not_called()
+        self.assertIn("Pay rent", r["say"])
 
     def test_music_volume_and_changes_stay_quiet(self):
         self.add(title="Pay rent", dueDate=TODAY)
