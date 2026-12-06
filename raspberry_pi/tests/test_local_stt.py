@@ -202,5 +202,58 @@ class EngineSwitchTests(unittest.TestCase):
         t.assert_not_called()
 
 
+class WavSamplesTests(unittest.TestCase):
+    """faster-whisper must get samples, not a file object: it decodes files with PyAV, which is too old on some Pis."""
+
+    def test_converts_16k_mono_wav(self):
+        import numpy as np
+        out = local_stt.wav_samples(wav(0.5))
+        self.assertEqual(out.dtype, np.float32)
+        self.assertEqual(len(out), 8000)
+
+    def test_rejects_other_formats(self):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"\0" * 400)
+        with self.assertRaises(ValueError):
+            local_stt.wav_samples(buf.getvalue())
+
+    def test_worker_passes_samples_to_the_model(self):
+        import numpy as np
+        seen = []
+
+        class Seg:
+            text = " hello "
+
+        class FakeModel:
+            def __init__(self, *a, **k):
+                pass
+
+            def transcribe(self, audio, **k):
+                seen.append(audio)
+                return [Seg()], None
+
+        class Conn:
+            def __init__(self):
+                self.left, self.out = [wav(0.2)], []
+
+            def recv_bytes(self):
+                if self.left:
+                    return self.left.pop()
+                raise EOFError
+
+            def send(self, m):
+                self.out.append(m)
+
+        fake_fw = mock.MagicMock(WhisperModel=FakeModel)
+        conn = Conn()
+        with mock.patch.dict(sys.modules, {"faster_whisper": fake_fw, "lowprio": mock.MagicMock()}):
+            local_stt._worker(conn, "base.en", "/nowhere")
+        self.assertEqual(conn.out, [("ok", "hello")])
+        self.assertIsInstance(seen[0], np.ndarray)
+
 if __name__ == "__main__":
     unittest.main()
