@@ -105,6 +105,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), excalidrawFonts(), precompress(), splashFirst()],
+    // Sage Talk, the phone app, is its own page at /talk/ (talk/index.html).
+    build: { rollupOptions: { input: { main: path.resolve('index.html'), talk: path.resolve('talk/index.html') } } },
     define,
   }
 })

@@ -1,0 +1,14 @@
+{
+  "name": "Sage Talk",
+  "short_name": "Talk",
+  "id": "/talk/",
+  "start_url": "/talk/",
+  "scope": "/talk/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2b275a",
+  "icons": [
+    { "src": "/talk-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/talk-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
