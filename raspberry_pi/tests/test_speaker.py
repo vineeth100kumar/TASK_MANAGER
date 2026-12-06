@@ -607,6 +607,7 @@ class HeraldNoticeTest(unittest.TestCase):
         assert "bank alert" in speaker.notice_line("bank", "HDFC Bank InstaAlerts")
         assert "HDFC" not in speaker.notice_line("bank", "HDFC Bank InstaAlerts")
         assert self._heard({"appId": "com.apple.MobileSMS", "title": "HDFCBK-T", "message": "Sent Rs.221"})[0] == "bank"
+        assert not speaker.is_bank_sender("whatsapp", "Bankim") and not speaker.is_bank_sender("whatsapp", "Maxis")
 
     def test_promo_sms_and_sages_own_email_stay_silent(self):
         assert self._heard({"appId": "com.apple.MobileSMS", "title": "NOBERO-P", "message": "FREE TSHIRT DAY"}) is None

@@ -485,7 +485,7 @@ def notice_kind(app_id: str) -> str:
 # Notification wording is built on the Pi and never sent to Groq: names, numbers and
 # bank senders stay in the house.
 SELF_EMAIL_SENDERS = {"sage"}     # Sage's own mail: Sage already speaks its reminders itself
-_BANK_RE = re.compile(r"bank|hdfc|icici|\bsbi\b|axis|kotak|instaalerts|\bupi\b", re.I)
+_BANK_RE = re.compile(r"\bbank\b|hdfc|icici|\bsbi\b|\baxis\b|kotak|instaalerts|\bupi\b", re.I)
 _SMS_SENDER_ID_RE = re.compile(r"^[A-Z0-9]{4,}-[A-Z0-9]{1,2}$")   # DLT sender ids such as HDFCBK-T, TACBEL-P
 _LINK_RE = re.compile(r"https?://\S+|www\.\S+|\(\s*[\w.-]+\.(?:com|in|me|be|link|app|io)\s*\)", re.I)
 _BIDI_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # WhatsApp wraps titles in direction marks

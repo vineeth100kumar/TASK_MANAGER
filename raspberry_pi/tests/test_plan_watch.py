@@ -29,6 +29,8 @@ class PlanWatchTests(unittest.TestCase):
         blanked, mapping = plan_watch.blank("Yash", "meet Rahul and yash at 5pm", ["Rahul", "Yash"])
         self.assertEqual(blanked, "meet {person2} and {person} at 5pm")
         self.assertEqual(mapping["{person2}"], "Rahul")
+        blanked, _ = plan_watch.blank("Yash", "mail yash@gmail.com at 5pm", ["Yash"])
+        self.assertEqual(blanked, "mail {email} at 5pm")
         asked = []
         draft = plan_watch.make_draft("Yash", "come at 5pm, code 4821", TODAY, lambda s, u: asked.append(u) or "")
         self.assertEqual(asked, [])

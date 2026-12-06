@@ -50,10 +50,17 @@ def looks_like_plan(text: str) -> bool:
 
 def blank(sender: str, text: str, known_names: Optional[List[str]] = None) -> Tuple[str, Dict[str, str]]:
     """The message with every identifier replaced by a {blank}, and what each blank stood for.
-    Names of people Sage knows (who message you) become {person2}, {person3}... Pure."""
+    Emails, links and numbers go first, then names of people Sage knows become {person2}, {person3}... Pure."""
     mapping: Dict[str, str] = {"{person}": sender}
     counts: Dict[str, int] = {"person": 1}
     out = text or ""
+    for name, pattern in _BLANKS:
+        def swap(m, name=name):
+            counts[name] = counts.get(name, 0) + 1
+            token = "{%s}" % name if counts[name] == 1 else "{%s%d}" % (name, counts[name])
+            mapping[token] = m.group(0)
+            return token
+        out = pattern.sub(swap, out)
     for name in sorted({n.strip() for n in (known_names or []) + [sender] if n and len(n.strip()) >= 3}, key=len, reverse=True):
         def swap_name(m):
             if m.group(0).lower() == sender.lower():
@@ -63,13 +70,6 @@ def blank(sender: str, text: str, known_names: Optional[List[str]] = None) -> Tu
             mapping[token] = m.group(0)
             return token
         out = re.sub(r"(?<![\w{])" + re.escape(name) + r"(?!\w)", swap_name, out, flags=re.I)
-    for name, pattern in _BLANKS:
-        def swap(m, name=name):
-            counts[name] = counts.get(name, 0) + 1
-            token = "{%s}" % name if counts[name] == 1 else "{%s%d}" % (name, counts[name])
-            mapping[token] = m.group(0)
-            return token
-        out = pattern.sub(swap, out)
     return out, mapping
 
 
