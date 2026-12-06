@@ -21,9 +21,6 @@ here: the page runs them (see /api/talk/alarm and /api/talk/timer in db_server.p
 Tiers: music and volume device intents are tiered 'read' (they run on commit
 with no card), but they can reach Spotify's network. That is not AI, which Talk
 never calls.
-
-Note: with SAGE_TALK_LOCAL_ONLY off, a Talk token can also spend the Groq
-transcription quota through /api/voice/transcribe.
 """
 import hashlib
 import hmac
