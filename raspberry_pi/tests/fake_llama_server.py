@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 args = sys.argv[1:]
 opt = lambda k: args[args.index(k) + 1]  # noqa: E731
-port, key = int(opt("--port")), opt("--api-key")
+port, key = int(opt("--port")), os.environ.get("LLAMA_API_KEY", "")   # like llama-server: the key comes from the environment
 
 
 class H(BaseHTTPRequestHandler):
@@ -30,7 +30,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         with open(os.environ["FAKE_LLAMA_LOG"], "a") as f:
-            f.write(json.dumps({"auth": self.headers.get("Authorization"), "argv": args, "body": body}) + "\n")
+            f.write(json.dumps({"auth": self.headers.get("Authorization"), "argv": args, "env_key": key, "body": body}) + "\n")
         if self.headers.get("Authorization") != f"Bearer {key}":
             return self.reply(401, {})
         ctl = {}

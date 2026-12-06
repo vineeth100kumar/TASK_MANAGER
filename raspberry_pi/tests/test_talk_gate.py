@@ -5,6 +5,7 @@ tiny questions), against a fake llama-server. The real model is not used here. N
 """
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -68,8 +69,11 @@ class Helper(GateBase):
         argv = self.requests()[0]["argv"]
         self.assertEqual(argv[argv.index("--host") + 1], "127.0.0.1")
         self.assertEqual((argv[argv.index("-c") + 1], argv[argv.index("-t") + 1]), ("512", "3"))
-        self.assertGreater(len(argv[argv.index("--api-key") + 1]), 20)
-        self.assertEqual(self.requests()[0]["auth"], "Bearer " + argv[argv.index("--api-key") + 1])
+        key = self.requests()[0]["env_key"]                         # LLAMA_API_KEY in the server's environment
+        self.assertGreater(len(key), 20)
+        self.assertNotIn("--api-key", argv)                         # ps must not show the token
+        self.assertFalse(any(key in a for a in argv))
+        self.assertEqual(self.requests()[0]["auth"], "Bearer " + key)
 
     def test_warm_starts_it_in_the_background(self):
         llama_helper.warm()
@@ -98,7 +102,7 @@ class Helper(GateBase):
 
     def test_refuses_to_start_while_a_post_or_reel_is_drawn(self):
         with mock.patch.object(llama_helper, "render_busy", return_value=True):
-            self.assertEqual(llama_helper.start(), "low_memory")
+            self.assertEqual(llama_helper.start(), "busy")
 
     def test_render_busy_reads_the_shared_post_and_reel_lock(self):
         import asyncio
@@ -183,10 +187,21 @@ class Gate(GateBase):
         self.fake(answer="3")
         self.assertIsNone(talk_gate.pick_one("x", ["a", "b"]))
 
-    def test_old_llama_server_probability_shape(self):
-        out = {"content": "yes", "completion_probabilities": [{"content": "yes", "probs": [{"tok_str": "yes", "prob": 0.9}]}]}
-        self.assertEqual(talk_gate._probability(out), 0.9)
+    def test_old_shape_is_unsure(self):
+        # `probs`/`prob` are post-grammar (~1.0 whatever the model thought): never trusted
+        old = {"content": "yes", "completion_probabilities": [{"content": "yes", "probs": [{"tok_str": "yes", "prob": 1.0}]}]}
+        self.assertIsNone(talk_gate._probability(old))
+        self.assertIsNone(talk_gate._probability({"content": "yes", "completion_probabilities": [{"prob": 1.0}]}))
         self.assertIsNone(talk_gate._probability({"content": "yes"}))
+        with mock.patch.object(llama_helper, "ask", return_value=old):
+            self.assertIsNone(talk_gate.confirm_intent("buy milk", "add"))
+
+    def test_new_shape_raw_probability(self):
+        self.fake(prob=0.5)
+        self.assertIsNone(talk_gate.confirm_intent("buy milk", "add"))
+        self.fake(prob=0.95)
+        self.assertTrue(talk_gate.confirm_intent("buy milk", "add"))
+        self.assertAlmostEqual(talk_gate._probability({"completion_probabilities": [{"logprob": math.log(0.9)}]}), 0.9)
 
     def test_timeout_is_none(self):
         self.fake(sleep=1)

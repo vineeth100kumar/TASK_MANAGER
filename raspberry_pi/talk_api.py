@@ -291,23 +291,34 @@ def _gate_pick(text: str, cmd, pick: list) -> bool:
     return True
 
 
-def _gate_refine(text: str, cmd) -> None:
+def _gate_refine(text: str, cmd) -> Optional[list]:
     """One question at most. A bare hour gets am/pm; a middling rules score gets yes/no.
-    None from the model changes nothing. Rules at 0.9 or more are never asked, so never overridden."""
+    None from the model changes nothing. Rules at 0.9 or more are never asked, so never overridden.
+    The model never changes a time itself: when its am/pm disagrees with the rules' guess this
+    returns [rules' time, model's time] and the caller makes a card for the user to tap."""
     import voice_command as vc
     import talk_gate
     if not talk_gate.available() or cmd.confidence >= HIGH_CONFIDENCE or cmd.intent == "query":
-        return
+        return None
     if cmd.bare_hour and cmd.time:
         ans = talk_gate.am_pm(text, cmd.time)
         if ans:
             hour = int(cmd.time[:2]) % 12 + (12 if ans == "pm" else 0)
-            cmd.time, cmd.engine = f"{hour:02d}{cmd.time[2:]}", "rules+gate"
+            theirs = f"{hour:02d}{cmd.time[2:]}"
+            if theirs != cmd.time:
+                # The model never changes a time by itself: it disagrees with the rules, so the user taps.
+                return [cmd.time, theirs]
     elif vc.LOW_CONFIDENCE <= cmd.confidence < vc.ASK_AI_BELOW:
         ans = talk_gate.confirm_intent(text, cmd.intent)
         if ans is not None:
             cmd.confidence = vc.ASK_AI_BELOW if ans else vc.LOW_CONFIDENCE - 0.01   # "no" becomes the card
             cmd.engine = "rules+gate"
+    return None
+
+
+def _clock12(hhmm: str) -> str:
+    h = int(hhmm[:2])
+    return f"{h % 12 or 12}{hhmm[2:]} {'AM' if h < 12 else 'PM'}"
 
 
 def understand(text: str) -> dict:
@@ -335,8 +346,9 @@ def understand(text: str) -> dict:
     if tier == "blocked":
         return _result(None, text, BLOCKED_SAY, "blocked", command=cmd.public())
     existing = cmd.intent in ("complete", "snooze", "move")
+    times = None
     if not (existing and not cmd.target_id and cmd.notes):
-        _gate_refine(text, cmd)
+        times = _gate_refine(text, cmd)
     card, pick = None, []
     if existing and not cmd.target_id and cmd.notes:
         _, close, _ = vc.pick_item(cmd.target, ctx.items)
@@ -348,11 +360,15 @@ def understand(text: str) -> dict:
     elif cmd.intent != "query" and cmd.confidence < vc.LOW_CONFIDENCE:
         pick = _options_for(cmd, ctx) if existing else []
         card, tier, say = {"kind": "unsure", "options": _numbered(pick) + [{"label": "Save to Inbox as typed", "choice": 0}]}, "change", "I'm not sure what you meant."
+    elif times:
+        card = {"kind": "unsure", "options": [{"label": _clock12(t), "choice": n} for n, t in enumerate(times, 1)]
+                + [{"label": "Save to Inbox as typed", "choice": 0}]}
+        tier, say = "change", "Which time did you mean?"
     else:
         say = _said(cmd, now)
         if tier == "change":
             card = {"kind": "confirm", "options": []}
-    id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "card": card})
+    id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "times": times or [], "card": card})
     return _result(id_, text, say, tier, card=card, command=cmd.public())
 
 
@@ -385,12 +401,14 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         if done.get("event") == "life-mode" and after_device:
             await after_device(done)
         return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}
-    cmd, card, pick = entry["cmd"], entry["card"], entry["pick"]
+    cmd, card, pick, times = entry["cmd"], entry["card"], entry["pick"], entry.get("times") or []
     if card and card["kind"] in ("pick", "unsure"):
-        valid = (choice is not None and 1 <= choice <= len(pick)) or (card["kind"] == "unsure" and choice == 0)
+        valid = (choice is not None and 1 <= choice <= (len(times) or len(pick))) or (card["kind"] == "unsure" and choice == 0)
         if not valid:
             return {"ok": False, "say": "Tap one of the choices."}
-        if choice == 0:                   # Save to Inbox as typed: the existing safe default
+        if times and choice:              # the rules' time or the model's: the user decides
+            cmd.time, cmd.engine = times[choice - 1], "rules+gate"
+        elif choice == 0:                   # Save to Inbox as typed: the existing safe default
             cmd.intent, cmd.title, cmd.confidence = "add", "", 0.0
         else:
             chosen = pick[choice - 1]
@@ -446,15 +464,18 @@ async def talk_undo(body: Undo):
 
 
 @router.post("/api/talk/warm")
-async def talk_warm():
-    """Called when the Talk page opens: start the Whisper worker, then the model helper (if on).
-    Returns at once; loading goes on in the background."""
+def talk_warm():
+    """Called when the Talk page opens: start the Whisper worker, then the model helper (only when
+    SAGE_TALK_LLM is on). A plain def, so FastAPI runs it in a thread: llama_helper's lock can be
+    held for a moment by a stop or a start, which must not block the event loop. Returns at once;
+    loading goes on in the background."""
     import llama_helper
     import local_stt
     import voice_stt
     if voice_stt.local_only():
         local_stt.warm()
-    llama_helper.warm()
+    if llama_helper.enabled():
+        llama_helper.warm()
     return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.enabled()}
 
 

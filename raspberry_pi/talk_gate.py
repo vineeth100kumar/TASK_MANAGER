@@ -41,20 +41,13 @@ def _heard(text: str) -> str:
 
 
 def _probability(out: dict) -> Optional[float]:
-    """Chance of the first token the model chose (llama-server gives logprob or prob, by version)."""
+    """Chance of the first token the model chose, from completion_probabilities[0].logprob: the raw
+    (pre-grammar) log probability. The older shape (`probs`/`prob`) is post-grammar, so it is ~1.0
+    whatever the model thought and says nothing; any other shape counts as unsure (None)."""
     try:
-        first = (out.get("completion_probabilities") or [])[0]
-        if "logprob" in first:
-            return math.exp(float(first["logprob"]))
-        if "prob" in first:
-            return float(first["prob"])
-        chosen = str(first.get("tok_str") or first.get("token") or first.get("content") or "")
-        for entry in first.get("probs") or first.get("top_logprobs") or []:
-            if str(entry.get("tok_str") or entry.get("token") or "") == chosen:
-                return float(entry["prob"]) if "prob" in entry else math.exp(float(entry["logprob"]))
-    except (IndexError, KeyError, TypeError, ValueError, AttributeError):
-        pass
-    return None
+        return math.exp(float((out.get("completion_probabilities") or [])[0]["logprob"]))
+    except (IndexError, KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return None
 
 
 def _ask(question: str, grammar: str) -> Optional[str]:

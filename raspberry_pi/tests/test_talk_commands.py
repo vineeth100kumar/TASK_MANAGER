@@ -459,15 +459,29 @@ class TalkGateWiring(unittest.TestCase):
         self.gate(confirm_intent=None)
         self.assertIsNone(self.understand("remind me to call mom")["card"])   # unsure: as before
 
-    def test_a_bare_hour_is_asked_am_or_pm(self):
-        self.gate(am_pm="pm")
+    def test_a_bare_hour_the_model_agrees_on_is_unchanged(self):
+        self.gate(am_pm="am")                                   # the rules guess 07:00 too
         u = self.understand("remind me to call mom tomorrow at 7")
-        self.assertEqual(u["command"]["time"], "19:00")
+        self.assertIsNone(u["card"])
+        self.assertEqual(u["command"]["time"], "07:00")
         self.assertEqual(self.commit(u["id"])["created"]["table"], "workItems")
-        self.gate(am_pm="am")
-        self.assertEqual(self.understand("remind me to call mom tomorrow at 7")["command"]["time"], "07:00")
         self.gate(am_pm=None)
         self.assertEqual(self.understand("remind me to call mom tomorrow at 7")["command"]["time"], "07:00")
+
+    def test_a_disagreeing_am_pm_becomes_a_card_and_writes_nothing_until_tapped(self):
+        self.gate(am_pm="pm")                                   # the rules guess 07:00, the model says 19:00
+        before = len(self.rows("workItems"))
+        u = self.understand("remind me to call mom tomorrow at 7")
+        self.assertEqual(u["command"]["time"], "07:00")         # the model changed nothing by itself
+        self.assertEqual(u["card"]["kind"], "unsure")
+        self.assertEqual([o["label"] for o in u["card"]["options"][:2]], ["7:00 AM", "7:00 PM"])
+        self.assertEqual(len(self.rows("workItems")), before)
+        self.assertFalse(self.commit(u["id"])["ok"])            # no tap, no write
+        self.assertEqual(len(self.rows("workItems")), before)
+        done = self.commit(u["id"], 2)
+        self.assertTrue(done["ok"])
+        self.assertEqual(len(self.rows("workItems")), before + 1)
+        self.assertEqual(sorted(r.get("dueTime") for r in self.rows("workItems"))[-1], "19:00")
 
     def test_rules_at_90_or_more_are_never_asked(self):
         calls = self.gate(confirm_intent=False, pick_one=1, am_pm="pm")

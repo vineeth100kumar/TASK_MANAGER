@@ -1,7 +1,7 @@
 """llama_helper.py - a small llama.cpp `llama-server` on this Pi, for Sage Talk's tiny questions.
 
 OFF unless SAGE_TALK_LLM is on. The server listens on 127.0.0.1 only, on a random free port,
-behind a random --api-key token made fresh at each start. It starts lazily (warm() or the first
+behind a random token made fresh at each start (passed in the LLAMA_API_KEY environment variable, not on argv, so ps can't show it). It starts lazily (warm() or the first
 question), runs at low priority, and is stopped after SAGE_TALK_IDLE_S seconds without a question.
 It refuses to start when MemAvailable is under SAGE_TALK_MIN_FREE_MB_LLM (1200) or a post or reel is
 being drawn (reels.py and posts.py share posts._lock). Two failures in a row mean "skip for 60 s".
@@ -112,33 +112,50 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _stop_locked() -> None:
+def _take_locked() -> Optional[subprocess.Popen]:
+    """Forget the server (state only, instant; call with _lock held) and hand back its process."""
     global _proc, _ready, _starting
     _ready = _starting = False
-    if _proc is not None:
-        _proc.terminate()
-        try:
-            _proc.wait(5)
-        except subprocess.TimeoutExpired:
-            _proc.kill()
-            _proc.wait()
-    _proc = None
+    proc, _proc = _proc, None
+    return proc
+
+
+def _reap(proc: Optional[subprocess.Popen]) -> None:
+    """Terminate and wait for a process taken by _take_locked. Call WITHOUT _lock: the wait can take 5 s."""
+    if proc is None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def _forget_dead_locked() -> None:
+    """A server that died on its own: poll() reaps it, then the state stops saying ready."""
+    global _proc, _ready
+    if _proc is not None and not _starting and _proc.poll() is not None:
+        _proc, _ready = None, False
 
 
 def stop() -> None:
     with _lock:
-        _stop_locked()
+        proc = _take_locked()
+    _reap(proc)
 
 
 def _fail() -> None:
     """Count a failure; the second in a row stops the server and skips it for a minute."""
     global _failures, _skip_until
+    proc = None
     with _lock:
         _failures += 1
         if _failures >= FAILURES_TO_SKIP:
             _failures = 0
             _skip_until = _now() + SKIP_S
-            _stop_locked()
+            proc = _take_locked()
+    _reap(proc)
 
 
 def _breaker_open() -> bool:
@@ -146,8 +163,9 @@ def _breaker_open() -> bool:
 
 
 def status() -> str:
-    """off | loading | ready | low_memory | missing | failed (off also means idle-stopped: it starts when asked)."""
+    """off | loading | ready | low_memory | busy (a render) | missing | failed (off also means idle-stopped: it starts when asked)."""
     with _lock:
+        _forget_dead_locked()
         if not enabled():
             return "off"
         if _ready and _alive():
@@ -159,7 +177,7 @@ def status() -> str:
         if _breaker_open():
             return "failed"
         if _why:
-            return "low_memory"
+            return "busy" if _why == "render" else "low_memory"
         return "off"
 
 
@@ -189,13 +207,14 @@ def start() -> str:
             _why = "memory"
             return status()
         _why = ""
-        _stop_locked()
+        _reap(_take_locked())               # a dead one or none (an alive one returned above), so instant
         _port, _token = _free_port(), secrets.token_urlsafe(24)
         try:
             import lowprio
             _proc = subprocess.Popen(
-                [binary, "-m", str(model_path()), "--host", "127.0.0.1", "--port", str(_port), "--api-key", _token,
+                [binary, "-m", str(model_path()), "--host", "127.0.0.1", "--port", str(_port),
                  "-c", "512", "-t", "3", "-np", "1"],
+                env={**os.environ, "LLAMA_API_KEY": _token},       # llama-server reads its key from here
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 preexec_fn=lambda: lowprio.lower(10))
         except OSError:
@@ -220,16 +239,19 @@ def start() -> str:
         _starting = False
         if up:
             _ready, _last = True, _now()
-            _arm_idle_timer()
-        else:
-            _fail()
-            _stop_locked()
+    if up:
+        _arm_idle_timer()
+    else:
+        _fail()
+        with _lock:
+            gone = _take_locked() if _proc is proc else None
+        _reap(gone)
     return status()
 
 
 def warm() -> None:
     """Start the server in the background (a no-op when off, loading or ready)."""
-    if enabled() and status() in ("off", "low_memory"):
+    if enabled() and status() in ("off", "low_memory", "busy"):
         threading.Thread(target=start, daemon=True, name="llama-warm").start()
 
 
@@ -241,13 +263,14 @@ def ask(body: dict) -> Optional[dict]:
         return None
     with _ask_lock:
         with _lock:
+            _forget_dead_locked()
             ok = _ready and _alive()
             port, token = _port, _token
+            if ok:
+                _last = _now()              # same locked section as the check: the idle stop can't slip in between
         if not ok:
             warm()
             return None
-        with _lock:
-            _last = _now()
         try:
             out = _http("/completion", body, timeout_s(), token, port)
         except (OSError, ValueError):       # includes timeouts and a dead server
@@ -262,10 +285,12 @@ def ask(body: dict) -> Optional[dict]:
 def stop_if_idle(now: Optional[float] = None) -> bool:
     """Stop the server when no question came for SAGE_TALK_IDLE_S seconds. True if it stopped."""
     with _lock:
+        _forget_dead_locked()
         if not _alive() or _starting or (_now() if now is None else now) - _last < _idle_s():
             return False
-        _stop_locked()
-        return True
+        proc = _take_locked()
+    _reap(proc)
+    return True
 
 
 def _arm_idle_timer() -> None:
@@ -282,7 +307,8 @@ def reset() -> None:
     """Forget failures and stop the server (tests)."""
     global _failures, _skip_until, _why
     with _lock:
-        _stop_locked()
+        proc = _take_locked()
         _failures, _skip_until, _why = 0, 0.0, ""
         if _timer is not None:
             _timer.cancel()
+    _reap(proc)

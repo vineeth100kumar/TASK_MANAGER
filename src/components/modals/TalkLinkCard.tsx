@@ -49,7 +49,7 @@ export function TalkLinkCard() {
       </p>
       {llm && (
         <p className="px-1 text-[12px] text-gray-400">
-          Talk model: {({ ready: 'ready', loading: 'loading', low_memory: 'off for now, low memory', missing: 'not installed', failed: 'paused after errors', off: 'sleeping, starts when you talk' } as Record<string, string>)[llm] || llm}
+          Talk model: {({ ready: 'ready', loading: 'loading', low_memory: 'off for now, low memory', busy: 'off for now, drawing a post', missing: 'not installed', failed: 'paused after errors', off: 'sleeping, starts when you talk' } as Record<string, string>)[llm] || llm}
         </p>
       )}
       <button onClick={create}
