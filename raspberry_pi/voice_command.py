@@ -694,6 +694,7 @@ class Command:
         self.engine = "rules"
         self.notes: List[str] = []
         self.explicit_when = False
+        self.bare_hour: Optional[int] = None    # 1-11 said with no am/pm and no clue in the words (Talk may ask)
 
     def public(self) -> dict:
         d = {"intent": self.intent, "title": self.title, "date": self.date, "time": self.time, "priority": self.priority,
@@ -799,6 +800,8 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
     cmd.time = w.time or q.time
     if w.bare_hour is not None and cmd.time == w.time:
         cmd.time = _time_by_context(cmd.time, w.bare_hour, work)
+        if w.bare_hour < 12 and not (_EVENING_WORDS.search(work) or _MORNING_WORDS.search(work)):
+            cmd.bare_hour = w.bare_hour
     cmd.explicit_when = bool(cmd.date or cmd.time or cmd.in_minutes or cmd.repeat)
     if w.for_minutes and not cmd.duration:
         cmd.duration = w.for_minutes

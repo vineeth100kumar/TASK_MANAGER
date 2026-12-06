@@ -11,7 +11,7 @@ import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
-import { commit, talkVoiceApi, undo, understand } from './talkApi';
+import { commit, talkVoiceApi, undo, understand, warm } from './talkApi';
 import { clientConfirm, clientTier, Requests, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
@@ -41,6 +41,7 @@ export function TalkApp() {
   const [pasted, setPasted] = useState('');
   const clipped = useRef(false);        // stopping the mic sent a clip (so the phase is "working", not idle)
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [modelLoading, setModelLoading] = useState(false);   // the on-Pi helper is still loading (only shown when it is)
   const [editing, setEditing] = useState<string | null>(null);   // the transcript being fixed
 
   phaseRef.current = phase;
@@ -169,7 +170,7 @@ export function TalkApp() {
   useEffect(() => {
     let alive = true;
     if (adoptTokenFromAddress().pending) { setPending(true); return () => { alive = false; }; }
-    tokenWorks().then(ok => { if (!alive) return; if (ok) start(); else { setNeedToken(true); fail(NO_TOKEN); } });
+    tokenWorks().then(ok => { if (!alive) return; if (ok) { start(); warm().then(w => alive && setModelLoading(w.llm === 'loading')).catch(() => {}); } else { setNeedToken(true); fail(NO_TOKEN); } });
     const onVisible = () => {
       if (document.hidden) { discard.current = true; stop(); setPhase(p => (p === 'listening' ? 'idle' : p)); }   // the mic must not stay on behind a locked screen
       else if (!listener.current && phaseRef.current === 'idle') start();   // not from working, error or a missing token
@@ -245,6 +246,7 @@ export function TalkApp() {
           <button onClick={savePasted} className="rounded-lg bg-blue-600 text-white px-3 py-2 text-sm font-medium">Save</button>
         </div>
       )}
+      {modelLoading && <p className="text-xs text-gray-400" role="status">Model loading. Answers may show a card for a moment.</p>}
       {message && <p className={`text-sm max-w-xs ${phase === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>{message}</p>}
     </main>
   );

@@ -12,8 +12,9 @@ same SQLite file. The table is NOT in db_server.SYNC_TABLES, so it never leaves
 the Pi. The token itself is shown once, when it is made. A token is 256 random
 bits, so a hash needs no salt; wrong guesses are still rationed per address.
 
-Commands (understand, commit, undo): Talk never calls an AI. /understand reads
-the words with the rules only, keeps the real Command object for 2 minutes and
+Commands (understand, commit, undo): Talk never calls a cloud AI. /understand reads
+the words with the rules only (plus, when SAGE_TALK_LLM is on, talk_gate's three tiny
+questions to the on-Pi model, only to pick among what the rules made), keeps the real Command object for 2 minutes and
 says how risky it is; /commit runs that stored object (never the text again);
 /undo deletes a record Talk itself just made. Alarms and timers are not run
 here: the page runs them (see /api/talk/alarm and /api/talk/timer in db_server.py).
@@ -177,6 +178,7 @@ def status():
 
 PENDING_S = 120          # how long an understood command waits for its commit
 UNDO_S = 60              # how long after Talk made a record it may be undone
+HIGH_CONFIDENCE = 0.9    # rules this sure are never asked and never overridden by the model
 MAX_PENDING = 50
 MAX_CREATED = 200
 _pending: Dict[str, dict] = {}                 # id -> {at, kind, cmd, ctx, now, say, card}
@@ -276,6 +278,38 @@ def _numbered(pick: list) -> list:
     return [{"label": o["label"], "choice": n} for n, o in enumerate(pick, 1)]
 
 
+def _gate_pick(text: str, cmd, pick: list) -> bool:
+    """Several tasks tie: ask the model which. True when it chose one (the command is patched)."""
+    import talk_gate
+    if not talk_gate.available() or cmd.confidence >= HIGH_CONFIDENCE or len(pick) < 2:
+        return False
+    n = talk_gate.pick_one(text, [o["label"] for o in pick])
+    if not n:                                  # None (unsure) or 0 (none of them): the card asks
+        return False
+    cmd.target_id, cmd.title, cmd.notes, cmd.confidence = pick[n - 1]["id"], pick[n - 1]["label"], [], 0.85
+    cmd.engine = "rules+gate"
+    return True
+
+
+def _gate_refine(text: str, cmd) -> None:
+    """One question at most. A bare hour gets am/pm; a middling rules score gets yes/no.
+    None from the model changes nothing. Rules at 0.9 or more are never asked, so never overridden."""
+    import voice_command as vc
+    import talk_gate
+    if not talk_gate.available() or cmd.confidence >= HIGH_CONFIDENCE or cmd.intent == "query":
+        return
+    if cmd.bare_hour and cmd.time:
+        ans = talk_gate.am_pm(text, cmd.time)
+        if ans:
+            hour = int(cmd.time[:2]) % 12 + (12 if ans == "pm" else 0)
+            cmd.time, cmd.engine = f"{hour:02d}{cmd.time[2:]}", "rules+gate"
+    elif vc.LOW_CONFIDENCE <= cmd.confidence < vc.ASK_AI_BELOW:
+        ans = talk_gate.confirm_intent(text, cmd.intent)
+        if ans is not None:
+            cmd.confidence = vc.ASK_AI_BELOW if ans else vc.LOW_CONFIDENCE - 0.01   # "no" becomes the card
+            cmd.engine = "rules+gate"
+
+
 def understand(text: str) -> dict:
     """Rules only. Nothing is changed here; the command waits for /commit."""
     import voice_assistant
@@ -301,11 +335,16 @@ def understand(text: str) -> dict:
     if tier == "blocked":
         return _result(None, text, BLOCKED_SAY, "blocked", command=cmd.public())
     existing = cmd.intent in ("complete", "snooze", "move")
+    if not (existing and not cmd.target_id and cmd.notes):
+        _gate_refine(text, cmd)
     card, pick = None, []
     if existing and not cmd.target_id and cmd.notes:
         _, close, _ = vc.pick_item(cmd.target, ctx.items)
         pick = [{"id": it["id"], "label": it.get("title") or "Untitled"} for it in close[:3]]
-        card, tier, say = {"kind": "pick", "options": _numbered(pick)}, "change", "Which one?"
+        if _gate_pick(text, cmd, pick):
+            pick, say, card = [], _said(cmd, now), {"kind": "confirm", "options": []}
+        else:
+            card, tier, say = {"kind": "pick", "options": _numbered(pick)}, "change", "Which one?"
     elif cmd.intent != "query" and cmd.confidence < vc.LOW_CONFIDENCE:
         pick = _options_for(cmd, ctx) if existing else []
         card, tier, say = {"kind": "unsure", "options": _numbered(pick) + [{"label": "Save to Inbox as typed", "choice": 0}]}, "change", "I'm not sure what you meant."
@@ -404,3 +443,22 @@ async def talk_undo(body: Undo):
     if out is None:
         return JSONResponse({"success": False, "ok": False, "say": "Talk can only undo what it just made."}, status_code=403)
     return {"success": True, **out}
+
+
+@router.post("/api/talk/warm")
+async def talk_warm():
+    """Called when the Talk page opens: start the Whisper worker, then the model helper (if on).
+    Returns at once; loading goes on in the background."""
+    import llama_helper
+    import local_stt
+    import voice_stt
+    if voice_stt.local_only():
+        local_stt.warm()
+    llama_helper.warm()
+    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.enabled()}
+
+
+@router.get("/api/talk/llm-status")
+def talk_llm_status():
+    import llama_helper
+    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.enabled()}

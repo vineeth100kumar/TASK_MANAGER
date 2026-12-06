@@ -24,6 +24,8 @@ export function TalkLinkCard() {
   const { showToast } = useToast();
   const [tokens, setTokens] = useState<TalkToken[]>([]);
   const [link, setLink] = useState('');
+  const [llm, setLlm] = useState('');
+  useEffect(() => { call('/api/talk/llm-status').then(d => setLlm(d.enabled ? d.llm : '')).catch(() => {}); }, []);
   const load = () => call('/api/talk/tokens').then(d => setTokens(d.tokens || [])).catch(() => {});
   useEffect(() => { load(); }, []);
 
@@ -45,6 +47,11 @@ export function TalkLinkCard() {
       <p className="px-1 text-[13px] leading-snug text-gray-500 dark:text-gray-400">
         Sage Talk is a voice app for your phone. Its link signs it in without the password and opens only Talk, not your tasks. Treat the link like a password.
       </p>
+      {llm && (
+        <p className="px-1 text-[12px] text-gray-400">
+          Talk model: {({ ready: 'ready', loading: 'loading', low_memory: 'off for now, low memory', missing: 'not installed', failed: 'paused after errors', off: 'sleeping, starts when you talk' } as Record<string, string>)[llm] || llm}
+        </p>
+      )}
       <button onClick={create}
         className="w-full h-11 rounded-2xl text-[14px] font-semibold bg-gray-100 dark:bg-white/10 text-gray-900 dark:text-white hover:bg-gray-200 dark:hover:bg-white/15 transition-colors active:scale-[0.98]">
         Create Talk link

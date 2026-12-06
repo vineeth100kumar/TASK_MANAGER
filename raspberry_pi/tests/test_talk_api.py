@@ -75,6 +75,17 @@ class TalkTokenTests(unittest.TestCase):
             r = self.anon.post("/api/voice/transcribe", content=b"RIFF", headers=self.talk(token))
         self.assertEqual(r.json()["text"], "hello")
 
+    def test_warm_and_model_status_are_open_to_the_token_and_the_password(self):
+        token = self.make()["token"]
+        with mock.patch.dict("os.environ", {"SAGE_TALK_LLM": "", "SAGE_TALK_LOCAL_ONLY": "1"}), \
+                mock.patch("local_stt.warm") as stt:
+            self.assertEqual(self.anon.post("/api/talk/warm").status_code, 401)
+            r = self.anon.post("/api/talk/warm", headers=self.talk(token))
+            self.assertEqual((r.status_code, r.json()["llm"], r.json()["enabled"]), (200, "off", False))
+            stt.assert_called_once()                      # Whisper first; the helper stays off
+            r = self.me.get("/api/talk/llm-status")
+            self.assertEqual((r.status_code, r.json()["llm"]), (200, "off"))
+
     def test_a_token_opens_nothing_else(self):
         token = self.make()["token"]
         for method, path in (("get", "/api/sync/all"), ("get", "/api/items"), ("post", "/api/voice/command"),
