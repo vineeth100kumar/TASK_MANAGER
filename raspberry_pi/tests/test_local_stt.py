@@ -1,4 +1,4 @@
-"""Tests for local speech to text (local_stt.py) and the engine switch in voice_stt.transcribe.
+"""Tests for local speech to text (local_stt.py) and that voice_stt.transcribe is always local.
 No faster-whisper needed: the worker process is replaced by a fake.
 
     cd raspberry_pi && python -m unittest discover -s tests
@@ -163,43 +163,45 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(local_stt.free_mb(), 2000)
 
 
-class EngineSwitchTests(unittest.TestCase):
+class AlwaysLocalTests(unittest.TestCase):
     AUDIO = b"x" * 2000
 
-    def run_stt(self, **env):
-        with mock.patch.dict(os.environ, env, clear=False):
-            return asyncio.run(voice_stt.transcribe(self.AUDIO, "audio/wav", 2.0, False))
+    def run_stt(self):
+        return asyncio.run(voice_stt.transcribe(self.AUDIO, "audio/wav", 2.0, False))
 
-    def test_local_when_on_and_groq_never_touched(self):
+    def test_always_local_and_cloud_never_touched(self):
         with mock.patch.object(local_stt, "transcribe", return_value="alarm at five thirty") as t, \
                 mock.patch("httpx.AsyncClient") as http, \
-                mock.patch("canvas_thinker.groq_key") as key, \
-                mock.patch.object(voice_stt.budget, "spend") as spend:
-            self.assertEqual(self.run_stt(SAGE_TALK_LOCAL_ONLY="1"), "alarm at five thirty")
+                mock.patch("canvas_thinker.groq_key") as key:
+            self.assertEqual(self.run_stt(), "alarm at five thirty")
         t.assert_called_once_with(self.AUDIO)
         http.assert_not_called()
         key.assert_not_called()
-        spend.assert_not_called()
 
     def test_noise_from_local_is_dropped(self):
         with mock.patch.object(local_stt, "transcribe", return_value="Thank you."):
-            self.assertEqual(self.run_stt(SAGE_TALK_LOCAL_ONLY="1"), "")
+            self.assertEqual(self.run_stt(), "")
 
     def test_local_errors_become_voice_errors(self):
         with mock.patch.object(local_stt, "transcribe", side_effect=local_stt.LocalSTTError("too long", 413)):
             with self.assertRaises(voice_stt.VoiceError) as cm:
-                self.run_stt(SAGE_TALK_LOCAL_ONLY="1")
+                self.run_stt()
         self.assertEqual(cm.exception.status, 413)
 
-    def test_off_by_default_keeps_groq(self):
-        with mock.patch.dict(os.environ):
-            os.environ.pop("SAGE_TALK_LOCAL_ONLY", None)
-            self.assertFalse(voice_stt.local_only())
-            with mock.patch.object(local_stt, "transcribe") as t, mock.patch("canvas_thinker.groq_key", return_value=""):
-                with self.assertRaises(voice_stt.VoiceError) as cm:
-                    asyncio.run(voice_stt.transcribe(self.AUDIO, "audio/wav", 2.0, False))
-        self.assertIn("Groq key", str(cm.exception))
-        t.assert_not_called()
+    def test_missing_model_tells_how_to_install(self):
+        local_stt._stop()
+        conn = mock.Mock()
+        conn.send_bytes.side_effect = OSError   # the worker died loading a model that isn't there
+
+        def fake_start():
+            local_stt._conn = conn
+            local_stt._proc = mock.Mock(is_alive=lambda: True)
+
+        with mock.patch.object(local_stt, "_start", side_effect=fake_start):
+            with self.assertRaises(voice_stt.VoiceError) as cm:
+                asyncio.run(voice_stt.transcribe(wav(1), "audio/wav", 1.0, False))
+        local_stt._proc = local_stt._conn = None
+        self.assertIn("install_pi.sh --only talk", str(cm.exception))
 
 
 class WavSamplesTests(unittest.TestCase):

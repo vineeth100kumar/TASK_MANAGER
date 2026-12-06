@@ -1,6 +1,6 @@
 """local_stt.py - speech to text on the Pi itself (faster-whisper), so a clip never leaves it.
 
-voice_stt.transcribe uses this instead of Groq when SAGE_TALK_LOCAL_ONLY is on. One
+voice_stt.transcribe always uses this (speech never goes to a cloud service). One
 low-priority worker process holds the model and is reused for every clip (loading it from
 the SD card takes seconds), then is stopped after SAGE_TALK_IDLE_S seconds without a clip.
 The model is fetched ahead by deploy/install_talk.sh; it is never downloaded here.
@@ -21,7 +21,7 @@ from typing import Any, Optional
 MAX_SECONDS = 20.0
 CALL_TIMEOUT_S = 120.0       # the first clip: a cold model load plus the clip
 WARM_TIMEOUT_S = 20.0        # once a clip has succeeded the model is loaded
-PROMPT = "Sage."             # same one-word hint as voice_stt.PROMPT (no example commands)
+PROMPT = "Sage."             # a one-word hint so "Sage" is spelled right; never put example commands here (Whisper repeats its hint on noise)
 
 
 class LocalSTTError(Exception):

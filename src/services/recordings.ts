@@ -1,5 +1,5 @@
 // recordings.ts - Sage Recordings: record audio from the Pi's USB microphone,
-// play it back and transcribe with Groq Whisper.
+// play it back (transcribing is not available yet: speech to text runs on the Pi only).
 
 import { piBackendUrl, piHeaders } from './piBackend';
 
@@ -40,7 +40,7 @@ async function req(path: string, opts: RequestInit = {}): Promise<any> {
 export const recordingsApi = {
   list: (limit = 50) => req(`/api/recordings?limit=${limit}`) as Promise<{
     success: boolean; status: RecordingStatus; recordings: Recording[];
-    devices: CaptureDevice[]; groqKey: boolean;
+    devices: CaptureDevice[];
   }>,
 
   devices: () => req('/api/recordings/devices') as Promise<{ success: boolean; devices: CaptureDevice[] }>,

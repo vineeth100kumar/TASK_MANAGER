@@ -77,7 +77,7 @@ class TalkTokenTests(unittest.TestCase):
 
     def test_warm_and_model_status_are_open_to_the_token_and_the_password(self):
         token = self.make()["token"]
-        with mock.patch.dict("os.environ", {"SAGE_TALK_LLM": "", "SAGE_TALK_LOCAL_ONLY": "1"}), \
+        with mock.patch.dict("os.environ", {"SAGE_TALK_LLM": ""}), \
                 mock.patch("local_stt.warm") as stt:
             self.assertEqual(self.anon.post("/api/talk/warm").status_code, 401)
             r = self.anon.post("/api/talk/warm", headers=self.talk(token))

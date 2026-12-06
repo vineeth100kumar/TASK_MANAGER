@@ -6,7 +6,7 @@ Vineeth has a Bluetooth USB microphone plugged in. This module:
   1. Lists ALSA capture devices and picks the USB mic (or lets you choose).
   2. Records a WAV file using arecord.
   3. Serves recordings with playback.
-  4. Transcribes them via Groq Whisper (the only AI on the Pi).
+  4. Transcription is not available yet: speech to text runs on the Pi only, never in the cloud.
 
 Recordings live in DATA_DIR/sage_recordings/<id>/. Each has:
   - audio.wav  (the raw recording)
@@ -33,12 +33,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
 from fastapi import APIRouter, Request, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-import canvas_thinker
 import logstore
 import notifier
 
@@ -51,9 +49,6 @@ MAX_DURATION_S = 600  # 10 minutes max
 DEFAULT_SAMPLE_RATE = 44100
 DEFAULT_CHANNELS = 1
 DEFAULT_FORMAT = "S16_LE"
-
-GROQ_WHISPER_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-GROQ_WHISPER_MODEL = "whisper-large-v3"
 
 # The mic is parked until it works: every route answers 404 unless SAGE_MIC=1.
 MIC_ENABLED = os.getenv("SAGE_MIC") == "1"
@@ -351,68 +346,15 @@ def delete(rec_id: str) -> bool:
     return True
 
 
-# --- Transcription via Groq Whisper ---
+# --- Transcription ---
 
 async def transcribe(rec_id: str) -> Dict[str, Any]:
-    """Transcribe a recording using Groq's Whisper API."""
-    rec = get(rec_id)
-    if not rec:
+    """Speech to text runs on the Pi only (never a cloud service), and recordings can be long
+    and in any WAV format, which the local model (local_stt.py) isn't set up for yet."""
+    if not get(rec_id):
         return {"success": False, "error": "Recording not found"}
-
-    key = canvas_thinker.groq_key()
-    if not key:
-        return {"success": False, "error": "No Groq API key configured. Add one in Settings."}
-
-    wav_path = RECORDINGS_DIR / rec_id / "audio.wav"
-    if not wav_path.is_file():
-        return {"success": False, "error": "Audio file missing"}
-
-    # Mark as transcribing
-    with _conn() as c:
-        c.execute("UPDATE recordings SET transcribing = 1 WHERE id = ?", (rec_id,))
-
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            with open(wav_path, "rb") as f:
-                resp = await client.post(
-                    GROQ_WHISPER_URL,
-                    headers={"Authorization": f"Bearer {key}"},
-                    files={"file": ("audio.wav", f, "audio/wav")},
-                    data={"model": GROQ_WHISPER_MODEL, "response_format": "verbose_json"},
-                )
-
-        if resp.status_code == 401:
-            with _conn() as c:
-                c.execute("UPDATE recordings SET transcribing = 0 WHERE id = ?", (rec_id,))
-            return {"success": False, "error": "Groq rejected the API key"}
-
-        if resp.status_code != 200:
-            with _conn() as c:
-                c.execute("UPDATE recordings SET transcribing = 0 WHERE id = ?", (rec_id,))
-            return {"success": False, "error": f"Groq returned {resp.status_code}: {resp.text[:200]}"}
-
-        data = resp.json()
-        transcript = data.get("text", "").strip()
-
-        # Save transcript
-        with _conn() as c:
-            c.execute("UPDATE recordings SET transcript = ?, transcribing = 0 WHERE id = ?",
-                      (transcript, rec_id))
-
-        meta_path = RECORDINGS_DIR / rec_id / "meta.json"
-        if meta_path.is_file():
-            meta = json.loads(meta_path.read_text())
-            meta["transcript"] = transcript
-            meta["transcribing"] = False
-            meta_path.write_text(json.dumps(meta, indent=2))
-
-        logstore.info("recorder", f"Transcribed recording {rec_id}: {len(transcript)} chars")
-        return {"success": True, "transcript": transcript}
-
-    except Exception as e:
-        with _conn() as c:
-            c.execute("UPDATE recordings SET transcribing = 0 WHERE id = ?", (rec_id,))
-        return {"success": False, "error": str(e)}
+    return {"success": False,
+            "error": "Transcription runs on the Pi only; transcribing recordings is not available yet."}
 
 
 # --- Routes ---
@@ -435,7 +377,6 @@ async def recordings_list(limit: int = 50):
         "status": recording_status(),
         "recordings": recent(min(max(1, limit), 200)),
         "devices": devices,
-        "groqKey": bool(canvas_thinker.groq_key()),
     }
 
 

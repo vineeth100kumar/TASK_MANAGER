@@ -1,6 +1,6 @@
 // Push to talk, on a computer only: hold the ` key (or hold the mic button), say the
 // command, let go. The browser's own microphone records while it is held and the Pi
-// turns it into words with Groq Whisper. No "Sage" wake word, and nothing on phones.
+// turns it into words on the Pi (never in the cloud). No "Sage" wake word, and nothing on phones.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Loader2 } from 'lucide-react';
 import { lumoAvailable, lumoApi } from '../../services/lumo';
