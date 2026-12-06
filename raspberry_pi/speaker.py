@@ -59,6 +59,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import herald_extras
 import herald_journal
+import plan_watch
 import call_tasks
 import item_actions
 import sender_rank
@@ -116,6 +117,7 @@ DEFAULTS: Dict[str, Any] = {
     "announceWhatsApp": True,  # Herald: "a message from X" for WhatsApp (never the text)
     "announceEmail": True,     # Herald: "an email from X" (never the subject or body)
     "announceMessages": True,  # Herald: "a message from X" for Instagram, Telegram, iMessage, etc.
+    "planAware": True,         # Herald: spot a plan in a saved contact's message ("come at 5pm?") and offer a reminder; names, numbers and amounts are blanked before the AI sees it
     "callBackTasks": True,     # Herald: a missed call from someone you know becomes a "Call X back" task
     "announceRegularsOnly": False,  # Herald: only announce people who message you often (others wait for the recap)
     "announceBattery": True,   # Herald: phone battery is low (20% and below, once until it charges)
@@ -194,7 +196,7 @@ def get_settings() -> dict:
 def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
     """Merge an update into the settings, refusing values that don't fit. Pure."""
     out = dict(current or DEFAULTS)
-    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes"):
+    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes"):
         if key in update:
             out[key] = bool(update[key])
     if not PHONE_SPEAKER_ALLOWED:
@@ -480,21 +482,115 @@ def notice_kind(app_id: str) -> str:
     return ""
 
 
+# Notification wording is built on the Pi and never sent to Groq: names, numbers and
+# bank senders stay in the house.
+SELF_EMAIL_SENDERS = {"sage"}     # Sage's own mail: Sage already speaks its reminders itself
+_BANK_RE = re.compile(r"\bbank\b|hdfc|icici|\bsbi\b|\baxis\b|kotak|instaalerts|\bupi\b", re.I)
+_SMS_SENDER_ID_RE = re.compile(r"^[A-Z0-9]{4,}-[A-Z0-9]{1,2}$")   # DLT sender ids such as HDFCBK-T, TACBEL-P
+_LINK_RE = re.compile(r"https?://\S+|www\.\S+|\(\s*[\w.-]+\.(?:com|in|me|be|link|app|io)\s*\)", re.I)
+_BIDI_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # WhatsApp wraps titles in direction marks
+MESSAGE_KINDS = ("whatsapp", "message", "reel", "video", "location", "link")   # a message, however it is worded
+_DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
+
+def _plan_ask(system: str, user: str) -> str:
+    """The AI for plan drafts: Groq only, the same key Chat capture uses. It is given blanked text."""
+    import chat_capture
+    return chat_capture._ask_groq(system, user)
+
+
+def link_kind(text: str) -> str:
+    """"reel", "video", "location", "link", or "" when the text holds no link. Names the kind only. Pure."""
+    m = _LINK_RE.search(text or "")
+    if not m:
+        return ""
+    host = m.group(0).lower()
+    if any(k in host for k in ("instagram", "facebook", "fb.watch", "fb.me")):
+        return "reel"
+    if any(k in host for k in ("youtube", "youtu.be")):
+        return "video"
+    if any(k in host for k in ("maps.", "goo.gl/maps", "maps.app")):
+        return "location"
+    return "link"
+
+
+def is_bank_sender(kind: str, sender: str) -> bool:
+    """A bank's SMS, WhatsApp or email: spoken as "a bank alert", never by name. Pure."""
+    return kind in ("whatsapp", "message", "email") and bool(_BANK_RE.search(sender or ""))
+
+
+_BUSINESS_TEXT_RE = re.compile(r"^message:|\b(offer|sale|discount|% ?off|cashback|coupon|use code|shop now|order now|t&c|free delivery)\b", re.I)
+
+
+def is_sms_sender_id(app_id: str, sender: str, text: str = "") -> bool:
+    """A business text: a header like TACBEL-P, a brand's business message ("Message: ..."), or
+    plain promo wording. Silent unless it is a bank. Pure."""
+    if app_id != "com.apple.MobileSMS":
+        return False
+    return bool(_SMS_SENDER_ID_RE.match(sender or "") or _BUSINESS_TEXT_RE.search((text or "").strip()))
+
+
+def spoken_digits(number: str, last: int = 5) -> str:
+    """The last few digits of a number, one by one in words, so it is never read as a quantity. Pure."""
+    digits = [c for c in (number or "") if c.isdigit()][-last:]
+    return ", ".join(_DIGIT_WORDS[int(c)] for c in digits)
+
+
 _NOTICE_LINES = {
     "whatsapp": [
         "Pardon the interruption{name}. You have a WhatsApp message from {who}.",
         "A WhatsApp message from {who}{name}. Whenever you're ready.",
         "If I may{name}, {who} has sent you a message on WhatsApp.",
+        "{who} is on WhatsApp{name}, with a message for you.",
+        "A word from {who} on WhatsApp{name}. No rush.",
     ],
     "email": [
         "Pardon the interruption{name}. You have an email from {who}.",
         "An email from {who} has just arrived{name}. At your convenience.",
         "If I may{name}, there's an email from {who} awaiting your attention.",
+        "{who} has written to you{name}. It is in your inbox.",
+        "Mail from {who}{name}, whenever it suits.",
     ],
     "message": [
         "Pardon the interruption{name}. You have a message from {who}.",
         "A message from {who}{name}. Whenever you're ready.",
         "If I may{name}, {who} has sent you a message.",
+        "{who} has written to you{name}. No rush.",
+        "A message from {who}{name}, when you have a moment.",
+    ],
+    "reel": [
+        "{who} sent you a reel{name}.",
+        "A reel from {who}{name}, whenever you're ready.",
+        "If I may{name}, {who} has shared a reel with you.",
+    ],
+    "video": [
+        "{who} sent you a video{name}.",
+        "A video from {who}{name}, whenever you're ready.",
+        "If I may{name}, {who} has shared a video with you.",
+    ],
+    "location": [
+        "{who} shared a location with you{name}.",
+        "A location from {who}{name}.",
+        "If I may{name}, {who} has sent you a place on the map.",
+    ],
+    "link": [
+        "{who} sent you a link{name}.",
+        "A link from {who}{name}, whenever you're ready.",
+        "If I may{name}, {who} has shared a link with you.",
+    ],
+    "bank": [
+        "A bank alert has arrived{name}.",
+        "Pardon the interruption{name}. There is a bank alert.",
+        "If I may{name}, your bank has sent an alert.",
+    ],
+    "unknowncall": [
+        "An unknown number is calling{name}, ending {who}.",
+        "Pardon me{name}, a number I don't know is ringing, ending {who}.",
+        "Someone unsaved is calling{name}. The number ends {who}.",
+    ],
+    "unknowncallhidden": [
+        "An unknown caller is ringing{name}.",
+        "Pardon me{name}, someone with no number is calling.",
     ],
     "reaction": [
         "A small reaction from {who}{name}, to one of your messages.",
@@ -538,16 +634,6 @@ fantastic, delighted). Dry wit is rare and never forced. Never repeat a stock ph
 _SPOKEN_RULES = """Plain spoken English only: no emojis, lists, quotes, markdown or stage directions. \
 Address them by the name given (e.g. "Master Vineeth"), or "sir" if none. Never mention Batman, \
 Gotham or any film."""
-
-NOTICE_PROMPT = HONEST_PERSONA + """Write ONE short line (at most 18 words) spoken aloud to tell the \
-person about the event in the facts. "what" says which: whatsapp (a WhatsApp message), message \
-(a chat message), email, reaction (someone reacted to their message), or missed call (they rang and you missed it; a task to call back has been made), or phone battery low (give the \
-percentage, and say so plainly if it is very low). For a person, say who it is from by the exact name \
-given in "from" and nothing else about it: you do not know and must never guess or imply what it \
-says, how important it is, or whether it is good news. Vary how you say it each time. """ + _SPOKEN_RULES + """
-
-Facts (JSON):
-"""
 
 CONTENT_READY_PROMPT = HONEST_PERSONA + """Write ONE short line (at most 22 words) spoken aloud to say that a scheduled \
 post or reel has finished drawing and is ready to look at. Facts: "kind" (post or reel), "title", \
@@ -692,6 +778,7 @@ WEATHER_STEP_C = 1.0          # the weather counts as changed from this many deg
 HOLD_KINDS = ("notice", "reminder", "event")   # lines that wait while a call is on
 CALL_HOLD_S = 5 * 60                            # default; the "callHoldMinutes" setting wins. An answered call holds lines at most this long (the phone never says it ended)
 RECAP_WAIT_S = 25                               # after you're back, how long the phone gets to hand over what you missed
+MEMORY_EVERY_S = 6 * 3600     # a memory remark is offered to a welcome/goodbye at most this often
 FLAP_S = 120.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
 WIND_QUIET_S = 2 * 3600       # no evening wind-down this soon after a welcome, briefing or recap: it would repeat the progress report
 HERALD_GAP_S = float(os.getenv("SAGE_HERALD_GAP", "45"))   # a welcome or a goodbye is not repeated sooner than this
@@ -1178,6 +1265,7 @@ class Speaker:
         self._weather: Optional[dict] = None       # last weather seen: {temp_c, icon}
         self._weather_at = 0.0
         self._herald: Deque[dict] = deque(maxlen=8)   # what Herald last decided, newest last
+        self._memory_at = 0.0                   # when a memory remark ("Nth late return") was last offered to a welcome/goodbye
         self._last_welcome_at = 0.0
         self._last_recap_at = 0.0
         self._last_goodbye_at = 0.0
@@ -1740,6 +1828,10 @@ class Speaker:
         if settings["witty"]:
             now = self.now()
             memory = await asyncio.to_thread(self._memory, call_me)
+            if time.time() - self._memory_at < MEMORY_EVERY_S:
+                memory = ""     # said lately: don't repeat the same remark in every welcome
+            elif memory:
+                self._memory_at = time.time()
             text = await self._ai_line({"partOfDay": part_of_day(now.hour), "weekday": now.strftime("%A"), "name": call_me, "avoid": recent,
                                         "memory": memory}, DAILY_PROMPTS[kind])
             if text in recent:
@@ -1913,12 +2005,24 @@ class Speaker:
         setting_key = {"whatsapp": "announceWhatsApp", "email": "announceEmail", "message": "announceMessages"}
         if not settings[setting_key.get(kind, "announceMessages")]:
             return
-        sender = (entry.get("title") or "").strip()[:60]
+        sender = _BIDI_RE.sub("", entry.get("title") or "").strip()[:60]
+        if kind == "email" and sender.lower() in SELF_EMAIL_SENDERS:
+            return self._note(f"{kind} from {sender}", "silent", "Sage's own email: Sage speaks its own reminders")
         if kind in ("whatsapp", "message") and sender and _PHONE_NUMBER_RE.match(sender):
+            if entry.get("category") == "incoming call":
+                return self._unknown_call(kind, sender, settings)
             return self._note(f"{kind} from {sender}", "silent", "unknown number, skipping")
+        bank = is_bank_sender(kind, sender)
+        if not bank and is_sms_sender_id(entry.get("appId", ""), sender, entry.get("message") or ""):
+            return self._note(f"{kind} from {sender}", "silent", "business SMS")
+        message = (entry.get("message") or "").strip()
         announce_kind = kind
-        if kind in ("whatsapp", "message") and _REACTION_RE.match((entry.get("message") or "").strip()):
+        if bank:
+            announce_kind = "bank"
+        elif kind in ("whatsapp", "message") and _REACTION_RE.match(message):
             announce_kind = "reaction"
+        elif kind in ("whatsapp", "message"):
+            announce_kind = link_kind(message) or kind
         now = time.time()
         # Every named sender is counted, spoken or not, so the ranking keeps learning.
         regular = False
@@ -1928,6 +2032,9 @@ class Speaker:
             sender_rank.bump(stats, sender, now)
             self._save_rank_stats(now)
         event = f"{announce_kind} from {sender or 'someone'}"
+        if self.loop and kind in ("whatsapp", "message") and announce_kind not in ("reaction", "bank") and sender and message \
+                and settings.get("planAware", True) and plan_watch.looks_like_plan(message):
+            asyncio.run_coroutine_threadsafe(self._plan_aware(sender, message, settings), self.loop)
         if settings.get("announceRegularsOnly") and not regular:
             return self._note(event, "silent", "not someone who messages you often")
         if not self._may_announce(event, settings):
@@ -1944,6 +2051,35 @@ class Speaker:
             del self._notice_at[k]
         self._note(event, "announced")
         asyncio.run_coroutine_threadsafe(self._notice(announce_kind, {"what": announce_kind, "from": sender}, settings), self.loop)
+
+    async def _plan_aware(self, sender: str, message: str, settings: dict) -> None:
+        """A saved contact's message that reads like a plan: a draft waits in Sage, and Herald
+        mentions it once. The AI only sees the blanked text; nothing is made until you add it."""
+        today = self.now().date()
+        known = [e.get("name", "") for e in self._rank_stats().values()]
+        draft = await asyncio.to_thread(plan_watch.make_draft, sender, message, today, _plan_ask, known)
+        if not draft:
+            return
+        drafts, new = plan_watch.add(await asyncio.to_thread(plan_watch.load), sender, message, draft, time.time())
+        if not new:
+            return
+        await asyncio.to_thread(plan_watch.save, drafts)
+        event = f"plan from {sender}"
+        if self._may_announce(event, settings):
+            self._note(event, "announced", "draft waiting in Sage")
+            await self.say(new["say"], "notice")
+        else:
+            self._note(event, "draft saved", "voice held")
+
+    def _unknown_call(self, kind: str, number: str, settings: dict) -> None:
+        """A call from a number you haven't saved: said once, the last digits read one by one."""
+        digits = spoken_digits(number)
+        event = "unknown call"
+        if not self._may_announce(event, settings):
+            return
+        self._note(event, "announced")
+        announce = "unknowncall" if digits else "unknowncallhidden"
+        asyncio.run_coroutine_threadsafe(self._notice(announce, {"what": announce, "from": digits}, settings), self.loop)
 
     def _missed_call(self, entry: dict) -> None:
         """A missed call from someone you know: a "Call X back" task, then a word about it.
@@ -2008,16 +2144,9 @@ class Speaker:
         return text or fallback
 
     async def _notice(self, kind: str, facts: dict, settings: dict) -> None:
-        call_me = settings.get("callMe", "")
+        """Said from the local templates only: no notification wording goes to Groq."""
         who = facts.get("from", "")
-        text = ""
-        if settings["witty"]:
-            text = await self._ai_line({**facts, "name": call_me}, NOTICE_PROMPT, timeout=5)
-            if text and not kind.startswith("battery") and not names_ok(text, [who] if who else []):
-                text = ""
-            if text and kind.startswith("battery") and str(facts.get("percent", "")) not in text:
-                text = ""
-        await self.say(text or notice_line(kind, who, call_me), "notice",
+        await self.say(notice_line(kind, who, settings.get("callMe", "")), "notice",
                        meta={"kind": kind, "who": who} if not kind.startswith("battery") else None)
 
     async def announce_command(self, what: str) -> str:
@@ -2208,7 +2337,7 @@ class Speaker:
         line = herald_extras.replay_line(held, settings.get("callMe", ""), self._wind_idx)
         self._wind_idx += 1
         if line:
-            line = await self._ai_or(line, {"setting": "on a call", "messages": [h["who"] for h in held if h.get("kind") in ("whatsapp", "message") and herald_extras.is_named(h.get("who", ""))],
+            line = await self._ai_or(line, {"setting": "on a call", "messages": [h["who"] for h in held if h.get("kind") in MESSAGE_KINDS and herald_extras.is_named(h.get("who", ""))],
                                             "emails": [h["who"] for h in held if h.get("kind") == "email" and herald_extras.is_named(h.get("who", ""))],
                                             "remindersCameUp": [h.get("title", "") for h in held if h.get("kind") == "reminder"], "name": settings.get("callMe", "")},
                                      RECAP_PROMPT, settings)
@@ -2224,7 +2353,7 @@ class Speaker:
             return
         settings = get_settings()
         kind = notice_kind(entry.get("appId", ""))
-        who = (entry.get("title") or "").strip()[:60]
+        who = _BIDI_RE.sub("", entry.get("title") or "").strip()[:60]
         if entry.get("category") == "missed call":
             kind = "call"
         elif not kind or kind == "ignored":

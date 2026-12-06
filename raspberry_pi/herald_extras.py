@@ -87,7 +87,7 @@ def recap_line(messages: List[str], emails: List[str], calls: List[str], reminde
 
 def replay_line(held: List[dict], call_me: str = "", idx: int = 0) -> str:
     """One line for everything held during a call. Each held entry is {kind, who, title}. Pure."""
-    messages = [h["who"] for h in held if h.get("kind") in ("whatsapp", "message") and is_named(h.get("who", ""))]
+    messages = [h["who"] for h in held if h.get("kind") in ("whatsapp", "message", "reel", "video", "location", "link") and is_named(h.get("who", ""))]
     emails = [h["who"] for h in held if h.get("kind") == "email" and is_named(h.get("who", ""))]
     reminders = [h.get("title", "") for h in held if h.get("kind") == "reminder"]
     body = _sentences(messages, emails, [], reminders, "came up")

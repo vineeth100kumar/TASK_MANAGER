@@ -36,6 +36,7 @@ MODES = ("work", "chill")
 HELD_KEEP = 50
 REJOIN_MIN_S = float(os.getenv("SAGE_REJOIN_MIN_SECONDS", "10"))   # any return after this long gets a spoken welcome back
 AWAY_MINUTES = int(os.getenv("SAGE_ARRIVAL_AWAY_MINUTES", "15"))
+LEAVE_HOLD_S = float(os.getenv("SAGE_LEAVE_HOLD_SECONDS", "180"))   # a Bluetooth drop shorter than this is a flap, not you leaving
 
 DEFAULTS: Dict[str, Any] = {
     "auto": True,          # follow home/away
@@ -149,8 +150,20 @@ def choose(settings: dict, mode: str, known: bool, home: bool) -> dict:
     return settings
 
 
-def current() -> dict:
+_watch: Optional["ArrivalWatch"] = None    # the running watch, so a short Bluetooth drop doesn't flip the mode either
+
+
+def held_presence() -> tuple:
+    """presence(), but still home while a drop is inside the leave hold. Work/Chill uses this,
+    so a Bluetooth flap neither switches the mode nor clears a mode picked by hand."""
     known, home = presence()
+    if not home and _watch is not None and _watch.gone_at is not None:
+        return known, True
+    return known, home
+
+
+def current() -> dict:
+    known, home = held_presence()
     settings = get_settings()
     state, kept = resolve(settings, known, home)
     if kept != settings:
@@ -159,7 +172,7 @@ def current() -> dict:
 
 
 def set_mode(mode: str) -> dict:
-    known, home = presence()
+    known, home = held_presence()
     _save_settings(choose(get_settings(), mode, known, home))
     return current()
 
@@ -177,7 +190,7 @@ def update_settings(update: dict) -> dict:
     if "urgentThrough" in update:
         settings["urgentThrough"] = bool(update["urgentThrough"])
     if "mode" in update:
-        known, home = presence()
+        known, home = held_presence()
         settings = choose(settings, update["mode"], known, home)
     _save_settings(settings)
     return current()
@@ -258,8 +271,11 @@ def record_arrival(now: Optional[float] = None) -> dict:
 class ArrivalWatch:
     """Notices the phone coming back after at least `away_minutes` out."""
 
-    def __init__(self, away_minutes: float = AWAY_MINUTES):
+    def __init__(self, away_minutes: float = AWAY_MINUTES, leave_hold_s: float = 0.0):
         self.away_minutes = away_minutes
+        self.leave_hold_s = leave_hold_s   # the phone must stay gone this long before it counts as left
+        self.gone_at: Optional[float] = None    # when the phone was first lost, while we wait out the hold
+        self.gone_seen = 0.0
         self.left_at: Optional[float] = None
         self.was_home: Optional[bool] = None
         self.away_s = 0.0       # how long the last absence lasted (set on arrival)
@@ -274,10 +290,17 @@ class ArrivalWatch:
         self.just_left = False
         self.rejoined = False
         self.returned = False
+        if at_home:
+            self.gone_at = None
         if self.was_home is not None:
             if self.was_home and not at_home:
-                self.left_at = last_seen or now
+                if self.gone_at is None:
+                    self.gone_at, self.gone_seen = now, last_seen or now
+                if now - self.gone_at < self.leave_hold_s:
+                    return False        # maybe a flap: keep counting as home until the hold is up
+                self.left_at = self.gone_seen
                 self.just_left = True
+                self.gone_at = None
             elif at_home and not self.was_home and self.left_at is not None:
                 self.away_s = now - self.left_at
                 arrived = self.away_s >= self.away_minutes * 60
@@ -297,7 +320,8 @@ async def run(broadcast: Broadcast, every: float = 3.0) -> None:
     """Tells the web app whenever the mode changes (arriving, leaving, or a
     pick on another device)."""
     last: Optional[dict] = None
-    watch = ArrivalWatch()
+    global _watch
+    watch = _watch = ArrivalWatch(leave_hold_s=LEAVE_HOLD_S)
     while True:
         system_health.beat(max(every, 1))
         try:

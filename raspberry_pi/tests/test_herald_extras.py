@@ -140,6 +140,15 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(self.hj.memory_remark(1, 3), "Three days running with something closed. Rather good.")
         self.assertEqual(self.hj.memory_remark(1, 2), "")
 
+    def test_late_count_ignores_flaps_and_counts_a_night_once(self):
+        j = self.hj.leave({}, self.at(22))
+        j = self.hj.arrive(j, self.at(23, 10))
+        j = self.hj.leave(j, self.at(23, 20))                          # out again, back after midnight: the same night
+        j = self.hj.arrive(j, self.at(0, 30, day=1))
+        j = self.hj.leave(j, self.at(1, 0, day=1))                     # a short flap after midnight
+        j = self.hj.arrive(j, self.at(1, 6, day=1))
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(2, 0, day=1)), 1)
+
     def test_streak(self):
         today = self.dt.date(2026, 11, 16)
         self.assertEqual(self.hj.closed_streak({"2026-11-16", "2026-11-15", "2026-11-14", "2026-11-12"}, today), 3)

@@ -156,10 +156,9 @@ class HonestHeraldTests(unittest.TestCase):
         self.assertTrue(speaker.names_ok("anything", []))
 
     def test_prompts_are_honest_not_gushing(self):
-        for prompt in (speaker.DAILY_PROMPTS["welcome"], speaker.DAILY_PROMPTS["goodbye"], speaker.WIND_PROMPT, speaker.NOTICE_PROMPT):
+        for prompt in (speaker.DAILY_PROMPTS["welcome"], speaker.DAILY_PROMPTS["goodbye"], speaker.WIND_PROMPT):
             self.assertIn("honest", prompt)
             self.assertIn("do not flatter", prompt.replace("You do not flatter", "do not flatter"))
-        self.assertIn("never guess", speaker.NOTICE_PROMPT)
 
     def test_goodbye_short_and_no_progress(self):
         bye = speaker.DAILY_PROMPTS["goodbye"]
@@ -571,6 +570,99 @@ class HeraldNoticeTest(unittest.TestCase):
         s.phone = mock.Mock(home=True)
         s._stats = {}
         return s, speaker.get_settings() | settings
+
+    def _heard(self, entry):
+        """Run one notification through Herald; what _notice was asked to say, or None."""
+        s, st = self._herald()
+        with mock.patch.object(speaker, "has_output", return_value=True), \
+             mock.patch.object(speaker, "in_quiet", return_value=False), \
+             mock.patch.object(speaker, "get_settings", return_value=st), \
+             mock.patch.object(s, "_notice", new=mock.Mock(return_value=None)) as notice, \
+             mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe"):
+            s.on_phone_notification(entry)
+        return notice.call_args.args[:2] if notice.called else None
+
+    def test_links_name_only_the_kind(self):
+        assert speaker.link_kind("\U0001F517 3.4M views | Reel (www.facebook.com)") == "reel"
+        assert speaker.link_kind("watch https://youtu.be/abc") == "video"
+        assert speaker.link_kind("https://maps.app.goo.gl/xyz") == "location"
+        assert speaker.link_kind("see https://example.org/a") == "link"
+        assert speaker.link_kind("come at five") == ""
+        wa = "net.whatsapp.WhatsApp"
+        assert self._heard({"appId": wa, "title": "MOM", "message": "Reel (www.facebook.com)"}) == ("reel", {"what": "reel", "from": "MOM"})
+        assert self._heard({"appId": wa, "title": "MOM", "message": "hello"})[0] == "whatsapp"
+
+    def test_unknown_numbers_are_read_digit_by_digit(self):
+        assert speaker.spoken_digits("+91 74777 90011") == "nine, zero, zero, one, one"
+        assert speaker.spoken_digits("") == ""
+        wa = "net.whatsapp.WhatsApp"
+        heard = self._heard({"appId": wa, "title": "+91 74777 90011", "category": "incoming call"})
+        assert heard == ("unknowncall", {"what": "unknowncall", "from": "nine, zero, zero, one, one"})
+        assert "ending nine, zero, zero, one, one" in speaker.notice_line("unknowncall", "nine, zero, zero, one, one").replace("The number ends", "ending")
+        assert self._heard({"appId": wa, "title": "+91 74777 90011", "message": "hi"}) is None   # unknown texts stay silent
+        assert self._heard({"appId": wa, "title": "\u202a+91 74777 90011\u202c", "message": "hi"}) is None   # WhatsApp's direction marks
+
+    def test_bank_alerts_are_spoken_without_the_bank_or_amount(self):
+        assert self._heard({"appId": "com.google.Gmail", "title": "HDFC Bank InstaAlerts", "message": "Rs.221 debited"}) == ("bank", {"what": "bank", "from": "HDFC Bank InstaAlerts"})
+        assert "bank alert" in speaker.notice_line("bank", "HDFC Bank InstaAlerts")
+        assert "HDFC" not in speaker.notice_line("bank", "HDFC Bank InstaAlerts")
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "HDFCBK-T", "message": "Sent Rs.221"})[0] == "bank"
+        assert not speaker.is_bank_sender("whatsapp", "Bankim") and not speaker.is_bank_sender("whatsapp", "Maxis")
+
+    def test_promo_sms_and_sages_own_email_stay_silent(self):
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "NOBERO-P", "message": "FREE TSHIRT DAY"}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "GAP India", "message": "Message: A little more to love."}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "Reliance Digital", "message": "Big sale, 20% off today"}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "Amma", "message": "call me"})[0] == "message"
+        assert self._heard({"appId": "com.google.Gmail", "title": "Sage", "message": "Your reel is ready"}) is None
+        assert self._heard({"appId": "com.google.Gmail", "title": "Asha", "message": "hello"})[0] == "email"
+
+    def test_a_saved_contacts_plan_is_looked_at_but_not_a_stranger_or_a_bank(self):
+        wa = "net.whatsapp.WhatsApp"
+        for entry, looked in (({"appId": wa, "title": "Yash", "message": "come at 5pm"}, True),
+                              ({"appId": wa, "title": "Yash", "message": "how are you"}, False),
+                              ({"appId": wa, "title": "+91 74777 90011", "message": "come at 5pm"}, False),
+                              ({"appId": "com.apple.MobileSMS", "title": "HDFCBK-T", "message": "Sent Rs.221 at 5pm"}, False)):
+            s, st = self._herald()
+            with mock.patch.object(speaker, "has_output", return_value=True), \
+                 mock.patch.object(speaker, "in_quiet", return_value=False), \
+                 mock.patch.object(speaker, "get_settings", return_value=st), \
+                 mock.patch.object(s, "_plan_aware", new=mock.Mock(return_value=None)) as plan, \
+                 mock.patch.object(s, "_notice", new=mock.Mock(return_value=None)), \
+                 mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe"):
+                s.on_phone_notification(entry)
+            assert plan.called == looked, entry
+
+    def test_a_plan_draft_is_saved_and_said_once(self):
+        import asyncio
+        import plan_watch
+        s, st = self._herald()
+        said, saved = [], []
+
+        async def say(text, kind, *a, **k):
+            said.append(text)
+        draft = {"title": "Meet Yash", "date": "2026-12-06", "time": "17:00", "say": "Yash asked you to come at 5 PM. Want a reminder?"}
+        with mock.patch.object(speaker, "has_output", return_value=True), \
+             mock.patch.object(speaker, "in_quiet", return_value=False), \
+             mock.patch.object(plan_watch, "make_draft", return_value=draft), \
+             mock.patch.object(plan_watch, "load", return_value=[]), \
+             mock.patch.object(plan_watch, "save", side_effect=saved.append), \
+             mock.patch.object(s, "say", new=say):
+            asyncio.run(s._plan_aware("Yash", "come at 5pm", st))
+        assert said == [draft["say"]]
+        assert saved and saved[0][0]["sender"] == "Yash" and saved[0][0]["status"] == "new"
+
+    def test_notices_never_call_groq(self):
+        s, st = self._herald()
+        said = []
+
+        async def say(text, kind, *a, **k):
+            said.append(text)
+        import asyncio
+        with mock.patch.object(s, "_ai_line", side_effect=AssertionError("Groq called for a notice")), \
+             mock.patch.object(s, "say", new=say):
+            asyncio.run(s._notice("whatsapp", {"what": "whatsapp", "from": "Mom"}, st))
+        assert said and "Mom" in said[0]
 
     def test_one_line_per_sender_message_then_reaction(self):
         s, st = self._herald()

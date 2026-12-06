@@ -18,6 +18,7 @@ MIN_TRIP_S = 120      # shorter than this is a blip
 KEEP_DAYS = 30
 LATE_FROM_HOUR = 23     # back at 23:00 or later ...
 LATE_UNTIL_HOUR = 4     # ... or before 04:00 counts as a late return
+LATE_MIN_AWAY_S = 1800  # ... but only after a real absence, not a Bluetooth flap
 
 _WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 _ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh"}
@@ -116,17 +117,18 @@ def report(j: dict, tz: datetime.tzinfo, now: float, days: int = 7) -> dict:
 
 
 def late_returns(j: dict, tz: datetime.tzinfo, now: float, days: int = 7) -> int:
-    """How many returns in the last `days` were late at night. Pure."""
+    """How many nights in the last `days` you came back late after a real absence.
+    Several returns in one night count once. Pure."""
     cutoff = now - days * 86400
-    n = 0
+    nights = set()
     for t in j.get("trips", []):
         back = t.get("in")
-        if not back or back < cutoff:
+        if not back or back < cutoff or back - float(t["out"]) < LATE_MIN_AWAY_S:
             continue
-        hour = datetime.datetime.fromtimestamp(back, tz).hour
-        if hour >= LATE_FROM_HOUR or hour < LATE_UNTIL_HOUR:
-            n += 1
-    return n
+        when = datetime.datetime.fromtimestamp(back, tz)
+        if when.hour >= LATE_FROM_HOUR or when.hour < LATE_UNTIL_HOUR:
+            nights.add((when - datetime.timedelta(hours=LATE_UNTIL_HOUR)).date())
+    return len(nights)
 
 
 def closed_streak(done_days: Set[str], today: datetime.date) -> int:

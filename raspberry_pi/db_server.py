@@ -38,6 +38,7 @@ import location
 import phone_link
 import recorder
 import herald_journal
+import plan_watch
 import speaker
 import spotify
 import room_music
@@ -2249,6 +2250,39 @@ async def herald_presence(days: int = 7):
         j = herald_journal.arrive(j, time.time())
         await asyncio.to_thread(herald_journal.save, j)
     return {"success": True, **herald_journal.report(j, tz, time.time(), max(1, min(days, 30)))}
+
+
+@app.get("/api/plans")
+async def plans_waiting():
+    """Plans Herald spotted in messages, waiting for you to add or dismiss them."""
+    drafts = await asyncio.to_thread(plan_watch.load)
+    return {"success": True, "plans": plan_watch.waiting(drafts, time.time())}
+
+
+@app.post("/api/plans/{plan_id}/dismiss")
+async def plan_dismiss(plan_id: str):
+    drafts = await asyncio.to_thread(plan_watch.load)
+    if not plan_watch.set_status(drafts, plan_id, "dismissed"):
+        raise HTTPException(status_code=404, detail="No such plan waiting")
+    await asyncio.to_thread(plan_watch.save, drafts)
+    return {"success": True}
+
+
+@app.post("/api/plans/{plan_id}/accept")
+async def plan_accept(plan_id: str):
+    """Make the to-do for a plan Herald spotted."""
+    import notifier
+    drafts = await asyncio.to_thread(plan_watch.load)
+    draft = plan_watch.set_status(drafts, plan_id, "added")
+    if not draft:
+        raise HTTPException(status_code=404, detail="No such plan waiting")
+    tz = notifier._tz(notifier.get_prefs())
+    today = datetime.datetime.now(tz).date().isoformat()
+    payload = plan_watch.item_payload(draft, today, item_actions.utc_now().isoformat())
+    item, rev = await asyncio.to_thread(item_actions.create_item, payload, "plan", "plan-accepted")
+    await asyncio.to_thread(plan_watch.save, drafts)
+    await events.broadcast(item_actions.change_event(rev, item["id"], "plan"))
+    return {"success": True, "id": item["id"]}
 
 
 def _on_leave() -> None:
