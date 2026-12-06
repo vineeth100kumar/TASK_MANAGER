@@ -88,7 +88,7 @@ function splashFirst(): Plugin {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }
   const usesPi = Boolean((env.VITE_PI_BACKEND_URL || '').trim())
   const define: Record<string, string> = {}
@@ -98,13 +98,16 @@ export default defineConfig(({ mode }) => {
     // The browser talks only to the Pi, which forwards backups to Apps Script
     // itself, so the Apps Script key has no business in this build.
     define['import.meta.env.VITE_GAS_AUTH_KEY'] = JSON.stringify('')
-    if (env.VITE_PI_API_KEY) {
-      console.warn('\n[sage] VITE_PI_API_KEY is set, so the Pi server key is readable by anyone who can load the app. Leave it empty and enter the key under Settings instead.\n')
+    if (env.VITE_PI_API_KEY && command === 'build') {
+      // The Pi serves /assets/* with no sign-in, so a key baked into the bundle is public.
+      throw new Error('[sage] VITE_PI_API_KEY is set, so the Pi server key would be readable by anyone (the built scripts are served without sign-in). Unset it and enter the key under Settings instead.')
     }
   }
 
   return {
     plugins: [react(), excalidrawFonts(), precompress(), splashFirst()],
+    // Sage Talk, the phone app, is its own page at /talk/ (talk/index.html).
+    build: { rollupOptions: { input: { main: path.resolve('index.html'), talk: path.resolve('talk/index.html') } } },
     define,
   }
 })

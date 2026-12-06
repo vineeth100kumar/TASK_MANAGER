@@ -6,6 +6,7 @@ import {
   passkeyStatus, PasskeyStatus, TrustedDevice, listTrustedDevices, trustThisDevice,
   revokeTrustedDevice, revokeAllTrustedDevices, browserSupportsPasskeys, platformAuthenticatorAvailable,
 } from '../../services/passkeys';
+import { TalkLinkCard } from './TalkLinkCard';
 
 // "Sign-in": trust a device so it opens Sage with its own Face ID / Touch ID /
 // Windows Hello / PIN instead of the password. The password is always the
@@ -159,6 +160,8 @@ export function SecuritySettings() {
           </p>
         </div>
       )}
+
+      {!noPi && <TalkLinkCard />}
 
       {!noPi && !loading && status?.gate !== false && (
         <div className="pt-1">

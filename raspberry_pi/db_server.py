@@ -1,5 +1,6 @@
 import json
 import os
+import posixpath
 import hmac
 import sqlite3
 import data_dir  # noqa: F401  (first: picks the SD card or the safe fallback for SAGE_DB_PATH)
@@ -49,6 +50,7 @@ import prices
 import radar
 import radar_research
 import sparks
+import talk_api
 import system_health
 import diagnostics
 import web_files
@@ -168,7 +170,7 @@ async def require_api_key(request, call_next):
         # (which can't carry custom headers) and its fetch() calls pass auth.
         if path.startswith("/api/registry") and key_matches(request.cookies.get("sage_events_key", "")):
             return await call_next(request)
-        if not key_matches(request_key(request)) and not claude_may(request):
+        if not key_matches(request_key(request)) and not claude_may(request) and not talk_api.may(request):
             return JSONResponse({"success": False, "error": "Missing or wrong Sage API key"}, status_code=401)
     return await call_next(request)
 
@@ -193,6 +195,9 @@ GATE_OPEN_PATHS = {
     "/sw.js",
 }
 
+# The Talk app's page, manifest and icons (the page holds no data).
+TALK_OPEN_PATHS = {"/talk", "/talk/", "/talk/index.html", "/talk.webmanifest", "/talk-192.png", "/talk-512.png"}
+
 # Trusted-device login (passkeys.py) must work before there is a session: an
 # unlogged-in browser asks whether a passkey is set, gets a challenge, and logs
 # in with it. These three are open; making and managing passkeys still needs a
@@ -205,6 +210,16 @@ WEBAUTHN_OPEN_PATHS = {
 
 
 OAUTH_PATHS = {"/register", "/authorize", "/token", "/oauth/register", "/oauth/authorize", "/oauth/token"}
+
+
+def open_asset(method: str, path: str, raw_path: bytes = b"") -> bool:
+    """GET/HEAD of a plain /assets/ file. A path with dot-dot, a percent escape
+    or a backslash is refused here, and the match is on the normalised path."""
+    # The server decodes the path, so the raw one (still with its percent escapes) is checked too.
+    raw = (raw_path or b"").split(b"?")[0].decode("latin-1")
+    if method not in ("GET", "HEAD") or any(".." in p or "%" in p or "\\" in p for p in (path, raw)):
+        return False
+    return posixpath.normpath(path).startswith("/assets/")
 
 
 @app.middleware("http")
@@ -222,8 +237,6 @@ async def require_login(request, call_next):
         or request.method == "OPTIONS"
         or path in GATE_OPEN_PATHS
         or path in WEBAUTHN_OPEN_PATHS
-        # The app's own font files, so the login page can use them too.
-        or (path.startswith("/assets/inter-") and path.endswith(".woff2"))
         # The MCP address carries its own token and checks it (claude_api.py).
         or path.startswith("/mcp/")
         or path.startswith("/api/claude/")
@@ -236,6 +249,14 @@ async def require_login(request, call_next):
         or path.startswith(reels.MEDIA_PREFIX)
         or (API_SECRET and key_matches(request_key(request)))
         or claude_may(request)
+        or talk_api.may(request)
+        # The Talk app (talk_api.py) opens with no password: its page holds no
+        # data, and its API calls carry the Talk token.
+        or path in TALK_OPEN_PATHS
+        # The built scripts, styles and fonts (no data): the Talk page and the
+        # login page load them before anyone is signed in. That is also why a
+        # build must never carry VITE_PI_API_KEY (vite.config.ts refuses to).
+        or open_asset(request.method, path, request.scope.get("raw_path"))
     ):
         return await call_next(request)
     if logged_in(request):
@@ -2933,6 +2954,10 @@ app.include_router(markets.router)
 # Radar Lab (sparks.py): each morning's business-idea sparks, matched to My edge.
 sparks.connect(DB_PATH, events.broadcast)
 app.include_router(sparks.router)
+
+# Sage Talk (talk_api.py): the phone app's sign-in token, Pi-only and never in SYNC_TABLES.
+talk_api.connect(DB_PATH)
+app.include_router(talk_api.router)
 
 # Radar industry search (industry.py): type an industry, get a full brief.
 industry.connect(DB_PATH, events.broadcast)

@@ -6,8 +6,8 @@
 #   sudo deploy/install_pi.sh --skip depth,web    # everything except these
 #   sudo deploy/install_pi.sh --list              # show the parts
 #
-# The parts, in the order they run: packages settings server depth web
-# autosync services audio check. On a small Pi, run them one by one
+# The parts, in the order they run: packages settings server depth talk web
+# autosync services audio check (talk, local speech to text, runs only with --only talk). On a small Pi, run them one by one
 # (the heavy ones are server, depth and web) rather than all together.
 #
 # Run it from the checkout you want the Pi to serve. It is safe to run again:
@@ -32,7 +32,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 RUN_AS="${SUDO_USER:-$(stat -c %U "$REPO")}"
 AUTOSYNC=1
 DESK=1
-PARTS=(packages settings server depth web autosync services audio check)
+PARTS=(packages settings server depth talk web autosync services audio check)
 ONLY=""
 SKIP=""
 while [ $# -gt 0 ]; do
@@ -54,6 +54,7 @@ for p in ${ONLY//,/ } ${SKIP//,/ }; do
   [[ " ${PARTS[*]} " == *" $p "* ]] || { echo "Unknown part: $p (parts: ${PARTS[*]})" >&2; exit 2; }
 done
 wanted() {
+  [ "$1" != talk ] || [ -n "$ONLY" ] || return 1   # talk is opt-in: only with --only talk
   [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]] || return 1
   [[ ",$SKIP," != *",$1,"* ]]
 }
@@ -126,6 +127,19 @@ part_depth() {
   # The depth clock face's cutout is optional and heavy; Sage runs without it.
   as_user "$REPO/deploy/install_depth.sh" "$REPO" \
     || echo "The depth face's cutout packages didn't install; photos will show without a cutout."
+}
+
+part_talk() {
+  step "Sage Talk (local speech to text)"
+  # sage.env is root-only, so hand the Sage user the database path (it decides the model folder)
+  # and create the model folder here, owned by that user (/mnt/sagedata itself is root's).
+  local dbpath mdir
+  dbpath="$(grep '^SAGE_DB_PATH=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+  mdir="$(cd "$REPO/raspberry_pi" && SAGE_DB_PATH="$dbpath" as_user env SAGE_DB_PATH="$dbpath" \
+    "$REPO/raspberry_pi/venv/bin/python" -c 'import local_stt; print(local_stt.model_dir())' 2>/dev/null || true)"
+  [ -z "$mdir" ] || install -d -o "$RUN_AS" -g "$RUN_AS" -m 755 "$mdir"
+  as_user env SAGE_DB_PATH="$dbpath" "$REPO/deploy/install_talk.sh" "$REPO" \
+    || echo "Local speech to text didn't install; voice keeps using Groq. Re-run: sudo deploy/install_pi.sh --only talk"
 }
 
 part_web() {

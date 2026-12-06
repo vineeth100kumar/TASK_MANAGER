@@ -113,7 +113,8 @@ Radar, Data and Migration, Server and Reset).
 | New Item (Form / Chat) | `tasks/CreateTaskModal`, `ChatCapture`, `PlanCard`, `utils/chatCapture.ts`, `chatCommands.ts` | `chat_capture.py` (Groq) |
 | Quick add line | `common/QuickAddLine.tsx`, `utils/quickAddParser.ts` | `quick_add.py` (Python port), `POST /api/quick-add` |
 | Siri, Shortcuts, email capture | `modals/CaptureGuide.tsx`, `SiriSetupDemo`, `ShortcutSheet` | `voice_command.py` (one Siri shortcut), `/api/quick-add`, `notifier.check_email_inbox` |
-| In-app voice | `layout/VoiceAssistant.tsx`, `services/voiceListener.ts` | `voice_assistant.py`, `voice_stt.py` (Groq Whisper), `/api/voice/*` |
+| Sage Talk (phone app at `/talk/`, Talk-only token sign-in; token card in Settings > Sign-in) | `talk/index.html`, `src/talk/` (`TalkApp`, `talkToken.ts`), `modals/TalkLinkCard`, `public/talk.webmanifest`, `talk-192/512.png` | `talk_api.py` (`/api/talk/*`; the `X-Talk-Token` header opens only `/api/talk/*` and `/api/voice/transcribe`; hashes in Pi-only `talk_tokens`; `/talk/`, its manifest, icons and `/assets/` are gate-open), `tests/test_talk_api.py` |
+| In-app voice | `layout/VoiceAssistant.tsx`, `services/voiceListener.ts` | `voice_assistant.py`, `voice_stt.py` (Groq Whisper; with `SAGE_TALK_LOCAL_ONLY` on, `local_stt.py` = faster-whisper in one low-priority worker, tests `tests/test_local_stt.py`, timing `tools/talk_stt_bench.py`), `/api/voice/*` |
 | Item detail, task row | `tasks/TaskInspector`, `common/TaskRow`, `CompleteButton`, `SwipeRow`, `SpinnerCheck` | `item_actions.py` (done, snooze, tomorrow) |
 | Repeats, reminders, doses | `utils/recurrence.ts`, `reminders.ts`, `doses.ts`, `common/RepeatSelect`, `DoseTimesPicker` | `notifier.py` |
 | Push and email | `modals/NotificationSettings`, `public/sw.js` | `notifier.py` (VAPID push, SMTP, scheduler) |
@@ -281,7 +282,7 @@ needs adding there and in `db.ts`.
 | `deploy/systemd/` | `sage.service`, `lumo.service`, `lumo-obex.service`, tunnel and autosync units |
 | `deploy/setup_tunnel.sh`, `cloudflared/` | Cloudflare tunnel |
 | `deploy/set_access_password.sh`, `claude_access.sh` | Outside-access password; Claude token and MCP address |
-| `deploy/install_depth.sh`, `install_reels.sh` | Optional depth-face and reel packages |
+| `deploy/install_depth.sh`, `install_reels.sh`, `install_talk.sh` | Optional depth-face, reel and local speech-to-text packages (opt-in: not in a default run, only `--only talk`) |
 | `deploy/tune_pi_storage.sh`, `migrate_data_to_card.sh` | SD card data and storage tuning |
 | `deploy/alsa/`, `update_server.py`, `update-screen.html` | Surround config; update page while the server swaps |
 
