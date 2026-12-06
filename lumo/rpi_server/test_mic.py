@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LUMO JARVIS Microphone & Audio Diagnostic Tool
-Tests local microphone capture, audio volume levels, Groq STT, and Jarvis speech.
+Tests local microphone capture, audio volume levels, (speech-to-text is disabled by policy), and Jarvis speech.
 Usage:
     python3 test_mic.py
 """
@@ -110,12 +110,10 @@ if rms < 0.005:
 else:
     print("    [✓] Clear audio signal detected!")
 
-# Step 6: Test Groq Whisper STT & Jarvis Brain
-print("\n[+] Testing Groq Whisper STT...")
-from config import GROQ_API_KEY
-if not GROQ_API_KEY:
-    print("[!] GROQ_API_KEY is not set in .env! Cannot transcribe.")
-    sys.exit(0)
+# Step 6: Speech-to-text is disabled here: cloud STT is banned by policy (speech is
+# transcribed on the Pi only, by the main Sage backend), so this script stops after the mic check.
+print("\n[!] Cloud speech-to-text is disabled by policy; stopping after the mic check.")
+sys.exit(0)
 
 from services.voice.audio_capture import AudioCaptureService
 from services.voice.stt_service import STTService

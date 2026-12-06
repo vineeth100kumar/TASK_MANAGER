@@ -7,7 +7,7 @@
 #   sudo deploy/install_pi.sh --list              # show the parts
 #
 # The parts, in the order they run: packages settings server depth talk web
-# autosync services audio check (talk, local speech to text, runs only with --only talk). On a small Pi, run them one by one
+# autosync services audio check (talk = local speech to text: voice needs it, nothing is sent to a cloud). On a small Pi, run them one by one
 # (the heavy ones are server, depth and web) rather than all together.
 #
 # Run it from the checkout you want the Pi to serve. It is safe to run again:
@@ -54,7 +54,6 @@ for p in ${ONLY//,/ } ${SKIP//,/ }; do
   [[ " ${PARTS[*]} " == *" $p "* ]] || { echo "Unknown part: $p (parts: ${PARTS[*]})" >&2; exit 2; }
 done
 wanted() {
-  [ "$1" != talk ] || [ -n "$ONLY" ] || return 1   # talk is opt-in: only with --only talk
   [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]] || return 1
   [[ ",$SKIP," != *",$1,"* ]]
 }
@@ -119,7 +118,7 @@ part_server() {
   apt-get install -y -qq ffmpeg >/dev/null 2>&1 || echo "ffmpeg didn't install, so Reels can't encode video. Run: sudo apt-get install ffmpeg"
   as_user "$REPO/deploy/install_reels.sh" "$REPO" \
     || echo "The reel voice didn't fully install; Reels work from your own recording. Re-run: sudo deploy/install_pi.sh --only server"
-  echo "AI (voice, chat capture, canvas, radar) uses Groq. Add a key in Settings > Server & Reset, or set GROQ_API_KEY in $ENV_FILE."
+  echo "AI text (chat capture, canvas, radar) uses Groq; speech never does (voice is turned into text on the Pi). Add a key in Settings > Server & Reset, or set GROQ_API_KEY in $ENV_FILE."
 }
 
 part_depth() {
@@ -139,7 +138,7 @@ part_talk() {
     "$REPO/raspberry_pi/venv/bin/python" -c 'import local_stt; print(local_stt.model_dir())' 2>/dev/null || true)"
   [ -z "$mdir" ] || install -d -o "$RUN_AS" -g "$RUN_AS" -m 755 "$mdir"
   as_user env SAGE_DB_PATH="$dbpath" "$REPO/deploy/install_talk.sh" "$REPO" \
-    || echo "Local speech to text didn't install; voice keeps using Groq. Re-run: sudo deploy/install_pi.sh --only talk"
+    || echo "Local speech to text didn't install, so voice will NOT work until it does (speech is never sent to a cloud). Re-run: sudo deploy/install_pi.sh --only talk"
 }
 
 part_web() {

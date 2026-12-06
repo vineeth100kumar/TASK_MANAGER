@@ -11,9 +11,6 @@ The Pi keeps only the SHA-256 of each token, in a `talk_tokens` table in the
 same SQLite file. The table is NOT in db_server.SYNC_TABLES, so it never leaves
 the Pi. The token itself is shown once, when it is made. A token is 256 random
 bits, so a hash needs no salt; wrong guesses are still rationed per address.
-
-Note: with SAGE_TALK_LOCAL_ONLY off, a Talk token can also spend the Groq
-transcription quota through /api/voice/transcribe.
 """
 import hashlib
 import hmac

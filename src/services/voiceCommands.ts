@@ -273,9 +273,8 @@ export async function heraldConfirms(what: string): Promise<string | null> {
   }
 }
 
-// One spoken clip to text with Groq Whisper, through the Pi (it holds the key and
-// counts Groq's limits). `wake` marks clips from always-listening, which get a
-// smaller share of the day's allowance than a tap.
+// One spoken clip to text, on the Pi only (faster-whisper; the audio never goes to a
+// cloud service). `wake` marks clips from always-listening, as opposed to a tap.
 export async function transcribeClip(wav: Blob, seconds: number, wake: boolean, extraHeaders: Record<string, string> = {}): Promise<string> {
   const res = await fetch(`${piBackendUrl()}/api/voice/transcribe`, {
     method: 'POST',

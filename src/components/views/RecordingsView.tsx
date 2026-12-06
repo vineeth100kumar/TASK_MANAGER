@@ -1,5 +1,5 @@
 // RecordingsView - Record audio from the Pi's USB microphone, play back and
-// transcribe with Groq Whisper.
+// transcribe (not available yet: speech to text runs on the Pi only).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Copy, Loader2, Mic, MicOff, Pause, Play, Square, Trash2, Type } from 'lucide-react';
 import { Recording, CaptureDevice, RecordingStatus, recordingsApi, formatDuration, formatFileSize } from '../../services/recordings';
@@ -22,7 +22,6 @@ export function RecordingsView() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [devices, setDevices] = useState<CaptureDevice[]>([]);
   const [status, setStatus] = useState<RecordingStatus>({ recording: false });
-  const [hasGroqKey, setHasGroqKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
@@ -45,7 +44,6 @@ export function RecordingsView() {
       setRecordings(data.recordings);
       setDevices(data.devices);
       setStatus(data.status);
-      setHasGroqKey(data.groqKey);
       setError('');
     } catch (e: any) {
       setError(e.message || "Can't reach the Pi");
@@ -285,18 +283,16 @@ export function RecordingsView() {
                     </button>
 
                     {/* Transcribe */}
-                    {hasGroqKey && (
-                      <button
-                        onClick={() => transcribeRecording(rec.id)}
-                        disabled={transcribingIds.has(rec.id) || !!rec.transcribing}
-                        className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 disabled:opacity-40 transition-colors"
-                        title={rec.transcript ? 'Re-transcribe' : 'Transcribe with Groq Whisper'}
-                      >
-                        {transcribingIds.has(rec.id) || rec.transcribing
-                          ? <Loader2 size={16} className="animate-spin" />
-                          : <Type size={16} />}
-                      </button>
-                    )}
+                    <button
+                      onClick={() => transcribeRecording(rec.id)}
+                      disabled
+                      className="p-1.5 rounded-lg text-gray-500 disabled:opacity-40 transition-colors"
+                      title="Transcription runs on the Pi only; not available for recordings yet"
+                    >
+                      {transcribingIds.has(rec.id) || rec.transcribing
+                        ? <Loader2 size={16} className="animate-spin" />
+                        : <Type size={16} />}
+                    </button>
 
                     {/* Delete */}
                     <button

@@ -21,7 +21,7 @@ logger = logging.getLogger("VoiceService")
 
 class VoiceService:
     """Master orchestrator for LUMO's JARVIS Voice Assistant Companion.
-    Coordinates continuous Bluetooth/USB mic capture, Groq Whisper STT,
+    Coordinates continuous Bluetooth/USB mic capture, speech-to-text (disabled: Pi-only policy),
     Groq Llama 3.3-70B tool-calling brain, Edge-TTS British speech synthesis,
     and real-time ESP32 hardware synchronization.
     """
@@ -122,7 +122,7 @@ class VoiceService:
             # 1. Transition to THINKING
             await self.state_mgr.set_state(VoiceState.THINKING)
 
-            # 2. Transcribe via Groq Whisper
+            # 2. Transcribe (cloud STT is disabled by policy: this raises)
             transcript = await self.stt.transcribe_wav(audio_bytes, mime_type=mime_type)
             if not transcript or not transcript.strip():
                 logger.info("No speech detected in audio turn.")
