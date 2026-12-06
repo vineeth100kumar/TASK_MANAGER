@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoice } from '../services/voiceCommands';
-import { clientConfirm, clientTier, stepFor, undoable } from './talkFlow';
+import { clientConfirm, clientTier, Requests, stepFor, undoable } from './talkFlow';
 
 const now = new Date(2026, 9, 26, 10, 0);
 const tier = (s: string) => clientTier(parseVoice(s, now)!);
@@ -32,5 +32,35 @@ describe('talkFlow', () => {
     expect(stepFor('change', { kind: 'pick' })).toBe('choose');
     expect(stepFor('change', { kind: 'unsure' })).toBe('choose');
     expect(stepFor('blocked', null)).toBe('stop');
+  });
+});
+
+describe('Requests', () => {
+  it('a second tap while one is running does nothing, until it ends', () => {
+    const r = new Requests();
+    const first = r.tap();
+    expect(first).not.toBeNull();
+    expect(r.tap()).toBeNull();
+    r.end(first!);
+    expect(r.tap()).not.toBeNull();
+  });
+  it('only the latest request is current', () => {
+    const r = new Requests();
+    const a = r.begin();
+    const b = r.begin();
+    expect(r.isLatest(a)).toBe(false);
+    expect(r.isLatest(b)).toBe(true);
+  });
+  it('a new request frees a tap that was stuck, and a stale end does not re-open it', () => {
+    const r = new Requests();
+    const tapped = r.tap()!;
+    const b = r.begin();
+    expect(r.isLatest(tapped)).toBe(false);
+    const c = r.tap()!;
+    r.end(tapped);                       // the old one finishing late
+    expect(r.tap()).toBeNull();
+    r.end(c);
+    expect(r.tap()).not.toBeNull();
+    expect(b).toBeLessThan(c);
   });
 });

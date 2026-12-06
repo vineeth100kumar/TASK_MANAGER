@@ -4,8 +4,10 @@ no AI; nothing changes before commit; undo reaches only what Talk just made.
     cd raspberry_pi && python -m unittest discover -s tests
 """
 
+import asyncio
 import datetime
 import os
+import threading
 import sys
 import tempfile
 import unittest
@@ -276,6 +278,33 @@ class TalkCommands(unittest.TestCase):
         for mocked in self.started[:3]:
             mocked.assert_not_called()
 
+    def test_understand_on_a_thread_with_commit_and_undo_on_the_loop(self):
+        errors = []
+
+        def worker():
+            try:
+                for _ in range(15):
+                    self.understand("buy milk")
+            except Exception as e:      # a dict changed size during iteration, for one
+                errors.append(e)
+
+        async def loop_side():
+            for _ in range(15):
+                u = talk_api.understand("buy milk")
+                done = await talk_api.commit(u["id"], None)
+                if done.get("created"):
+                    await talk_api.undo(done["created"]["table"], done["created"]["id"])
+                await asyncio.sleep(0)
+
+        threads = [threading.Thread(target=worker) for _ in range(3)]
+        for t in threads:
+            t.start()
+        asyncio.run(loop_side())
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertLessEqual(len(talk_api._pending), talk_api.MAX_PENDING)
+
     def test_the_talk_alarm_and_timer_routes_need_the_clock(self):
         self.assertEqual(client.post("/api/talk/timer", json={"action": "start", "seconds": 60}).status_code, 409)
         self.assertEqual(client.get("/api/talk/ring").status_code, 409)
@@ -321,6 +350,47 @@ class TalkTokenScope(unittest.TestCase):
                 mock.patch.object(db_server.desk, "ENABLED", True):
             r = self.anon.post("/api/talk/timer", json={"action": "cancel"}, headers=self.headers)
         self.assertEqual((r.status_code, r.json()), (200, {"success": True}))
+
+    def make_alarm(self):
+        r = self.anon.post("/api/talk/alarm", json={"time": "07:30", "days": [], "label": "Wake", "enabled": True}, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_alarm_update_keeps_only_enabled(self):
+        alarm = self.make_alarm()["alarm"]
+        r = self.anon.put(f"/api/talk/alarm/{alarm['id']}", headers=self.headers,
+                          json={"enabled": False, "time": "09:00", "label": "Hacked", "title": "x", "status": "done"})
+        self.assertEqual(r.status_code, 200, r.text)
+        after = r.json()["alarm"]
+        self.assertFalse(after["enabled"])
+        self.assertEqual((after["time"], after["label"]), (alarm["time"], alarm["label"]))
+
+    def test_a_talk_token_cannot_delete_a_normal_task_as_an_alarm(self):
+        item = asyncio.run(claude_api.create_record("workItems", {"entityType": "task", "title": "Keep me", "status": "todo"}))
+        try:
+            r = self.anon.delete(f"/api/talk/alarm/{item['id']}", headers=self.headers)
+            self.assertEqual(r.status_code, 404, r.text)
+            self.assertIn("Keep me", [x["title"] for x in claude_api._rows("workItems")])
+        finally:
+            client.post("/api/sync/clear", content='{"confirm": "DELETE"}')
+
+    def test_alarm_ring_and_timer_answers_carry_no_status_or_token(self):
+        made = self.make_alarm()
+        listed = self.anon.get("/api/talk/alarm", headers=self.headers)
+        with mock.patch("desk.run.running", return_value=True), \
+                mock.patch("desk.run.timer", new=mock.AsyncMock()), \
+                mock.patch("desk.run.ringing", new=mock.AsyncMock(return_value=True)), \
+                mock.patch("desk.run.status", return_value={"state": {"ringing": True}, "token": "SECRET", "status": {}}), \
+                mock.patch.object(db_server.desk, "ENABLED", True):
+            ring_get = self.anon.get("/api/talk/ring", headers=self.headers)
+            ring_post = self.anon.post("/api/talk/ring", json={"action": "stop"}, headers=self.headers)
+            timer = self.anon.post("/api/talk/timer", json={"action": "cancel"}, headers=self.headers)
+        self.assertEqual(ring_get.json(), {"success": True, "ringing": True})
+        self.assertEqual(ring_post.json(), {"success": True})
+        self.assertEqual(timer.json(), {"success": True})
+        for body in (made, listed.json()):
+            self.assertNotIn("SECRET", str(body))
+            self.assertFalse({"token", "status", "state"} & set(body), body)
 
 
 if __name__ == "__main__":

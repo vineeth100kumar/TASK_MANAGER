@@ -12,7 +12,7 @@ import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
 import { commit, talkVoiceApi, undo, understand } from './talkApi';
-import { clientConfirm, clientTier, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
+import { clientConfirm, clientTier, Requests, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
 type Phase = 'idle' | 'listening' | 'working' | 'result' | 'error';
@@ -46,48 +46,68 @@ export function TalkApp() {
   phaseRef.current = phase;
   const fail = (text: string) => { setMessage(text); setPhase('error'); };
 
+  // Only the latest request may touch the screen (a newer recording, Send or tap supersedes it).
+  const reqs = useRef(new Requests());
   const answer = (say: string, ok = true, undoFn?: () => Promise<unknown>) => setPanel({ say, ok, undo: undoFn });
   const ask = (say: string, actions: { label: string; run: () => void }[]) =>
     setPanel({ say, actions: [...actions, { label: 'Cancel', run: () => setPanel(null) }] });
-  const attempt = async (run: () => Promise<void>) => {
-    try { await run(); } catch (e: any) { answer(e?.message || "Couldn't reach the Pi.", false); }
+  const attempt = async (id: number, run: () => Promise<void>) => {
+    try { await run(); } catch (e: any) { if (reqs.current.isLatest(id)) answer(e?.message || "Couldn't reach the Pi.", false); }
+  };
+  // A button: it starts once (the panel's buttons go away at once) and only its own answer is shown.
+  const tapped = (work: (id: number) => Promise<void>) => {
+    const id = reqs.current.tap();
+    if (id === null) return;
+    setPanel(p => (p ? { ...p, actions: undefined, undo: undefined } : p));
+    setPhase('working');
+    work(id).finally(() => { reqs.current.end(id); if (reqs.current.isLatest(id)) setPhase(p => (p === 'working' ? 'result' : p)); });
   };
 
   // An alarm or timer, run here. Cancel/off/all ask first; a new one can be undone.
-  const runClient = async (cmd: VoiceCommand, confirmed: boolean): Promise<boolean> => {
-    if (clientTier(cmd) === 'change' && !confirmed) { ask(clientConfirm(cmd), [{ label: 'Yes', run: () => attempt(async () => { await runClient(cmd, true); }) }]); return true; }
+  // Returns false only when nothing was ringing and the words were not confirmed (so the Pi may take them).
+  const runClient = async (cmd: VoiceCommand, confirmed: boolean, id: number): Promise<boolean> => {
+    if (clientTier(cmd) === 'change' && !confirmed) {
+      ask(clientConfirm(cmd), [{ label: 'Yes', run: () => tapped(i => attempt(i, async () => { await runClient(cmd, true, i); })) }]);
+      return true;
+    }
     const r = await runVoice(cmd, false, talkVoiceApi);
-    if (r.nothingRinging) return false;
+    if (!reqs.current.isLatest(id)) return true;
+    if (r.nothingRinging && !confirmed) return false;
     const undoFn = !r.ok ? undefined : cmd.kind === 'alarm_set' && r.alarmId ? () => talkVoiceApi.deleteAlarm(r.alarmId!)
       : cmd.kind === 'timer_start' ? () => talkVoiceApi.timer('cancel') : undefined;
     answer(r.say, r.ok, undoFn);
     return true;
   };
 
-  const finish = (say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }) =>
-    answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined);
-
-  const run = async (id: string, tier: Tier, choice?: number) => {
-    setPhase('working');
-    await attempt(async () => { const r = await commit(id, choice); finish(r.say, r.ok, tier, r.created); });
-    setPhase('result');
+  const finish = (id: number, say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }) => {
+    if (reqs.current.isLatest(id)) answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined);
   };
+
+  const run = (tier: Tier, commitId: string, choice?: number) => tapped(i => attempt(i, async () => {
+    const r = await commit(commitId, choice);
+    finish(i, r.say, r.ok, tier, r.created);
+  }));
 
   // The words to an action: this page's alarm and timer rules first, then the Pi's.
   const submit = async (text: string) => {
+    const id = reqs.current.begin();
     setPhase('working'); setPanel(null); setEditing(null);
-    await attempt(async () => {
+    await attempt(id, async () => {
       const local = parseVoice(text);
-      if (local && await runClient(local, false)) return;
+      if (local && await runClient(local, false, id)) return;
       const u = await understand(text);
-      if (u.client) { await runClient(u.client as VoiceCommand, false); return; }
+      if (!reqs.current.isLatest(id)) return;
+      if (u.client) { await runClient(u.client as VoiceCommand, false, id); return; }
       const step = stepFor(u.tier, u.card);
       if (step === 'stop' || !u.id) answer(u.say, u.tier !== 'blocked' && !!u.id);
-      else if (step === 'run') await run(u.id, u.tier);
-      else if (step === 'confirm') ask(u.say, [{ label: 'Yes', run: () => run(u.id!, u.tier) }]);
-      else ask(u.say, u.card!.options.map(o => ({ label: o.label, run: () => run(u.id!, u.tier, o.choice) })));
+      else if (step === 'run') {
+        const r = await commit(u.id, undefined);
+        finish(id, r.say, r.ok, u.tier, r.created);
+      }
+      else if (step === 'confirm') ask(u.say, [{ label: 'Yes', run: () => run(u.tier, u.id!) }]);
+      else ask(u.say, u.card!.options.map(o => ({ label: o.label, run: () => run(u.tier, u.id!, o.choice) })));
     });
-    setPhase('result');
+    if (reqs.current.isLatest(id)) setPhase('result');
   };
 
   useEffect(() => {          // Undo stays for 10 s
@@ -108,6 +128,7 @@ export function TalkApp() {
     if (!window.isSecureContext || !micAvailable()) { fail('The microphone needs a secure (https) address. Open the Talk link Sage gave you.'); return; }
     discard.current = false; clipped.current = false;
     const round = ++seq.current;
+    reqs.current.begin();                 // a new recording supersedes any request still waiting
     setHeard(''); setMessage(''); setPanel(null); setEditing(null);
     const l = new VoiceListener({
       level: setSpeaking,
@@ -208,10 +229,10 @@ export function TalkApp() {
           <p className={`text-lg ${panel.ok === false ? 'text-red-600 dark:text-red-400' : ''}`}>{panel.say}</p>
           <div className="flex flex-wrap justify-center gap-2">
             {panel.actions?.map(a => (
-              <button key={a.label} onClick={a.run} className={`rounded-lg px-4 py-2 text-sm font-medium ${a.label === 'Cancel' ? 'border border-gray-300 dark:border-white/20' : 'bg-blue-600 text-white'}`}>{a.label}</button>
+              <button key={a.label} onClick={() => a.run()} className={`rounded-lg px-4 py-2 text-sm font-medium ${a.label === 'Cancel' ? 'border border-gray-300 dark:border-white/20' : 'bg-blue-600 text-white'}`}>{a.label}</button>
             ))}
             {panel.undo && (
-              <button onClick={() => attempt(async () => { await panel.undo!(); answer('Undone.'); })}
+              <button onClick={() => { const undoFn = panel.undo!; tapped(i => attempt(i, async () => { await undoFn(); if (reqs.current.isLatest(i)) answer('Undone.'); })); }}
                 className="rounded-lg border border-gray-300 dark:border-white/20 px-4 py-2 text-sm font-medium">Undo</button>
             )}
           </div>

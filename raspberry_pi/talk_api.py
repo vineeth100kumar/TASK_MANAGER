@@ -18,6 +18,10 @@ says how risky it is; /commit runs that stored object (never the text again);
 /undo deletes a record Talk itself just made. Alarms and timers are not run
 here: the page runs them (see /api/talk/alarm and /api/talk/timer in db_server.py).
 
+Tiers: music and volume device intents are tiered 'read' (they run on commit
+with no card), but they can reach Spotify's network. That is not AI, which Talk
+never calls.
+
 Note: with SAGE_TALK_LOCAL_ONLY off, a Talk token can also spend the Groq
 transcription quota through /api/voice/transcribe.
 """
@@ -26,6 +30,7 @@ import hmac
 import re
 import secrets
 import sqlite3
+import threading
 import time
 from collections import deque
 from typing import Any, Deque, Dict, Optional
@@ -176,6 +181,7 @@ MAX_PENDING = 50
 MAX_CREATED = 200
 _pending: Dict[str, dict] = {}                 # id -> {at, kind, cmd, ctx, now, say, card}
 _created: Dict[tuple, float] = {}              # (table, id) Talk made -> when
+_lock = threading.Lock()                       # understand() runs on a worker thread; commit/undo on the event loop
 after_device = None                            # set by db_server: async fn(result) after a device command
 
 # Risk tiers by intent. Anything not listed is "change" (a card, then Yes).
@@ -201,6 +207,7 @@ def _now():
 
 
 def _forget_old() -> None:
+    """Caller holds _lock."""
     cutoff = _clock() - PENDING_S
     for key in [k for k, v in _pending.items() if v["at"] < cutoff]:
         del _pending[key]
@@ -251,9 +258,10 @@ def _result(id_, text, say, tier, card=None, command=None, client=None) -> dict:
 
 
 def _store(entry: dict) -> str:
-    _forget_old()
     id_ = secrets.token_urlsafe(9)
-    _pending[id_] = {"at": _clock(), **entry}
+    with _lock:
+        _forget_old()
+        _pending[id_] = {"at": _clock(), **entry}
     return id_
 
 
@@ -323,12 +331,14 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
     """Run the stored command. Never reads the words again."""
     import voice_assistant
     import voice_command as vc
-    _forget_old()
-    entry = _pending.get(id_)
+    with _lock:
+        _forget_old()
+        entry = _pending.get(id_)
     if not entry:
         return {"ok": False, "say": "That ran out of time. Say it again."}
     if entry["kind"] == "device":
-        _pending.pop(id_, None)
+        with _lock:
+            _pending.pop(id_, None)
         try:
             done = await voice_assistant.execute(entry["cmd"])
         except Exception as e:
@@ -348,7 +358,8 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
             cmd.target_id, cmd.title, cmd.notes, cmd.confidence = chosen["id"], chosen["label"], [], 0.9
     elif choice is not None:
         return {"ok": False, "say": "That command has no choices."}
-    _pending.pop(id_, None)
+    with _lock:
+        _pending.pop(id_, None)
     try:
         done = await vc.execute(cmd, entry["now"], entry["ctx"])
     except Exception as e:
@@ -356,7 +367,8 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
     out: Dict[str, Any] = {"ok": not done.get("clarify"), "say": done.get("say") or "Done."}
     made = _created_record(cmd, done)
     if made:
-        _created[(made["table"], made["id"])] = _clock()
+        with _lock:
+            _created[(made["table"], made["id"])] = _clock()
         out["created"] = made
     return out
 
@@ -364,10 +376,10 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
 async def undo(table: str, record_id: str) -> Optional[dict]:
     """Delete one record Talk just made, and nothing else. None when it may not."""
     import claude_api
-    _forget_old()
-    if (table, record_id) not in _created:
-        return None
-    del _created[(table, record_id)]
+    with _lock:
+        _forget_old()
+        if _created.pop((table, record_id), None) is None:
+            return None
     try:
         await claude_api.delete_record(table, record_id)
     except claude_api.ApiError:

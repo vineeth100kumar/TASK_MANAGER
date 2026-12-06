@@ -41,3 +41,16 @@ export function stepFor(tier: Tier, card: { kind: string } | null | undefined): 
 
 // Only a new thing can be undone, and only for a few seconds.
 export const undoable = (tier: Tier): boolean => tier === 'create';
+
+// Numbers each request so only the latest one may touch the screen, and lets a
+// button tap start work only once (a second tap while it runs does nothing).
+export class Requests {
+  private n = 0;
+  private busy = false;
+  // A new recording or Send: it supersedes anything still waiting.
+  begin(): number { this.busy = false; return ++this.n; }
+  // A button tap: a request number, or null when a tap is already being handled.
+  tap(): number | null { if (this.busy) return null; this.busy = true; return ++this.n; }
+  isLatest(id: number): boolean { return id === this.n; }
+  end(id: number): void { if (id === this.n) this.busy = false; }
+}
