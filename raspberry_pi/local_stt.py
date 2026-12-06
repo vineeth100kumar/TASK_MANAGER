@@ -68,6 +68,17 @@ def clip_seconds(wav: bytes) -> float:
         raise LocalSTTError("Local voice needs a WAV clip.", 415)
 
 
+def wav_samples(wav: bytes) -> Any:
+    """A 16 kHz mono 16-bit WAV as float32 samples, so faster-whisper never needs PyAV to decode it
+    (the PyAV on some Pis is too old: "open() got an unexpected keyword argument 'metadata_errors'")."""
+    import numpy as np
+    with wave.open(io.BytesIO(wav)) as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+            raise ValueError("clip must be 16 kHz mono 16-bit WAV")
+        pcm = w.readframes(w.getnframes())
+    return np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+
+
 def _worker(conn: Any, name: str, path: str) -> None:
     """The worker process: load the model once, then answer clips until the pipe closes."""
     import lowprio
@@ -81,7 +92,7 @@ def _worker(conn: Any, name: str, path: str) -> None:
         except (EOFError, OSError):
             return
         try:
-            segments, _ = model.transcribe(io.BytesIO(wav), language="en", initial_prompt=PROMPT,
+            segments, _ = model.transcribe(wav_samples(wav), language="en", initial_prompt=PROMPT,
                                            vad_filter=True, condition_on_previous_text=False)
             conn.send(("ok", " ".join(s.text.strip() for s in segments).strip()))
         except Exception as e:  # keep the model loaded for the next clip
