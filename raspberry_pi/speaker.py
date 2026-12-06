@@ -519,9 +519,15 @@ def is_bank_sender(kind: str, sender: str) -> bool:
     return kind in ("whatsapp", "message", "email") and bool(_BANK_RE.search(sender or ""))
 
 
-def is_sms_sender_id(app_id: str, sender: str) -> bool:
-    """A business SMS header (TACBEL-P, NOBERO-P): promotional, so silent unless it is a bank. Pure."""
-    return app_id == "com.apple.MobileSMS" and bool(_SMS_SENDER_ID_RE.match(sender or ""))
+_BUSINESS_TEXT_RE = re.compile(r"^message:|\b(offer|sale|discount|% ?off|cashback|coupon|use code|shop now|order now|t&c|free delivery)\b", re.I)
+
+
+def is_sms_sender_id(app_id: str, sender: str, text: str = "") -> bool:
+    """A business text: a header like TACBEL-P, a brand's business message ("Message: ..."), or
+    plain promo wording. Silent unless it is a bank. Pure."""
+    if app_id != "com.apple.MobileSMS":
+        return False
+    return bool(_SMS_SENDER_ID_RE.match(sender or "") or _BUSINESS_TEXT_RE.search((text or "").strip()))
 
 
 def spoken_digits(number: str, last: int = 5) -> str:
@@ -2007,7 +2013,7 @@ class Speaker:
                 return self._unknown_call(kind, sender, settings)
             return self._note(f"{kind} from {sender}", "silent", "unknown number, skipping")
         bank = is_bank_sender(kind, sender)
-        if not bank and is_sms_sender_id(entry.get("appId", ""), sender):
+        if not bank and is_sms_sender_id(entry.get("appId", ""), sender, entry.get("message") or ""):
             return self._note(f"{kind} from {sender}", "silent", "business SMS")
         message = (entry.get("message") or "").strip()
         announce_kind = kind

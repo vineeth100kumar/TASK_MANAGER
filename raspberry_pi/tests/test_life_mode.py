@@ -273,6 +273,16 @@ class ArrivalTests(unittest.TestCase):
         w.update(True, True, 90 + 3600)
         self.assertEqual(w.away_s, 3600 + 0)           # measured from when it was last seen
 
+    def test_a_drop_inside_the_hold_keeps_the_mode(self):
+        watch = life_mode.ArrivalWatch(leave_hold_s=180)
+        with mock.patch.object(life_mode, "presence", return_value=(True, False)), \
+             mock.patch.object(life_mode, "_watch", watch):
+            watch.update(True, True, 0)
+            watch.update(True, False, 10, last_seen=10)
+            self.assertEqual(life_mode.held_presence(), (True, True))
+            watch.update(True, False, 200, last_seen=10)
+            self.assertEqual(life_mode.held_presence(), (True, False))
+
     def test_arrival_welcomes_once_and_sets_chill(self):
         life_mode.update_settings({"mode": "work"})
         entry = life_mode.record_arrival(1000)

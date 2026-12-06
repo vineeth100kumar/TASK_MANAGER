@@ -150,8 +150,20 @@ def choose(settings: dict, mode: str, known: bool, home: bool) -> dict:
     return settings
 
 
-def current() -> dict:
+_watch: Optional["ArrivalWatch"] = None    # the running watch, so a short Bluetooth drop doesn't flip the mode either
+
+
+def held_presence() -> tuple:
+    """presence(), but still home while a drop is inside the leave hold. Work/Chill uses this,
+    so a Bluetooth flap neither switches the mode nor clears a mode picked by hand."""
     known, home = presence()
+    if not home and _watch is not None and _watch.gone_at is not None:
+        return known, True
+    return known, home
+
+
+def current() -> dict:
+    known, home = held_presence()
     settings = get_settings()
     state, kept = resolve(settings, known, home)
     if kept != settings:
@@ -160,7 +172,7 @@ def current() -> dict:
 
 
 def set_mode(mode: str) -> dict:
-    known, home = presence()
+    known, home = held_presence()
     _save_settings(choose(get_settings(), mode, known, home))
     return current()
 
@@ -178,7 +190,7 @@ def update_settings(update: dict) -> dict:
     if "urgentThrough" in update:
         settings["urgentThrough"] = bool(update["urgentThrough"])
     if "mode" in update:
-        known, home = presence()
+        known, home = held_presence()
         settings = choose(settings, update["mode"], known, home)
     _save_settings(settings)
     return current()
@@ -308,7 +320,8 @@ async def run(broadcast: Broadcast, every: float = 3.0) -> None:
     """Tells the web app whenever the mode changes (arriving, leaving, or a
     pick on another device)."""
     last: Optional[dict] = None
-    watch = ArrivalWatch(leave_hold_s=LEAVE_HOLD_S)
+    global _watch
+    watch = _watch = ArrivalWatch(leave_hold_s=LEAVE_HOLD_S)
     while True:
         system_health.beat(max(every, 1))
         try:

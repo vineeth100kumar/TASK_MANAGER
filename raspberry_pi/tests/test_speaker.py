@@ -611,6 +611,9 @@ class HeraldNoticeTest(unittest.TestCase):
 
     def test_promo_sms_and_sages_own_email_stay_silent(self):
         assert self._heard({"appId": "com.apple.MobileSMS", "title": "NOBERO-P", "message": "FREE TSHIRT DAY"}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "GAP India", "message": "Message: A little more to love."}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "Reliance Digital", "message": "Big sale, 20% off today"}) is None
+        assert self._heard({"appId": "com.apple.MobileSMS", "title": "Amma", "message": "call me"})[0] == "message"
         assert self._heard({"appId": "com.google.Gmail", "title": "Sage", "message": "Your reel is ready"}) is None
         assert self._heard({"appId": "com.google.Gmail", "title": "Asha", "message": "hello"})[0] == "email"
 
