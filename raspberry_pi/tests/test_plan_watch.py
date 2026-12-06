@@ -25,6 +25,15 @@ class PlanWatchTests(unittest.TestCase):
         for token in ("{amount}", "{number}", "{email}", "{account}", "{link}"):
             self.assertIn(token, blanked)
 
+    def test_other_known_names_are_blanked_and_leftover_digits_skip_the_ai(self):
+        blanked, mapping = plan_watch.blank("Yash", "meet Rahul and yash at 5pm", ["Rahul", "Yash"])
+        self.assertEqual(blanked, "meet {person2} and {person} at 5pm")
+        self.assertEqual(mapping["{person2}"], "Rahul")
+        asked = []
+        draft = plan_watch.make_draft("Yash", "come at 5pm, code 4821", TODAY, lambda s, u: asked.append(u) or "")
+        self.assertEqual(asked, [])
+        self.assertEqual(draft["title"], "Plan with Yash")
+
     def test_a_second_amount_gets_its_own_blank(self):
         blanked, mapping = plan_watch.blank("A", "pay Rs.100 and Rs.200")
         self.assertIn("{amount}", blanked)

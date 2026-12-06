@@ -488,6 +488,8 @@ SELF_EMAIL_SENDERS = {"sage"}     # Sage's own mail: Sage already speaks its rem
 _BANK_RE = re.compile(r"bank|hdfc|icici|\bsbi\b|axis|kotak|instaalerts|\bupi\b", re.I)
 _SMS_SENDER_ID_RE = re.compile(r"^[A-Z0-9]{4,}-[A-Z0-9]{1,2}$")   # DLT sender ids such as HDFCBK-T, TACBEL-P
 _LINK_RE = re.compile(r"https?://\S+|www\.\S+|\(\s*[\w.-]+\.(?:com|in|me|be|link|app|io)\s*\)", re.I)
+_BIDI_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # WhatsApp wraps titles in direction marks
+MESSAGE_KINDS = ("whatsapp", "message", "reel", "video", "location", "link")   # a message, however it is worded
 _DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
 
@@ -1997,7 +1999,7 @@ class Speaker:
         setting_key = {"whatsapp": "announceWhatsApp", "email": "announceEmail", "message": "announceMessages"}
         if not settings[setting_key.get(kind, "announceMessages")]:
             return
-        sender = (entry.get("title") or "").strip()[:60]
+        sender = _BIDI_RE.sub("", entry.get("title") or "").strip()[:60]
         if kind == "email" and sender.lower() in SELF_EMAIL_SENDERS:
             return self._note(f"{kind} from {sender}", "silent", "Sage's own email: Sage speaks its own reminders")
         if kind in ("whatsapp", "message") and sender and _PHONE_NUMBER_RE.match(sender):
@@ -2024,7 +2026,7 @@ class Speaker:
             sender_rank.bump(stats, sender, now)
             self._save_rank_stats(now)
         event = f"{announce_kind} from {sender or 'someone'}"
-        if kind in ("whatsapp", "message") and announce_kind not in ("reaction", "bank") and sender and message \
+        if self.loop and kind in ("whatsapp", "message") and announce_kind not in ("reaction", "bank") and sender and message \
                 and settings.get("planAware", True) and plan_watch.looks_like_plan(message):
             asyncio.run_coroutine_threadsafe(self._plan_aware(sender, message, settings), self.loop)
         if settings.get("announceRegularsOnly") and not regular:
@@ -2048,7 +2050,8 @@ class Speaker:
         """A saved contact's message that reads like a plan: a draft waits in Sage, and Herald
         mentions it once. The AI only sees the blanked text; nothing is made until you add it."""
         today = self.now().date()
-        draft = await asyncio.to_thread(plan_watch.make_draft, sender, message, today, _plan_ask)
+        known = [e.get("name", "") for e in self._rank_stats().values()]
+        draft = await asyncio.to_thread(plan_watch.make_draft, sender, message, today, _plan_ask, known)
         if not draft:
             return
         drafts, new = plan_watch.add(await asyncio.to_thread(plan_watch.load), sender, message, draft, time.time())
@@ -2328,7 +2331,7 @@ class Speaker:
         line = herald_extras.replay_line(held, settings.get("callMe", ""), self._wind_idx)
         self._wind_idx += 1
         if line:
-            line = await self._ai_or(line, {"setting": "on a call", "messages": [h["who"] for h in held if h.get("kind") in ("whatsapp", "message") and herald_extras.is_named(h.get("who", ""))],
+            line = await self._ai_or(line, {"setting": "on a call", "messages": [h["who"] for h in held if h.get("kind") in MESSAGE_KINDS and herald_extras.is_named(h.get("who", ""))],
                                             "emails": [h["who"] for h in held if h.get("kind") == "email" and herald_extras.is_named(h.get("who", ""))],
                                             "remindersCameUp": [h.get("title", "") for h in held if h.get("kind") == "reminder"], "name": settings.get("callMe", "")},
                                      RECAP_PROMPT, settings)
@@ -2344,7 +2347,7 @@ class Speaker:
             return
         settings = get_settings()
         kind = notice_kind(entry.get("appId", ""))
-        who = (entry.get("title") or "").strip()[:60]
+        who = _BIDI_RE.sub("", entry.get("title") or "").strip()[:60]
         if entry.get("category") == "missed call":
             kind = "call"
         elif not kind or kind == "ignored":

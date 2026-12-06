@@ -37,8 +37,7 @@ _BLANKS: List[Tuple[str, "re.Pattern"]] = [
     ("number", re.compile(r"\+?\d[\d\s\-()]{8,}\d")),
     ("account", re.compile(r"(?:\bxx|\*{2,})\d{3,}|\b\d{6,}\b", re.I)),
 ]
-ALLOWED_BLANKS = {"person", "email", "link", "amount", "number", "account"}
-_PLACEHOLDER_RE = re.compile(r"\{(\w+?)\d*\}")
+_LEFTOVER_RE = re.compile(r"\d{4,}")   # a long digit run left after blanking: not sure it is safe to send
 
 
 def looks_like_plan(text: str) -> bool:
@@ -49,11 +48,21 @@ def looks_like_plan(text: str) -> bool:
     return bool(_DAY_RE.search(text) and _INVITE_RE.search(text))
 
 
-def blank(sender: str, text: str) -> Tuple[str, Dict[str, str]]:
-    """The message with every identifier replaced by a {blank}, and what each blank stood for. Pure."""
+def blank(sender: str, text: str, known_names: Optional[List[str]] = None) -> Tuple[str, Dict[str, str]]:
+    """The message with every identifier replaced by a {blank}, and what each blank stood for.
+    Names of people Sage knows (who message you) become {person2}, {person3}... Pure."""
     mapping: Dict[str, str] = {"{person}": sender}
-    counts: Dict[str, int] = {}
+    counts: Dict[str, int] = {"person": 1}
     out = text or ""
+    for name in sorted({n.strip() for n in (known_names or []) + [sender] if n and len(n.strip()) >= 3}, key=len, reverse=True):
+        def swap_name(m):
+            if m.group(0).lower() == sender.lower():
+                return "{person}"
+            counts["person"] += 1
+            token = "{person%d}" % counts["person"]
+            mapping[token] = m.group(0)
+            return token
+        out = re.sub(r"(?<![\w{])" + re.escape(name) + r"(?!\w)", swap_name, out, flags=re.I)
     for name, pattern in _BLANKS:
         def swap(m, name=name):
             counts[name] = counts.get(name, 0) + 1
@@ -144,13 +153,14 @@ def local_draft(sender: str, text: str, today: datetime.date) -> dict:
             "say": f"{sender} mentioned a plan{when}. Want a reminder?"}
 
 
-def make_draft(sender: str, text: str, today: datetime.date, ask: Optional[Callable[[str, str], str]]) -> Optional[dict]:
+def make_draft(sender: str, text: str, today: datetime.date, ask: Optional[Callable[[str, str], str]],
+               known_names: Optional[List[str]] = None) -> Optional[dict]:
     """A draft for this message, or None. `ask(system, user)` is the AI; it only ever sees the blanked text.
-    If it is missing, fails or answers off-format, the local draft stands in."""
+    If it is missing, fails or answers off-format, or the blanking looks incomplete, the local draft stands in."""
     if not looks_like_plan(text):
         return None
-    if ask is not None:
-        blanked, mapping = blank(sender, text)
+    blanked, mapping = blank(sender, text, known_names)
+    if ask is not None and not _LEFTOVER_RE.search(blanked):
         try:
             reply = ask(PLAN_SYSTEM, f"Message: {{person}} says: {blanked}")
         except Exception:

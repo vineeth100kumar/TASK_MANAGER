@@ -600,6 +600,7 @@ class HeraldNoticeTest(unittest.TestCase):
         assert heard == ("unknowncall", {"what": "unknowncall", "from": "nine, zero, zero, one, one"})
         assert "ending nine, zero, zero, one, one" in speaker.notice_line("unknowncall", "nine, zero, zero, one, one").replace("The number ends", "ending")
         assert self._heard({"appId": wa, "title": "+91 74777 90011", "message": "hi"}) is None   # unknown texts stay silent
+        assert self._heard({"appId": wa, "title": "\u202a+91 74777 90011\u202c", "message": "hi"}) is None   # WhatsApp's direction marks
 
     def test_bank_alerts_are_spoken_without_the_bank_or_amount(self):
         assert self._heard({"appId": "com.google.Gmail", "title": "HDFC Bank InstaAlerts", "message": "Rs.221 debited"}) == ("bank", {"what": "bank", "from": "HDFC Bank InstaAlerts"})
