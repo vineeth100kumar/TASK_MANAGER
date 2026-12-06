@@ -16,7 +16,7 @@ export type VoiceCommand =
   | { kind: 'timer'; action: 'pause' | 'resume' | 'cancel' }
   | { kind: 'timer_add'; seconds: number };
 
-export interface VoiceResult { ok: boolean; say: string; nothingRinging?: boolean }
+export interface VoiceResult { ok: boolean; say: string; nothingRinging?: boolean; alarmId?: string }
 
 // ---- wake word -------------------------------------------------------------
 
@@ -215,41 +215,44 @@ function pick(alarms: LumoAlarm[], time: string | null): LumoAlarm[] {
   return alarms.filter(a => { const [ah, am] = a.time.split(':').map(Number); return am === m && ah % 12 === h % 12; });
 }
 
-export async function runVoice(cmd: VoiceCommand, hour24 = false): Promise<VoiceResult> {
+// The LUMO calls runVoice makes; the Talk app passes its own, on its token's routes.
+export type VoiceApi = Pick<typeof lumoApi, 'createAlarm' | 'alarms' | 'deleteAlarm' | 'updateAlarm' | 'status' | 'ringing' | 'timer'>;
+
+export async function runVoice(cmd: VoiceCommand, hour24 = false, api: VoiceApi = lumoApi): Promise<VoiceResult> {
   const at = (t: string) => clockText(t, hour24) + (hour24 ? '' : ` ${Number(t.split(':')[0]) >= 12 ? 'PM' : 'AM'}`);
   try {
     switch (cmd.kind) {
       case 'alarm_set': {
-        const a = await lumoApi.createAlarm({ time: cmd.time, days: cmd.days, label: cmd.label || 'Alarm', enabled: true });
-        return { ok: true, say: `Alarm set for ${at(a.time)}.` };
+        const a = await api.createAlarm({ time: cmd.time, days: cmd.days, label: cmd.label || 'Alarm', enabled: true });
+        return { ok: true, say: `Alarm set for ${at(a.time)}.`, alarmId: a.id };
       }
       case 'alarm_cancel': case 'alarm_off': case 'alarm_on': {
-        const all = await lumoApi.alarms();
+        const all = await api.alarms();
         const hit = pick(all, cmd.time);
         if (!hit.length) return { ok: false, say: cmd.time ? `I couldn't find an alarm at ${at(cmd.time)}.` : 'You have no alarms.' };
         if (!cmd.time && !cmd.all && hit.length > 1) return { ok: false, say: 'Which alarm? Say the time, like "cancel the 7 AM alarm".' };
         if (cmd.kind === 'alarm_cancel') {
-          for (const a of hit) await lumoApi.deleteAlarm(a.id);
+          for (const a of hit) await api.deleteAlarm(a.id);
           return { ok: true, say: hit.length === 1 ? `Cancelled the ${at(hit[0].time)} alarm.` : `Cancelled ${hit.length} alarms.` };
         }
         const on = cmd.kind === 'alarm_on';
-        for (const a of hit) await lumoApi.updateAlarm(a.id, { enabled: on });
+        for (const a of hit) await api.updateAlarm(a.id, { enabled: on });
         return { ok: true, say: hit.length === 1 ? `The ${at(hit[0].time)} alarm is ${on ? 'on' : 'off'}.` : `${hit.length} alarms ${on ? 'on' : 'off'}.` };
       }
       case 'ring': {
-        const st = await lumoApi.status();
+        const st = await api.status();
         if (!st.state?.ringing) return { ok: false, say: 'Nothing is ringing.', nothingRinging: true };
-        await lumoApi.ringing(cmd.action);
+        await api.ringing(cmd.action);
         return { ok: true, say: cmd.action === 'snooze' ? 'Snoozed.' : 'Stopped.' };
       }
       case 'timer_start':
-        await lumoApi.timer('start', cmd.seconds);
+        await api.timer('start', cmd.seconds);
         return { ok: true, say: `Timer set for ${say(cmd.seconds)}.` };
       case 'timer_add':
-        await lumoApi.timer('add', cmd.seconds);
+        await api.timer('add', cmd.seconds);
         return { ok: true, say: `Added ${say(cmd.seconds)}.` };
       case 'timer':
-        await lumoApi.timer(cmd.action);
+        await api.timer(cmd.action);
         return { ok: true, say: cmd.action === 'cancel' ? 'Timer cancelled.' : cmd.action === 'pause' ? 'Timer paused.' : 'Timer running.' };
     }
   } catch (e: any) {

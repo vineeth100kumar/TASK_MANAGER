@@ -2673,6 +2673,56 @@ async def desk_timer(req: DeskAction):
     return {"success": True, **desk_run.status(desk.ENABLED)}
 
 
+# The Talk app's alarms and timers (talk_api.py). The page runs them itself, as the
+# web app does, but a Talk token opens only /api/talk/*, so these narrow routes wrap
+# the same handlers as /api/desk/alarms, /timer and /ringing and give back no more
+# than the page needs (the clock's status holds its token, so it is never returned).
+@app.get("/api/talk/alarm")
+async def talk_alarms():
+    return await desk_alarms()
+
+
+@app.post("/api/talk/alarm")
+async def talk_alarm_create(spec: Dict[str, Any]):
+    return await desk_alarm_create(spec)
+
+
+@app.put("/api/talk/alarm/{alarm_id}")
+async def talk_alarm_update(alarm_id: str, spec: Dict[str, Any]):
+    return await desk_alarm_update(alarm_id, {k: v for k, v in spec.items() if k == "enabled"})
+
+
+@app.delete("/api/talk/alarm/{alarm_id}")
+async def talk_alarm_delete(alarm_id: str):
+    return await desk_alarm_delete(alarm_id)
+
+
+@app.post("/api/talk/timer")
+async def talk_timer(req: DeskAction):
+    await desk_timer(req)
+    return {"success": True}
+
+
+@app.get("/api/talk/ring")
+async def talk_ringing_now():
+    st = _desk_running().status(desk.ENABLED)
+    return {"success": True, "ringing": bool((st.get("state") or {}).get("ringing"))}
+
+
+@app.post("/api/talk/ring")
+async def talk_ring(req: DeskAction):
+    await desk_ringing(req)
+    return {"success": True}
+
+
+async def _talk_after_device(result: dict) -> None:
+    state = _life_mode_state()
+    await events.broadcast({"type": "LIFE_MODE", **{k: v for k, v in state.items() if k != "success"}})
+
+
+talk_api.after_device = _talk_after_device
+
+
 @app.post("/api/desk/stopwatch")
 async def desk_stopwatch(req: DeskAction):
     """start, pause, lap or reset."""
