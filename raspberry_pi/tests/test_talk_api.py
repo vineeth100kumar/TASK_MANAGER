@@ -127,6 +127,51 @@ class TalkTokenTests(unittest.TestCase):
                 self.assertIn("Sage Talk", page.text)
             self.assertEqual(self.anon.get("/talk.webmanifest").status_code, 200)
 
+    def test_odd_paths_are_not_opened_by_a_token(self):
+        token = self.make()["token"]
+        for path in ("/api/talk/../sync/all", "/api/talk/%2e%2e/sync/all", "/api/talk/status%2f", "/api/talk//status",
+                     "/api/talk/..\\x", "/api/voice/transcribe-x", "/api/voice/transcribe/", "/api/voice/%74ranscribe"):
+            self.assertFalse(talk_api.allows(path), path)
+            r = self.anon.get(path, headers=self.talk(token))
+            self.assertIn(r.status_code, (401, 303, 404), path)
+            self.assertNotEqual(r.status_code, 200, path)
+
+    def test_head_and_options_with_a_token_stay_on_allowed_paths(self):
+        token = self.make()["token"]
+        for method in ("head", "options", "put", "patch"):
+            r = getattr(self.anon, method)("/api/sync/all", headers=self.talk(token))
+            self.assertNotEqual(r.status_code, 200, method)
+            self.assertNotIn(r.headers.get("access-control-allow-origin"), ("*",), method)
+        self.assertEqual(self.anon.head("/api/sync/all", headers=self.talk(token)).status_code, 401)
+
+    def test_assets_open_without_login_but_not_by_traversal(self):
+        self.assertTrue(db_server.open_asset("GET", "/assets/app.js"))
+        self.assertTrue(db_server.open_asset("HEAD", "/assets/app.js"))
+        self.assertFalse(db_server.open_asset("POST", "/assets/app.js"))
+        for path in ("/assets/../index.html", "/assets/%2e%2e/index.html", "/assets\\x", "/assets/a%2fb", "/assetsx/a.js", "/x/../assets/a.js"):
+            self.assertFalse(db_server.open_asset("GET", path), path)
+        self.assertEqual(self.anon.get("/assets/../index.html").status_code, 303)
+        self.assertEqual(self.anon.get("/assets/%2e%2e/index.html").status_code, 303)
+
+    def test_the_live_stream_does_not_take_a_talk_token(self):
+        token = self.make()["token"]
+        self.assertFalse(talk_api.allows("/ws"))
+        from starlette.websockets import WebSocketDisconnect
+        with self.anon.websocket_connect("/ws", headers=self.talk(token)) as ws:
+            with self.assertRaises(WebSocketDisconnect) as ctx:
+                ws.receive_text()
+        self.assertEqual(ctx.exception.code, 4401)
+
+    def test_failures_are_capped_and_cleaned(self):
+        import time
+        talk_api._failures.clear()
+        for i in range(talk_api.MAX_TRACKED + 50):
+            talk_api._failures[f"ip{i}"] = __import__("collections").deque([time.time()])
+        talk_api._failures["old"] = __import__("collections").deque([0.0])
+        talk_api._prune(time.time())
+        self.assertLess(len(talk_api._failures), talk_api.MAX_TRACKED)
+        self.assertNotIn("old", talk_api._failures)
+
 
 if __name__ == "__main__":
     unittest.main()

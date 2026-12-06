@@ -1,5 +1,6 @@
 import json
 import os
+import posixpath
 import hmac
 import sqlite3
 import data_dir  # noqa: F401  (first: picks the SD card or the safe fallback for SAGE_DB_PATH)
@@ -211,6 +212,16 @@ WEBAUTHN_OPEN_PATHS = {
 OAUTH_PATHS = {"/register", "/authorize", "/token", "/oauth/register", "/oauth/authorize", "/oauth/token"}
 
 
+def open_asset(method: str, path: str, raw_path: bytes = b"") -> bool:
+    """GET/HEAD of a plain /assets/ file. A path with dot-dot, a percent escape
+    or a backslash is refused here, and the match is on the normalised path."""
+    # The server decodes the path, so the raw one (still with its percent escapes) is checked too.
+    raw = (raw_path or b"").split(b"?")[0].decode("latin-1")
+    if method not in ("GET", "HEAD") or any(".." in p or "%" in p or "\\" in p for p in (path, raw)):
+        return False
+    return posixpath.normpath(path).startswith("/assets/")
+
+
 @app.middleware("http")
 async def require_login(request, call_next):
     path = request.url.path
@@ -242,8 +253,10 @@ async def require_login(request, call_next):
         # The Talk app (talk_api.py) opens with no password: its page holds no
         # data, and its API calls carry the Talk token.
         or path in TALK_OPEN_PATHS
-        # The built scripts, styles and fonts (no data): the Talk page and the login page load them.
-        or (path.startswith("/assets/") and request.method in ("GET", "HEAD"))
+        # The built scripts, styles and fonts (no data): the Talk page and the
+        # login page load them before anyone is signed in. That is also why a
+        # build must never carry VITE_PI_API_KEY (vite.config.ts refuses to).
+        or open_asset(request.method, path, request.scope.get("raw_path"))
     ):
         return await call_next(request)
     if logged_in(request):

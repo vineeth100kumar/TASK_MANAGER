@@ -11,6 +11,9 @@ The Pi keeps only the SHA-256 of each token, in a `talk_tokens` table in the
 same SQLite file. The table is NOT in db_server.SYNC_TABLES, so it never leaves
 the Pi. The token itself is shown once, when it is made. A token is 256 random
 bits, so a hash needs no salt; wrong guesses are still rationed per address.
+
+Note: with SAGE_TALK_LOCAL_ONLY off, a Talk token can also spend the Groq
+transcription quota through /api/voice/transcribe.
 """
 import hashlib
 import hmac
@@ -86,8 +89,26 @@ def valid(token: Optional[str]) -> bool:
 
 
 def allows(path: str) -> bool:
-    """What a Talk token may reach."""
+    """What a Talk token may reach. Odd paths (dot-dot, percent escapes,
+    backslashes, double slashes) are never matched."""
+    if ".." in path or "%" in path or "\\" in path or "//" in path:
+        return False
     return path == TRANSCRIBE_PATH or (path.startswith("/api/talk/") and not path.startswith(TOKEN_PREFIX))
+
+
+MAX_TRACKED = 1000
+
+
+def _prune(now: float) -> None:
+    """Drop old failures and empty entries, and cap how many addresses are kept."""
+    for key in list(_failures):
+        tries = _failures[key]
+        while tries and tries[0] <= now - access_gate.WINDOW:
+            tries.popleft()
+        if not tries:
+            del _failures[key]
+    while len(_failures) >= MAX_TRACKED:
+        del _failures[next(iter(_failures))]
 
 
 def may(request) -> bool:
@@ -95,18 +116,21 @@ def may(request) -> bool:
     A wrong token is counted against the sender's address (like wrong passwords,
     see access_gate.py); past the limit even a right one waits."""
     token = request.headers.get(HEADER)
-    if not token or not allows(request.url.path):
+    # url.path is already percent-decoded, so the raw path is checked too: an
+    # encoded dot-dot or slash must not slip through as a plain one.
+    raw = (request.scope.get("raw_path") or b"").split(b"?")[0].decode("latin-1")
+    if not token or not allows(request.url.path) or (raw and not allows(raw)):
         return False
     ip = access_gate.client_ip(request)
     now = time.time()
-    tries = _failures.setdefault(ip, deque())
-    while tries and tries[0] <= now - access_gate.WINDOW:
-        tries.popleft()
+    _prune(now)
+    tries = _failures.get(ip) or deque()
     if len(tries) >= access_gate.PER_IP_LIMIT:
         return False
     if valid(token):
         return True
     tries.append(now)
+    _failures[ip] = tries
     return False
 
 

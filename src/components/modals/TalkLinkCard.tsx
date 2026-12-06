@@ -55,7 +55,7 @@ export function TalkLinkCard() {
           <button onClick={() => navigator.clipboard?.writeText(link).then(() => showToast('Link copied', 'success'))}
             className="text-[12px] font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1"><Copy size={12} />Copy</button>
           <p className="text-[12px] text-gray-500 dark:text-gray-400">
-            Shown once. Open it on your iPhone in Safari, then tap Share, then Add to Home Screen. Open the Home Screen icon to talk.
+            Shown once. Open it on your iPhone in Safari, then tap Share, then Add to Home Screen. Open the Home Screen icon to talk. If the icon asks for a link, copy this link and paste it there.
           </p>
         </div>
       )}

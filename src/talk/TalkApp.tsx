@@ -8,7 +8,7 @@ import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { transcribeClip } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
-import { adoptTokenFromAddress, talkHeaders } from './talkToken';
+import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
 type Phase = 'idle' | 'listening' | 'working' | 'result' | 'error';
 
@@ -27,8 +27,14 @@ export function TalkApp() {
   const listener = useRef<VoiceListener | null>(null);
   const cap = useRef<number | undefined>(undefined);
   const discard = useRef(false);        // a clip cut off because the screen went away is not sent
+  const seq = useRef(0);                // numbers each listening round, so a late answer for an old clip is ignored
+  const phaseRef = useRef<Phase>('idle');
+  const [pending, setPending] = useState(false);   // in Safari with the link's token in the address: waiting for Add to Home Screen
+  const [needToken, setNeedToken] = useState(false);
+  const [pasted, setPasted] = useState('');
   const clipped = useRef(false);        // stopping the mic sent a clip (so the phase is "working", not idle)
 
+  phaseRef.current = phase;
   const fail = (text: string) => { setMessage(text); setPhase('error'); };
 
   const stop = useCallback(() => {
@@ -42,6 +48,7 @@ export function TalkApp() {
     if (listener.current) return;
     if (!window.isSecureContext || !micAvailable()) { fail('The microphone needs a secure (https) address. Open the Talk link Sage gave you.'); return; }
     discard.current = false; clipped.current = false;
+    const round = ++seq.current;
     setHeard(''); setMessage('');
     const l = new VoiceListener({
       level: setSpeaking,
@@ -53,11 +60,14 @@ export function TalkApp() {
         setPhase('working');
         try {
           const text = await transcribeClip(wav, seconds, false, talkHeaders());
+          if (round !== seq.current) return;           // a newer listener has opened since
           setHeard(text);
           setMessage(text ? '' : "I didn't catch that. Tap and try again.");
           setPhase('result');
         } catch (e: any) {
-          fail((await tokenWorks()) ? (e?.message || "Couldn't reach the Pi.") : NO_TOKEN);
+          if (round !== seq.current) return;
+          if (await tokenWorks()) fail(e?.message || "Couldn't reach the Pi.");
+          else { setNeedToken(true); fail(NO_TOKEN); }
         }
       },
     }, { endSilenceMs: 1200, maxMs: MAX_SECONDS * 1000 });
@@ -78,15 +88,33 @@ export function TalkApp() {
 
   useEffect(() => {
     let alive = true;
-    adoptTokenFromAddress();
-    tokenWorks().then(ok => { if (!alive) return; if (ok) start(); else fail(NO_TOKEN); });
+    if (adoptTokenFromAddress().pending) { setPending(true); return () => { alive = false; }; }
+    tokenWorks().then(ok => { if (!alive) return; if (ok) start(); else { setNeedToken(true); fail(NO_TOKEN); } });
     const onVisible = () => {
       if (document.hidden) { discard.current = true; stop(); setPhase(p => (p === 'listening' ? 'idle' : p)); }   // the mic must not stay on behind a locked screen
-      else if (!listener.current) start();
+      else if (!listener.current && phaseRef.current === 'idle') start();   // not from working, error or a missing token
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => { alive = false; document.removeEventListener('visibilitychange', onVisible); stop(); };
   }, [start, stop]);
+
+  const savePasted = () => {
+    const t = parsePastedToken(pasted);
+    if (!t) { setMessage("That doesn't look like a Talk link. Copy the whole link from Sage."); return; }
+    saveTalkToken(t);
+    setPasted(''); setNeedToken(false); setMessage('');
+    setPhase('idle');
+    start();
+  };
+
+  if (pending) {
+    return (
+      <main className="min-h-dvh flex flex-col items-center justify-center gap-4 px-8 text-center bg-white dark:bg-[#0a0a0b] text-gray-900 dark:text-gray-100">
+        <p className="text-xl font-semibold">Now tap Share, then Add to Home Screen.</p>
+        <p className="text-sm max-w-xs text-gray-500 dark:text-gray-400">Then open Sage Talk from your Home Screen. If it asks for a link, paste the Talk link from Sage.</p>
+      </main>
+    );
+  }
 
   const ring = {
     idle: 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-300',
@@ -106,6 +134,13 @@ export function TalkApp() {
       </button>
       <p className="text-sm font-medium text-gray-500 dark:text-gray-400" role="status">{label}</p>
       {heard && <p className="text-2xl font-semibold tracking-tight max-w-md">{heard}</p>}
+      {needToken && isStandalone() && (
+        <div className="flex gap-2 max-w-xs w-full" onClick={e => e.stopPropagation()}>
+          <input value={pasted} onChange={e => setPasted(e.target.value)} placeholder="Paste the Talk link"
+            aria-label="Talk link" className="flex-1 min-w-0 rounded-lg border border-gray-300 dark:border-white/20 bg-transparent px-3 py-2 text-sm" />
+          <button onClick={savePasted} className="rounded-lg bg-blue-600 text-white px-3 py-2 text-sm font-medium">Save</button>
+        </div>
+      )}
       {message && <p className={`text-sm max-w-xs ${phase === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>{message}</p>}
     </main>
   );

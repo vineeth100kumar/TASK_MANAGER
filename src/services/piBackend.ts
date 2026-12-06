@@ -3,7 +3,8 @@
 // VITE_PI_BACKEND_URL is the Pi server's address. Set it to "/" when the app
 // is served by the Pi server itself (the default install), so requests go to
 // the same origin. The key comes from Settings (stored in this browser only)
-// or, failing that, VITE_PI_API_KEY at build time.
+// or, failing that, VITE_PI_API_KEY at build time (a Pi build refuses to run
+// with it set: the built bundle is served publicly, see vite.config.ts).
 
 const KEY_STORAGE = 'sage.piApiKey';
 
