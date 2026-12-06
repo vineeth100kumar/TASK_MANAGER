@@ -85,7 +85,10 @@ def _worker(conn: Any, name: str, path: str) -> None:
                                            vad_filter=True, condition_on_previous_text=False)
             conn.send(("ok", " ".join(s.text.strip() for s in segments).strip()))
         except Exception as e:  # keep the model loaded for the next clip
-            conn.send(("err", e.__class__.__name__))
+            import traceback
+            traceback.print_exc()   # full trace goes to the service log
+            last = traceback.extract_tb(e.__traceback__)[-1]
+            conn.send(("err", f"{e.__class__.__name__}: {e} ({os.path.basename(last.filename)}:{last.lineno})"))
 
 
 _lock = threading.Lock()
