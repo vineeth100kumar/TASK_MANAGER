@@ -531,11 +531,11 @@ class HeraldNoticeTest(unittest.TestCase):
         with mock.patch.object(speaker, "has_output", return_value=True), \
              mock.patch.object(speaker, "in_quiet", return_value=False), \
              mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe") as run:
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh"})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh", "important": True})
             assert not run.called
             s.phone.home = True
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh"})
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh"})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh", "important": True})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh", "important": True})
             assert run.call_count == 1
             s.on_phone_battery(15); s.on_phone_battery(12)
             assert run.call_count == 2
@@ -548,7 +548,7 @@ class HeraldNoticeTest(unittest.TestCase):
         s = speaker.Speaker()
         s.loop = mock.Mock()
         s.phone = mock.Mock(home=True)
-        n = {"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh"}
+        n = {"appId": "net.whatsapp.WhatsApp", "title": "Shreyansh", "important": True}
         with mock.patch.object(speaker, "has_output", return_value=True), \
              mock.patch.object(speaker, "in_quiet", return_value=False), \
              mock.patch.object(speaker.time, "time") as clock, \
@@ -563,6 +563,35 @@ class HeraldNoticeTest(unittest.TestCase):
             assert run.call_count == 2
             for c in run.call_args_list:
                 c.args[0].close()
+
+    def test_ordinary_messages_wait_for_one_digest(self):
+        s, st = self._herald()
+        wa = "net.whatsapp.WhatsApp"
+        with mock.patch.object(speaker, "has_output", return_value=True), \
+             mock.patch.object(speaker, "in_quiet", return_value=False), \
+             mock.patch.object(speaker, "get_settings", return_value=st), \
+             mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe") as run:
+            for who in ("Asha", "Asha", "Ben", "Chen", "Dev", "Eli"):
+                s.on_phone_notification({"appId": wa, "title": who})
+            assert run.call_count == 1          # only the timer, nothing spoken yet
+            run.call_args.args[0].close()
+        assert list(s._digest) == ["Asha", "Ben", "Chen", "Dev", "Eli"] and s._digest_count == 6
+        assert speaker.digest_line(list(s._digest), 6) == "6 messages waiting, from Asha, Ben, Chen and 2 others."
+        assert speaker.digest_line(["Asha", "Ben"], 2, "sir") == "2 messages waiting, sir, from Asha and Ben."
+
+    def test_digest_is_spoken_once_after_the_window(self):
+        s, st = self._herald()
+        s._digest, s._digest_count = {"Asha": "whatsapp", "Ben": "whatsapp"}, 3
+        said = []
+        async def say(text, *a, **k): said.append(text)
+        async def no_sleep(_): pass
+        with mock.patch.object(speaker, "has_output", return_value=True), \
+             mock.patch.object(speaker, "in_quiet", return_value=False), \
+             mock.patch.object(speaker, "get_settings", return_value=st), \
+             mock.patch.object(speaker.asyncio, "sleep", no_sleep), \
+             mock.patch.object(s, "say", say):
+            speaker.asyncio.run(s._send_digest())
+        assert len(said) == 1 and "3 messages" in said[0] and "Asha" in said[0] and not s._digest
 
     def _herald(self, **settings):
         s = speaker.Speaker()
@@ -579,7 +608,7 @@ class HeraldNoticeTest(unittest.TestCase):
              mock.patch.object(speaker, "get_settings", return_value=st), \
              mock.patch.object(s, "_notice", new=mock.Mock(return_value=None)) as notice, \
              mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe"):
-            s.on_phone_notification(entry)
+            s.on_phone_notification({**entry, "important": True})
         return notice.call_args.args[:2] if notice.called else None
 
     def test_links_name_only_the_kind(self):
@@ -683,7 +712,7 @@ class HeraldNoticeTest(unittest.TestCase):
              mock.patch.object(speaker, "in_quiet", return_value=False), \
              mock.patch.object(speaker, "get_settings", return_value=st), \
              mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe") as run:
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Arya"})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Arya", "important": True})
             assert len(s._notice_at) == 1
             for c in run.call_args_list:
                 c.args[0].close()
@@ -709,12 +738,12 @@ class HeraldNoticeTest(unittest.TestCase):
              mock.patch.object(speaker.time, "time") as clock, \
              mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe") as run:
             clock.return_value = 1000.0
-            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon"})
+            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon", "important": True})
             clock.return_value = 1000.0 + 400             # past 5 min, inside 15: a stranger waits
-            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon"})
+            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon", "important": True})
             assert run.call_count == 1
             clock.return_value = 1000.0 + 901
-            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon"})
+            s2.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Rickon", "important": True})
             assert run.call_count == 2
             for c in run.call_args_list:
                 c.args[0].close()
@@ -856,13 +885,13 @@ class HeraldNoticeTest(unittest.TestCase):
         with mock.patch.object(speaker, "has_output", return_value=True), \
              mock.patch.object(speaker, "in_quiet", return_value=False), \
              mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe") as run:
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "+91 98765 43210"})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "+91 98765 43210", "important": True})
             assert not run.called
-            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Sansa"})
+            s.on_phone_notification({"appId": "net.whatsapp.WhatsApp", "title": "Sansa", "important": True})
             assert run.call_count == 1
-            s.on_phone_notification({"appId": "in.swiggy.ios", "title": "Your order"})
+            s.on_phone_notification({"appId": "in.swiggy.ios", "title": "Your order", "important": True})
             assert run.call_count == 1
-            s.on_phone_notification({"appId": "com.burbn.instagram", "title": "Arya"})
+            s.on_phone_notification({"appId": "com.burbn.instagram", "title": "Arya", "important": True})
             assert run.call_count == 2
             for c in run.call_args_list:
                 c.args[0].close()

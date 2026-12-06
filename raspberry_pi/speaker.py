@@ -441,6 +441,7 @@ IGNORED_APPS = {
 }
 NOTICE_GAP_S = 300      # one announcement per sender per 5 min; the next message after that opens a fresh window (a reaction counts apart from a message)
 _REACTION_RE = re.compile(r"^(reacted|liked|loved|laughed at|emphasized|disliked|questioned)\b", re.I)
+DIGEST_S = 300          # ordinary messages wait and come as one line per 5 min; "important" ones still speak at once
 NOTICE_GAP_STRANGER_S = 900   # someone who rarely writes: one announcement per 15 min
 BATTERY_LOW = 20
 BATTERY_CRITICAL = 10     # a second, firmer warning
@@ -610,6 +611,18 @@ _NOTICE_LINES = {
     ],
 }
 _notice_idx: dict[str, int] = {}
+
+
+def digest_line(senders: List[str], count: int, call_me: str = "") -> str:
+    """One line for several waiting messages: who and how many, never what."""
+    name = f", {call_me}" if call_me else ""
+    shown = senders[:3]
+    more = len(senders) - len(shown)
+    if more:
+        who = ", ".join(shown) + f" and {more} other{'s' if more > 1 else ''}"
+    else:
+        who = ", ".join(shown[:-1]) + " and " + shown[-1] if len(shown) > 1 else shown[0]
+    return f"{count} messages waiting{name}, from {who}."
 
 
 def notice_line(kind: str, sender: str, call_me: str = "") -> str:
@@ -1236,6 +1249,8 @@ class Speaker:
         self.emit: Optional[Emit] = None
         self.phone = None            # phone_link.link, set by run()
         self._notice_at: Dict[str, float] = {}   # last announce per sender
+        self._digest: Dict[str, str] = {}        # sender -> kind, waiting for the next digest line (insertion ordered)
+        self._digest_count = 0
         self._battery_warned = ""             # "", "low" or "critical": the last battery warning said
         self._call_task_at: Dict[str, float] = {}
         self._stats: Optional[Dict[str, dict]] = None   # who messages you (sender_rank), loaded on first use
@@ -2039,6 +2054,8 @@ class Speaker:
             return self._note(event, "silent", "not someone who messages you often")
         if not self._may_announce(event, settings):
             return
+        if not entry.get("important"):
+            return self._queue_digest(sender or "someone", announce_kind, event)
         # One announcement per sender per window, whatever they send. A regular
         # has the short window; a stranger waits longer. The next message after
         # the window opens a fresh one.
@@ -2051,6 +2068,27 @@ class Speaker:
             del self._notice_at[k]
         self._note(event, "announced")
         asyncio.run_coroutine_threadsafe(self._notice(announce_kind, {"what": announce_kind, "from": sender}, settings), self.loop)
+
+    def _queue_digest(self, sender: str, kind: str, event: str) -> None:
+        """Hold an ordinary message: the first one opens a DIGEST_S window, one line ends it."""
+        first = not self._digest
+        self._digest.setdefault(sender, kind)
+        self._digest_count += 1
+        self._note(event, "held", f"in the next digest, within {DIGEST_S // 60} min")
+        if first:
+            asyncio.run_coroutine_threadsafe(self._send_digest(), self.loop)
+
+    async def _send_digest(self) -> None:
+        await asyncio.sleep(DIGEST_S)
+        waiting, count = self._digest, self._digest_count
+        self._digest, self._digest_count = {}, 0
+        settings = get_settings()
+        if not waiting or not self._may_announce("message digest", settings):
+            return
+        if count == 1:
+            (who, kind), = waiting.items()
+            return await self._notice(kind, {"what": kind, "from": who}, settings)
+        await self.say(digest_line(list(waiting), count, settings.get("callMe", "")), "notice", meta={"kind": "digest"})
 
     async def _plan_aware(self, sender: str, message: str, settings: dict) -> None:
         """A saved contact's message that reads like a plan: a draft waits in Sage, and Herald
