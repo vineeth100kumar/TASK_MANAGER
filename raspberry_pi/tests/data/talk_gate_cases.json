@@ -1,0 +1,373 @@
+{
+ "_about": "Labelled tiny questions for talk_llm_bench.py and the Pi eval. The model only ever sees the text and the candidates.",
+ "confirm_intent": [
+  {
+   "text": "remind me to call mom tomorrow",
+   "intent": "remind",
+   "expect": "yes"
+  },
+  {
+   "text": "buy milk and eggs",
+   "intent": "add",
+   "expect": "yes"
+  },
+  {
+   "text": "lunch with Priya at one",
+   "intent": "event",
+   "expect": "yes"
+  },
+  {
+   "text": "note the wifi password is on the fridge",
+   "intent": "note",
+   "expect": "yes"
+  },
+  {
+   "text": "did my workout today",
+   "intent": "habit",
+   "expect": "yes"
+  },
+  {
+   "text": "mark call dentist done",
+   "intent": "complete",
+   "expect": "yes"
+  },
+  {
+   "text": "snooze the gym task",
+   "intent": "snooze",
+   "expect": "yes"
+  },
+  {
+   "text": "move report to Friday",
+   "intent": "move",
+   "expect": "yes"
+  },
+  {
+   "text": "pay rent on the first",
+   "intent": "add",
+   "expect": "yes"
+  },
+  {
+   "text": "remind me to water plants",
+   "intent": "remind",
+   "expect": "yes"
+  },
+  {
+   "text": "how is the weather today",
+   "intent": "add",
+   "expect": "no"
+  },
+  {
+   "text": "play some jazz",
+   "intent": "add",
+   "expect": "no"
+  },
+  {
+   "text": "what time is it",
+   "intent": "remind",
+   "expect": "no"
+  },
+  {
+   "text": "turn the lights warm",
+   "intent": "add",
+   "expect": "no"
+  },
+  {
+   "text": "uh never mind",
+   "intent": "note",
+   "expect": "no"
+  },
+  {
+   "text": "that was a good movie",
+   "intent": "add",
+   "expect": "no"
+  },
+  {
+   "text": "set a timer for ten minutes",
+   "intent": "event",
+   "expect": "no"
+  },
+  {
+   "text": "hello sage",
+   "intent": "remind",
+   "expect": "no"
+  },
+  {
+   "text": "I am so tired today",
+   "intent": "habit",
+   "expect": "no"
+  },
+  {
+   "text": "what is the capital of France",
+   "intent": "add",
+   "expect": "no"
+  }
+ ],
+ "pick_one": [
+  {
+   "text": "mark call mom done",
+   "options": [
+    "Call mom",
+    "Call dentist"
+   ],
+   "expect": 1
+  },
+  {
+   "text": "mark the dentist call done",
+   "options": [
+    "Call mom",
+    "Call dentist"
+   ],
+   "expect": 2
+  },
+  {
+   "text": "snooze quarterly report",
+   "options": [
+    "Quarterly report",
+    "Report to landlord"
+   ],
+   "expect": 1
+  },
+  {
+   "text": "snooze the landlord one",
+   "options": [
+    "Quarterly report",
+    "Report to landlord"
+   ],
+   "expect": 2
+  },
+  {
+   "text": "done the bank email",
+   "options": [
+    "Email Priya",
+    "Email the bank",
+    "Email newsletter draft"
+   ],
+   "expect": 2
+  },
+  {
+   "text": "done the newsletter email",
+   "options": [
+    "Email Priya",
+    "Email the bank",
+    "Email newsletter draft"
+   ],
+   "expect": 3
+  },
+  {
+   "text": "finish groceries budget",
+   "options": [
+    "Buy groceries",
+    "Groceries budget"
+   ],
+   "expect": 2
+  },
+  {
+   "text": "finish buying groceries",
+   "options": [
+    "Buy groceries",
+    "Groceries budget"
+   ],
+   "expect": 1
+  },
+  {
+   "text": "move gym to friday",
+   "options": [
+    "Gym session",
+    "Gym membership renewal"
+   ],
+   "expect": 1
+  },
+  {
+   "text": "move the gym renewal to friday",
+   "options": [
+    "Gym session",
+    "Gym membership renewal"
+   ],
+   "expect": 2
+  },
+  {
+   "text": "mark the pizza one done",
+   "options": [
+    "Call mom",
+    "Call dentist"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "snooze laundry",
+   "options": [
+    "Quarterly report",
+    "Report to landlord"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "done with taxes",
+   "options": [
+    "Email Priya",
+    "Email the bank",
+    "Email newsletter draft"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "finish the book",
+   "options": [
+    "Buy groceries",
+    "Groceries budget"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "move yoga to friday",
+   "options": [
+    "Gym session",
+    "Gym membership renewal"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "done fixing the car",
+   "options": [
+    "Call mom",
+    "Call dentist",
+    "Email Priya"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "snooze the dentist appointment",
+   "options": [
+    "Call mom",
+    "Email Priya"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "mark flight booked done",
+   "options": [
+    "Pay rent",
+    "Pay electricity bill"
+   ],
+   "expect": 0
+  },
+  {
+   "text": "done with pay rent",
+   "options": [
+    "Pay rent",
+    "Pay electricity bill"
+   ],
+   "expect": 1
+  },
+  {
+   "text": "done with the electricity",
+   "options": [
+    "Pay rent",
+    "Pay electricity bill"
+   ],
+   "expect": 2
+  }
+ ],
+ "am_pm": [
+  {
+   "text": "remind me to call mom at 7 in the morning",
+   "time": "07:00",
+   "expect": "am"
+  },
+  {
+   "text": "dinner with Sam at 8",
+   "time": "08:00",
+   "expect": "pm"
+  },
+  {
+   "text": "wake me at six",
+   "time": "06:00",
+   "expect": "am"
+  },
+  {
+   "text": "movie night at 9",
+   "time": "09:00",
+   "expect": "pm"
+  },
+  {
+   "text": "meeting at 3",
+   "time": "03:00",
+   "expect": "pm"
+  },
+  {
+   "text": "breakfast at 8",
+   "time": "08:00",
+   "expect": "am"
+  },
+  {
+   "text": "call the bank at 10",
+   "time": "10:00",
+   "expect": "am"
+  },
+  {
+   "text": "drinks at 7",
+   "time": "07:00",
+   "expect": "pm"
+  },
+  {
+   "text": "gym at 6",
+   "time": "06:00",
+   "expect": "am"
+  },
+  {
+   "text": "standup at 9",
+   "time": "09:00",
+   "expect": "am"
+  },
+  {
+   "text": "pick up kids at 4",
+   "time": "04:00",
+   "expect": "pm"
+  },
+  {
+   "text": "coffee at 10",
+   "time": "10:00",
+   "expect": "am"
+  },
+  {
+   "text": "doctor at 2",
+   "time": "02:00",
+   "expect": "pm"
+  },
+  {
+   "text": "flight at 5",
+   "time": "05:00",
+   "expect": "am"
+  },
+  {
+   "text": "supper at 7",
+   "time": "07:00",
+   "expect": "pm"
+  },
+  {
+   "text": "school bus at 7",
+   "time": "07:00",
+   "expect": "am"
+  },
+  {
+   "text": "lunch at 1",
+   "time": "01:00",
+   "expect": "pm"
+  },
+  {
+   "text": "tea at 5",
+   "time": "05:00",
+   "expect": "pm"
+  },
+  {
+   "text": "lab at 11",
+   "time": "11:00",
+   "expect": "am"
+  },
+  {
+   "text": "call mom at 12",
+   "time": "12:00",
+   "expect": "pm"
+  }
+ ]
+}
