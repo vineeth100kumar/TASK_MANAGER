@@ -31,6 +31,7 @@ async function call<T = any>(path: string, method = 'GET', body?: unknown): Prom
 
 export const understand = (text: string) => call<Understood>('/api/talk/understand', 'POST', { text });
 export const commit = (id: string, choice?: number) => call<Committed>('/api/talk/commit', 'POST', choice === undefined ? { id } : { id, choice });
+export const warm = () => call<{ llm: string; enabled: boolean }>('/api/talk/warm', 'POST', {});
 export const undo = (table: string, id: string) => call('/api/talk/undo', 'POST', { table, id });
 
 export const talkVoiceApi = {

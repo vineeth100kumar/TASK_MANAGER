@@ -393,5 +393,109 @@ class TalkTokenScope(unittest.TestCase):
             self.assertFalse({"token", "status", "state"} & set(body), body)
 
 
+class TalkGateWiring(unittest.TestCase):
+    """The small-model gate inside /understand: it only picks among what the rules made, never
+    runs on rules at 0.9 or more, and None from it leaves Phase 3's cards. Gate answers are faked."""
+    setUp = TalkCommands.setUp
+    wipe, post, understand, commit, rows, add, status_of = (TalkCommands.wipe, TalkCommands.post, TalkCommands.understand,
+                                                            TalkCommands.commit, TalkCommands.rows, TalkCommands.add,
+                                                            TalkCommands.status_of)
+
+    def gate(self, **answers):
+        import talk_gate
+        calls = {}
+        for name in ("pick_one", "confirm_intent", "am_pm"):
+            m = mock.patch.object(talk_gate, name, side_effect=lambda *a, _n=name: answers.get(_n))
+            calls[name] = m.start()
+            self.addCleanup(m.stop)
+        m = mock.patch.object(talk_gate, "available", return_value=True)
+        m.start()
+        self.addCleanup(m.stop)
+        return calls
+
+    def test_off_means_phase_3_cards_and_no_questions(self):
+        import talk_gate
+        self.add(title="Call mom")
+        self.add(title="Call dentist")
+        with mock.patch.dict(os.environ, {"SAGE_TALK_LLM": ""}), \
+                mock.patch.object(talk_gate.llama_helper, "ask", side_effect=AssertionError("asked")):
+            u = self.understand("mark call done")
+            self.assertEqual(u["card"]["kind"], "pick")
+            self.assertEqual(self.understand("tea at 5")["card"], None)
+
+    def test_a_tie_is_settled_by_the_model_and_patches_the_stored_command(self):
+        mom = self.add(title="Call mom")
+        dentist = self.add(title="Call dentist")
+        calls = self.gate(pick_one=2)
+        u = self.understand("mark call done")
+        labels = calls["pick_one"].call_args[0][1]
+        self.assertEqual(sorted(labels), ["Call dentist", "Call mom"])
+        chosen = {"Call mom": mom, "Call dentist": dentist}[labels[1]]
+        self.assertEqual(u["card"]["kind"], "confirm")         # a change still waits for a Yes
+        self.assertEqual(u["tier"], "change")
+        self.assertEqual(self.status_of(chosen["id"]), "todo")
+        self.assertTrue(self.commit(u["id"])["ok"])
+        self.assertEqual(self.status_of(chosen["id"]), "done")
+        other = mom if chosen is dentist else dentist
+        self.assertEqual(self.status_of(other["id"]), "todo")
+
+    def test_a_tie_with_no_sure_answer_stays_a_card(self):
+        self.add(title="Call mom")
+        self.add(title="Call dentist")
+        for answer in (None, 0):
+            self.gate(pick_one=answer)
+            self.assertEqual(self.understand("mark call done")["card"]["kind"], "pick")
+
+    def test_a_middling_score_is_asked_yes_or_no(self):
+        calls = self.gate(confirm_intent=False)
+        u = self.understand("remind me to call mom")           # a reminder with no time: 0.6
+        self.assertEqual(calls["confirm_intent"].call_count, 1)
+        self.assertEqual(u["card"]["kind"], "unsure")           # "no" becomes the card
+        self.assertEqual(u["card"]["options"][-1]["choice"], 0)
+        self.gate(confirm_intent=True)
+        u = self.understand("remind me to call mom")
+        self.assertIsNone(u["card"])
+        self.assertTrue(self.commit(u["id"])["ok"])
+        self.gate(confirm_intent=None)
+        self.assertIsNone(self.understand("remind me to call mom")["card"])   # unsure: as before
+
+    def test_a_bare_hour_the_model_agrees_on_is_unchanged(self):
+        self.gate(am_pm="am")                                   # the rules guess 07:00 too
+        u = self.understand("remind me to call mom tomorrow at 7")
+        self.assertIsNone(u["card"])
+        self.assertEqual(u["command"]["time"], "07:00")
+        self.assertEqual(self.commit(u["id"])["created"]["table"], "workItems")
+        self.gate(am_pm=None)
+        self.assertEqual(self.understand("remind me to call mom tomorrow at 7")["command"]["time"], "07:00")
+
+    def test_a_disagreeing_am_pm_becomes_a_card_and_writes_nothing_until_tapped(self):
+        self.gate(am_pm="pm")                                   # the rules guess 07:00, the model says 19:00
+        before = len(self.rows("workItems"))
+        u = self.understand("remind me to call mom tomorrow at 7")
+        self.assertEqual(u["command"]["time"], "07:00")         # the model changed nothing by itself
+        self.assertEqual(u["card"]["kind"], "unsure")
+        self.assertEqual([o["label"] for o in u["card"]["options"][:2]], ["7:00 AM", "7:00 PM"])
+        self.assertEqual(len(self.rows("workItems")), before)
+        self.assertFalse(self.commit(u["id"])["ok"])            # no tap, no write
+        self.assertEqual(len(self.rows("workItems")), before)
+        done = self.commit(u["id"], 2)
+        self.assertTrue(done["ok"])
+        self.assertEqual(len(self.rows("workItems")), before + 1)
+        self.assertEqual(sorted(r.get("dueTime") for r in self.rows("workItems"))[-1], "19:00")
+
+    def test_rules_at_90_or_more_are_never_asked(self):
+        calls = self.gate(confirm_intent=False, pick_one=1, am_pm="pm")
+        u = self.understand("note: idea for the reel")        # 0.92
+        self.assertIsNone(u["card"])
+        self.assertEqual(u["command"]["engine"], "rules")
+        self.add(title="Call mom")
+        self.understand("mark call mom done")                   # one clear match, 0.95
+        self.assertEqual([c.call_count for c in calls.values()], [0, 0, 0])
+
+    def test_no_cloud_ai_is_reached(self):
+        self.gate(confirm_intent=True)
+        self.understand("remind me to call mom")                # setUp makes any ask_llm or Groq call raise
+
+
 if __name__ == "__main__":
     unittest.main()

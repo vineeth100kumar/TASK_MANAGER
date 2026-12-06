@@ -178,3 +178,19 @@ def transcribe(wav_bytes: bytes) -> str:
     if kind != "ok":
         raise LocalSTTError(f"Local voice failed: {value}", 502)
     return value
+
+
+def warm() -> None:
+    """Start the worker in the background so the model loads before the first clip. Never raises."""
+    def go() -> None:
+        global _last
+        with _lock:
+            try:
+                if _proc is None or not _proc.is_alive():
+                    _stop()
+                    _start()
+                _last = time.monotonic()
+                _arm_idle_timer()
+            except LocalSTTError:
+                pass
+    threading.Thread(target=go, daemon=True, name="stt-warm").start()
