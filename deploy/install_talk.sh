@@ -10,13 +10,10 @@
 set -u
 REPO="${1:?usage: install_talk.sh REPO}"
 VENV="$REPO/raspberry_pi/venv"
-ENV_FILE=/etc/sage/sage.env
 
-# model_dir() falls back to the folder of the database Sage uses.
-if [ -z "${SAGE_DB_PATH:-}" ] && [ -r "$ENV_FILE" ]; then
-  SAGE_DB_PATH="$(grep '^SAGE_DB_PATH=' "$ENV_FILE" | cut -d= -f2-)"
-  export SAGE_DB_PATH
-fi
+# model_dir() falls back to the folder of the database Sage uses. /etc/sage/sage.env is
+# root-only, so install_pi.sh passes SAGE_DB_PATH in the environment.
+[ -z "${SAGE_DB_PATH:-}" ] || export SAGE_DB_PATH
 
 "$VENV/bin/pip" install -q --index-url https://pypi.org/simple faster-whisper \
   || { echo "faster-whisper didn't install."; exit 1; }

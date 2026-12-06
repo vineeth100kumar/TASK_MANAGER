@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import multiprocessing
 import os
+import struct
 import threading
 import time
 import wave
@@ -18,7 +19,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 MAX_SECONDS = 20.0
-CALL_TIMEOUT_S = 120.0       # a cold model load plus the clip
+CALL_TIMEOUT_S = 120.0       # the first clip: a cold model load plus the clip
+WARM_TIMEOUT_S = 20.0        # once a clip has succeeded the model is loaded
 PROMPT = "Sage."             # same one-word hint as voice_stt.PROMPT (no example commands)
 
 
@@ -62,7 +64,7 @@ def clip_seconds(wav: bytes) -> float:
     try:
         with wave.open(io.BytesIO(wav)) as w:
             return w.getnframes() / float(w.getframerate() or 1)
-    except (wave.Error, EOFError):
+    except (wave.Error, EOFError, struct.error):
         raise LocalSTTError("Local voice needs a WAV clip.", 415)
 
 
@@ -91,6 +93,7 @@ _proc: Any = None
 _conn: Any = None
 _last = 0.0
 _timer: Optional[threading.Timer] = None
+_warm = False   # a clip has succeeded on the current worker
 
 
 def _start() -> None:
@@ -106,10 +109,14 @@ def _start() -> None:
 
 
 def _stop() -> None:
-    global _proc, _conn
+    global _proc, _conn, _warm
+    _warm = False
     if _proc is not None:
         _proc.terminate()
         _proc.join(5)
+        if _proc.is_alive():
+            _proc.kill()
+            _proc.join()
     if _conn is not None:
         _conn.close()
     _proc = _conn = None
@@ -135,7 +142,7 @@ def _arm_idle_timer() -> None:
 
 def transcribe(wav_bytes: bytes) -> str:
     """The words in one WAV clip, "" for none. Blocks; call it from a thread."""
-    global _last
+    global _last, _warm
     if clip_seconds(wav_bytes) > MAX_SECONDS:
         raise LocalSTTError("That clip is too long.", 413)
     with _lock:
@@ -145,13 +152,14 @@ def transcribe(wav_bytes: bytes) -> str:
         _last = time.monotonic()
         try:
             _conn.send_bytes(wav_bytes)
-            if not _conn.poll(CALL_TIMEOUT_S):
+            if not _conn.poll(WARM_TIMEOUT_S if _warm else CALL_TIMEOUT_S):
                 raise TimeoutError
             kind, value = _conn.recv()
         except (TimeoutError, EOFError, OSError):
             _stop()
             raise LocalSTTError("Local voice didn't answer. Is faster-whisper installed? Run: sudo deploy/install_pi.sh --only talk", 502)
         _last = time.monotonic()
+        _warm = kind == "ok"
         _arm_idle_timer()
     if kind != "ok":
         raise LocalSTTError(f"Local voice failed: {value}", 502)

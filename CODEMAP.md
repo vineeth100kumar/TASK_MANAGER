@@ -281,7 +281,7 @@ needs adding there and in `db.ts`.
 | `deploy/systemd/` | `sage.service`, `lumo.service`, `lumo-obex.service`, tunnel and autosync units |
 | `deploy/setup_tunnel.sh`, `cloudflared/` | Cloudflare tunnel |
 | `deploy/set_access_password.sh`, `claude_access.sh` | Outside-access password; Claude token and MCP address |
-| `deploy/install_depth.sh`, `install_reels.sh`, `install_talk.sh` | Optional depth-face, reel and local speech-to-text (`--only talk`) packages |
+| `deploy/install_depth.sh`, `install_reels.sh`, `install_talk.sh` | Optional depth-face, reel and local speech-to-text packages (opt-in: not in a default run, only `--only talk`) |
 | `deploy/tune_pi_storage.sh`, `migrate_data_to_card.sh` | SD card data and storage tuning |
 | `deploy/alsa/`, `update_server.py`, `update-screen.html` | Surround config; update page while the server swaps |
 

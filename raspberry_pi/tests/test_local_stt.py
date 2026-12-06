@@ -100,6 +100,48 @@ class LocalSTTTests(unittest.TestCase):
         local_stt.transcribe(wav(1))          # the next clip starts a new one
         self.assertEqual(self.starts, 2)
 
+    def test_truncated_header_is_415(self):
+        with self.assertRaises(local_stt.LocalSTTError) as cm:
+            local_stt.clip_seconds(wav(1)[:30] + b"\0" * 4)
+        self.assertEqual(cm.exception.status, 415)
+
+    def test_timeout_kills_worker_and_next_clip_starts_fresh(self):
+        killed = []
+        stuck = {"on": True}
+        self.conn.poll = lambda t: (killed.append(("poll", t)), not stuck["on"])[1]
+        with self.assertRaises(local_stt.LocalSTTError):
+            local_stt.transcribe(wav(1))
+        self.assertEqual(killed[0], ("poll", local_stt.CALL_TIMEOUT_S))    # cold
+        self.assertIsNone(local_stt._proc)
+        stuck["on"] = False
+        local_stt.transcribe(wav(1))
+        self.assertEqual(self.starts, 2)
+        stuck["on"] = True
+        with self.assertRaises(local_stt.LocalSTTError):
+            local_stt.transcribe(wav(1))
+        self.assertEqual(killed[-1], ("poll", local_stt.WARM_TIMEOUT_S))   # warm
+
+    def test_stop_kills_a_worker_that_ignores_terminate(self):
+        class Stubborn(FakeProc):
+            killed = False
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                self.killed, self.stopped = True, True
+
+        proc = Stubborn()
+        local_stt._proc, local_stt._conn = proc, self.conn
+        local_stt._stop()
+        self.assertTrue(proc.killed)
+
+    def test_crashed_worker_restarts(self):
+        local_stt.transcribe(wav(1))
+        local_stt._proc.stopped = True        # is_alive() now False
+        local_stt.transcribe(wav(1))
+        self.assertEqual(self.starts, 2)
+
     def test_worker_error_is_reported(self):
         self.conn.answer = ("err", "RuntimeError")
         with self.assertRaises(local_stt.LocalSTTError):
@@ -150,11 +192,12 @@ class EngineSwitchTests(unittest.TestCase):
         self.assertEqual(cm.exception.status, 413)
 
     def test_off_by_default_keeps_groq(self):
-        os.environ.pop("SAGE_TALK_LOCAL_ONLY", None)
-        self.assertFalse(voice_stt.local_only())
-        with mock.patch.object(local_stt, "transcribe") as t, mock.patch("canvas_thinker.groq_key", return_value=""):
-            with self.assertRaises(voice_stt.VoiceError) as cm:
-                asyncio.run(voice_stt.transcribe(self.AUDIO, "audio/wav", 2.0, False))
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SAGE_TALK_LOCAL_ONLY", None)
+            self.assertFalse(voice_stt.local_only())
+            with mock.patch.object(local_stt, "transcribe") as t, mock.patch("canvas_thinker.groq_key", return_value=""):
+                with self.assertRaises(voice_stt.VoiceError) as cm:
+                    asyncio.run(voice_stt.transcribe(self.AUDIO, "audio/wav", 2.0, False))
         self.assertIn("Groq key", str(cm.exception))
         t.assert_not_called()
 
