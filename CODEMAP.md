@@ -297,7 +297,7 @@ needs adding there and in `db.ts`.
 | Today or Inbox contents | `src/utils/taskLists.ts`, `views/DashboardView.tsx`, `InboxView.tsx` |
 | Quick-add wording | `src/utils/quickAddParser.ts` and `raspberry_pi/quick_add.py` (tests in both) |
 | A notification's timing or text | `raspberry_pi/notifier.py` |
-| What Herald says (Groq writes welcome, goodbye and briefing lines in an honest Alfred/Jarvis voice; notification lines come only from local templates and never go to Groq; leaving counts after `SAGE_LEAVE_HOLD_SECONDS`, default 180) | `raspberry_pi/speaker.py`, `herald_extras.py`, `herald_journal.py` |
+| What Herald says (Groq writes welcome, goodbye and briefing lines in an honest Alfred/Jarvis voice; notification lines come only from local templates and never go to Groq; ordinary messages are held and said as one digest line per `DIGEST_S` (300 s), only phone-`important` ones speak at once; leaving counts after `SAGE_LEAVE_HOLD_SECONDS`, default 180) | `raspberry_pi/speaker.py`, `herald_extras.py`, `herald_journal.py` |
 | A new API route | `db_server.py` or a module's `router`, then a client in `src/services/` |
 | A Settings tab | `src/components/modals/SettingsModal.tsx` |
 | A new view | `App.tsx`, `views/lazyViews.tsx`, `layout/Sidebar.tsx`, `MobileTabBar.tsx` |
