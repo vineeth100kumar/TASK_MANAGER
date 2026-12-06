@@ -252,6 +252,27 @@ class ArrivalTests(unittest.TestCase):
         w.update(True, False, 100, last_seen=100)
         self.assertFalse(w.update(True, True, 100 + 5 * 60))
 
+    def test_a_flap_inside_the_hold_is_not_a_trip(self):
+        w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180)
+        w.update(True, True, 0)
+        w.update(True, False, 100, last_seen=100)
+        self.assertFalse(w.just_left)
+        w.update(True, False, 250, last_seen=100)
+        self.assertFalse(w.just_left)
+        w.update(True, True, 260)                      # back inside the hold: it never left
+        self.assertFalse(w.returned)
+        self.assertFalse(w.rejoined)
+
+    def test_leaving_counts_once_the_hold_is_up(self):
+        w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180)
+        w.update(True, True, 0)
+        w.update(True, False, 100, last_seen=90)
+        self.assertFalse(w.just_left)
+        w.update(True, False, 281, last_seen=90)
+        self.assertTrue(w.just_left)
+        w.update(True, True, 90 + 3600)
+        self.assertEqual(w.away_s, 3600 + 0)           # measured from when it was last seen
+
     def test_arrival_welcomes_once_and_sets_chill(self):
         life_mode.update_settings({"mode": "work"})
         entry = life_mode.record_arrival(1000)

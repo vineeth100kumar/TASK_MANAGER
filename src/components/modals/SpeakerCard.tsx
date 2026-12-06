@@ -9,6 +9,7 @@ import { useSpeaker, type SpeakerSettings, type SurroundMode, type LatencyMode }
 import type { BluetoothDevice } from '../../services/bluetooth';
 import { useToast } from '../../context/ToastContext';
 import { PresenceCard } from './PresenceCard';
+import { PlansCard } from './PlansCard';
 
 const card = 'p-5 rounded-2xl bg-gray-50 dark:bg-white/5 border border-black/5 dark:border-white/5 space-y-4';
 const smallButton = 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-white/10 border border-black/10 dark:border-white/10 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/15 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap';
@@ -151,6 +152,9 @@ export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
             hint="Only the sender, never the subject or the email itself." />
           <Switch on={set.announceMessages !== false} onChange={on => save({ announceMessages: on })} label="Herald: announce other messages"
             hint="Instagram, Telegram, iMessage, Messenger and others. Only who, never what." />
+          <Switch on={set.planAware !== false} onChange={on => save({ planAware: on })} label="Herald: spot plans in my messages"
+            hint="A saved contact's message like 'come at 5pm?' becomes a reminder you can add or dismiss. Names, numbers and amounts are blanked before the AI sees it; only the plain words go." />
+          <PlansCard />
           <Switch on={set.announceBattery !== false} onChange={on => save({ announceBattery: on })} label="Herald: tell me when my phone battery is low"
             hint="At 20% or below, again at 10%, then once more after it has charged past 30%." />
           <Switch on={set.callBackTasks !== false} onChange={on => save({ callBackTasks: on })} label="Herald: missed call becomes a call-back task"
