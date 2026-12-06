@@ -7,11 +7,14 @@ turns it into text with Groq's Whisper, keeping inside Groq's free limits:
 day. Groq bills at least 10 seconds for any clip, so a clip counts as that.
 The always-listening mode gets a smaller share of the day than a tap, so a TV
 in the room can't use up the budget a tap needs.
+With SAGE_TALK_LOCAL_ONLY on, the Pi does it instead (local_stt.py) and Groq is never called.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 import re
 import time
 from collections import deque
@@ -105,6 +108,11 @@ class VoiceError(Exception):
         self.status = status
 
 
+def local_only() -> bool:
+    """SAGE_TALK_LOCAL_ONLY on: speech is turned into text on the Pi (local_stt), never sent to Groq."""
+    return os.environ.get("SAGE_TALK_LOCAL_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def pick_text(data: Dict[str, Any]) -> str:
     """The words from a verbose_json answer, minus segments Whisper isn't sure are speech."""
     segments = data.get("segments") or []
@@ -116,12 +124,19 @@ def pick_text(data: Dict[str, Any]) -> str:
 
 
 async def transcribe(audio: bytes, content_type: str, seconds: float, wake: bool, lang: str = "en") -> str:
-    import canvas_thinker
-    import httpx
     if not audio or len(audio) < 1000:
         return ""
     if len(audio) > MAX_BYTES:
         raise VoiceError("That clip is too long.", 413)
+    if local_only():
+        import local_stt
+        try:
+            text = await asyncio.to_thread(local_stt.transcribe, audio)
+        except local_stt.LocalSTTError as e:
+            raise VoiceError(str(e), e.status)
+        return "" if is_noise(text) else text
+    import canvas_thinker
+    import httpx
     key = canvas_thinker.groq_key()
     if not key:
         raise VoiceError("Add a Groq key in Settings to use voice commands.", 400)
