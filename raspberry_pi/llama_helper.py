@@ -62,7 +62,7 @@ def _now() -> float:
 
 
 def enabled() -> bool:
-    return os.environ.get("SAGE_TALK_LLM", "").strip().lower() in ("1", "true", "yes", "on")
+    return any(os.environ.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in ("SAGE_TALK_LLM", "SAGE_BRAIN"))
 
 
 def model_path() -> Path:
@@ -213,7 +213,7 @@ def start() -> str:
             import lowprio
             _proc = subprocess.Popen(
                 [binary, "-m", str(model_path()), "--host", "127.0.0.1", "--port", str(_port),
-                 "-c", "512", "-t", "3", "-np", "1"],
+                 "-c", os.environ.get("SAGE_LLM_CTX", "512").strip() or "512", "-t", "3", "-np", "1"],
                 env={**os.environ, "LLAMA_API_KEY": _token},       # llama-server reads its key from here
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 preexec_fn=lambda: lowprio.lower(10))
