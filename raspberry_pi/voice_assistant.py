@@ -426,6 +426,18 @@ def _from_pct(v: int) -> int:
     return round(v * 100 / 255)
 
 
+async def _phone_play() -> bool:
+    """Play on the iPhone's own player (AMS) when it has a song or app up. True if sent."""
+    try:
+        from phone_link import link
+    except Exception:
+        return False
+    m = link.media or {}
+    if not (m.get("title") or m.get("app")):
+        return False
+    return await link.send_command("play")
+
+
 async def execute(cmd: dict) -> dict:
     """Do a checked intent. Returns {say, ...}; raises nothing the caller can't show."""
     name = cmd["intent"]
@@ -463,7 +475,20 @@ async def execute(cmd: dict) -> dict:
             if action in ("shuffle_on", "shuffle_off"):
                 await spotify.connect.shuffle(action == "shuffle_on")
                 return {"say": "Shuffle is on" if action == "shuffle_on" else "Shuffle is off"}
+            if action in ("play", "next", "previous"):
+                has_session = bool(((spotify.now_playing(spotify.connect.state) or {}).get("track") or {}).get("name"))
+                if action == "play" and not (spotify.connect.ready and has_session) and await _phone_play():
+                    return {"say": "Playing on your phone"}
+                if not spotify.connect.ready:
+                    return {"say": "Spotify isn't running on Sage yet, sir.", "ok": False}
             await spotify.connect.control({"play": "resume", "pause": "pause", "next": "next", "previous": "prev"}[action])
+            if action == "play":
+                for _ in range(10):           # up to ~3 s for Spotify to report playing
+                    await asyncio.sleep(0.3)
+                    if (spotify.now_playing(spotify.connect.state) or {}).get("playing"):
+                        break
+                else:
+                    return {"say": "I sent play but nothing started. Start a song in the Spotify app on Sage once, then I can resume it.", "ok": False, "answer": True}
         except RuntimeError as e:
             return {"say": f"The music isn't ready, sir: {e}", "ok": False, "answer": True}
         return {"say": {"play": "Music resumed", "pause": "Music paused", "next": "Skipping to the next song", "previous": "Back to the previous song"}[action]}
