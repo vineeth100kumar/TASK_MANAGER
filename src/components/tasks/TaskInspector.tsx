@@ -58,6 +58,7 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
   const [loading, setLoading] = useState(true);
 
   const [editTitle, setEditTitle] = useState('');
+  const titleFocused = useRef(false);
   const [editDesc, setEditDesc] = useState('');
   const [commentText, setCommentText] = useState('');
   const [newSubtask, setNewSubtask] = useState('');
@@ -108,8 +109,9 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
       setTask(t);
       setProjects(pList);
       setAreas(aList);
+      // Later loads pick up outside title changes (Sage tidy, other devices) unless the title is being edited.
+      if (isInitial || !titleFocused.current) setEditTitle(t.title);
       if (isInitial) {
-        setEditTitle(t.title);
         setEditDesc(t.description || '');
       }
       api.workItems.allTags().then(tags => setPopularTags(tags.map(t => t.tag))).catch(() => {});
@@ -273,7 +275,7 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
         <div className="flex-1 overflow-y-auto custom-scrollbar">
           <div className="px-5 md:px-8 pt-6 pb-6">
              <textarea className="w-full bg-transparent text-2xl md:text-3xl font-bold resize-none outline-none border-none text-gray-900 dark:text-white leading-tight placeholder-gray-300 dark:placeholder-gray-700 hover:bg-gray-50 dark:hover:bg-white/5 focus:bg-gray-50 dark:focus:bg-white/5 rounded-2xl p-2 -ml-2 transition-colors"
-                value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onBlur={submitTitle} rows={1} style={{ fieldSizing: 'content' } as React.CSSProperties} placeholder="Item Title" />
+                value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onFocus={() => { titleFocused.current = true; }} onBlur={() => { titleFocused.current = false; submitTitle(); }} rows={1} style={{ fieldSizing: 'content' } as React.CSSProperties} placeholder="Item Title" />
               {task.titleOriginal && (
                 <div className="text-[12px] text-gray-400 mt-1 ml-0.5">
                   Tidied by Sage · <button type="button" onClick={handleUntidy} className="hover:underline font-semibold" title={`Put back "${task.titleOriginal}"`}>Undo</button>

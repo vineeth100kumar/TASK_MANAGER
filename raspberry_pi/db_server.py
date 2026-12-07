@@ -824,6 +824,7 @@ async def startup_event():
     _background(life_mode.run(events.broadcast))
     _background(speaker.speaker.run(events.broadcast, phone_link.link))
     _background(spotify.connect.run(events.broadcast, speaker.speaker))
+    brain_tidy.attach(asyncio.get_running_loop(), events.broadcast)  # tidied titles reach open pages
     room_music.room.attach(asyncio.get_running_loop(), spotify.connect, speaker.speaker, spotify.get_settings)
     _background(drop.run())
     _background(social.run())

@@ -27,7 +27,7 @@ class Rule(unittest.TestCase):
             self.assertTrue(brain_tidy.looks_rushed(t), t)
 
     def test_not_rushed(self):
-        for t in ("Call the dentist", "", "   ", "buy milk eggs bread and butter now", "1234", "Plan Q3 budget review meeting today"):
+        for t in ("Call the dentist", "", "   ", "buy milk eggs bread and butter now", "1234", "Plan Q3 budget review meeting today", "Gym", "Try Yoga", "Why Fly"):
             self.assertFalse(brain_tidy.looks_rushed(t), t)
 
 

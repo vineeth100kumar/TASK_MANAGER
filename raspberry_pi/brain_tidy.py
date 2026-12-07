@@ -33,7 +33,8 @@ def looks_rushed(title: object) -> bool:
     low = [w.lower().strip(".,;:!?()\"'") for w in words]
     if any(w in _SHORTHAND for w in low):
         return True
-    if any(len(w) >= 3 and w.isalpha() and not (set(w) & _VOWELS) for w in low):
+    # A 3-letter word with y ("gym", "try", "why") is a real word; "grcy" and "mtg" are shorthand.
+    if any(len(w) >= 3 and w.isalpha() and not (set(w) & _VOWELS) and (len(w) >= 4 or "y" not in w) for w in low):
         return True
     text = " ".join(words)
     return any(c.isalpha() for c in text) and text == text.lower()
@@ -90,6 +91,14 @@ def check(facts: dict, out: dict) -> tuple:
     return True, ""
 
 
+_announce = None  # (loop, broadcast) from db_server at startup, so open pages refresh like other Pi writes
+
+
+def attach(loop, broadcast) -> None:
+    global _announce
+    _announce = (loop, broadcast)
+
+
 class _Skip(Exception):
     pass
 
@@ -108,9 +117,14 @@ def apply(facts: dict, out: dict) -> None:
         item["title"] = new
 
     try:
-        item_actions.update_item(facts["id"], change, SOURCE, "brain-tidy")
+        saved = item_actions.update_item(facts["id"], change, SOURCE, "brain-tidy")
     except _Skip:
         print("brain: tidy skipped, item changed", flush=True)
+        return
+    if saved and _announce:
+        import asyncio
+        loop, broadcast = _announce
+        asyncio.run_coroutine_threadsafe(broadcast(item_actions.change_event(saved[1], facts["id"], SOURCE)), loop)
 
 
 def untidy(item: dict) -> None:
