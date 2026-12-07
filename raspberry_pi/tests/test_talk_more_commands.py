@@ -8,6 +8,7 @@ import asyncio
 import datetime
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -269,6 +270,103 @@ class Herald(Base):
             r = self.run_commit("what's left for today")
         self.assertTrue(r["ok"])
         self.assertFalse(r["spoken"])
+
+
+class Announce(Base):
+    """After a timer or alarm Talk made: Groq's short confirmation (2 s cap), scheduled on the speaker loop."""
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        import speaker
+        self.sp = speaker
+        self.loop = asyncio.new_event_loop()
+        t = threading.Thread(target=self.loop.run_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (self.loop.call_soon_threadsafe(self.loop.stop), t.join(), self.loop.close()))
+        self.phone = mock.Mock(available=True, home=True)
+        self.output = True
+        self.said = []
+        self.done = threading.Event()
+
+        async def say(text, kind, *a, **k):
+            self.said.append(text)
+            self.done.set()
+        for p in (mock.patch.object(speaker.speaker, "loop", self.loop),
+                  mock.patch.object(speaker.speaker, "say", say),
+                  mock.patch.object(speaker.speaker, "phone", self.phone),
+                  mock.patch.object(speaker, "has_output", lambda s: self.output),
+                  mock.patch.object(speaker, "in_quiet", return_value=False),
+                  mock.patch.object(speaker, "get_settings", return_value={**speaker.get_settings(), "witty": True, "callMe": "sir"}),
+                  mock.patch.dict("os.environ", {"SAGE_TALK_SPEAK": "1"})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.groq = mock.AsyncMock(return_value="On it, sir. 10 minutes.")
+        p = mock.patch.object(speaker.speaker, "_ai_line", self.groq)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def timer(self, **body):
+        body = {"action": "start", "seconds": 600, **body}
+        with mock.patch("desk.run.running", return_value=True), mock.patch("desk.run.timer", new=mock.AsyncMock()), \
+                mock.patch.object(base.db_server.desk, "ENABLED", True):
+            return base.client.post("/api/talk/timer", json=body)
+
+    def test_timer_at_home_says_one_groq_line(self):
+        r = self.timer()
+        self.assertEqual(r.json(), {"success": True})
+        self.assertTrue(self.done.wait(3))
+        self.assertEqual(self.said, ["On it, sir. 10 minutes."])
+        self.assertEqual(self.groq.await_args.args[0]["what"], "timer set for 10 minutes")
+
+    def test_alarm_what(self):
+        with mock.patch.object(base.talk_api, "herald_announce") as ann:
+            base.client.post("/api/talk/alarm", json={"time": "07:30", "days": [], "label": "Wake", "enabled": True})
+        ann.assert_called_once_with("alarm set for 7:30 AM")
+
+    def test_silent_cases(self):
+        cases = {"away": lambda: setattr(self.phone, "home", False), "no speaker": lambda: setattr(self, "output", False),
+                 "flag off": lambda: os.environ.update(SAGE_TALK_SPEAK="0"),
+                 "quiet": lambda: self.sp.in_quiet.configure_mock(return_value=True)}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.phone.home, self.output = True, True
+                os.environ["SAGE_TALK_SPEAK"] = "1"
+                self.sp.in_quiet.configure_mock(return_value=False)
+                change()
+                self.assertFalse(base.talk_api.herald_announce("timer set for 10 minutes"))
+                self.assertEqual(self.said, [])
+
+    def test_cancel_and_pause_say_nothing(self):
+        with mock.patch.object(base.talk_api, "herald_announce") as ann:
+            self.timer(action="cancel", seconds=0)
+            self.timer(action="pause", seconds=0)
+        ann.assert_not_called()
+
+    def test_slow_groq_gives_the_curated_line_within_two_seconds(self):
+        async def slow(*a, **k):
+            await asyncio.sleep(30)
+        self.groq.side_effect = slow
+        with mock.patch.object(base.talk_api, "ANNOUNCE_AI_S", 0.2):
+            start = time.time()
+            self.assertTrue(base.talk_api.herald_announce("timer set for 10 minutes"))
+            self.assertTrue(self.done.wait(3))
+        self.assertLess(time.time() - start, 2)
+        self.assertIn("10 minutes", self.said[0])
+
+    def test_the_cap_is_two_seconds(self):
+        self.assertEqual(base.talk_api.ANNOUNCE_AI_S, 2.0)
+
+    def test_what_has_no_titles(self):
+        self.add(title="Secret plan", dueDate=TODAY, isHidden=True)
+        self.timer()
+        self.assertTrue(self.done.wait(3))
+        self.assertNotIn("Secret plan", self.groq.await_args.args[0]["what"])
+
+    def test_span_words(self):
+        w = base.talk_api.span_words
+        self.assertEqual((w(600), w(90), w(3600), w(1), w(5400)),
+                         ("10 minutes", "1 minute and 30 seconds", "1 hour", "1 second", "1 hour and 30 minutes"))
 
 
 if __name__ == "__main__":

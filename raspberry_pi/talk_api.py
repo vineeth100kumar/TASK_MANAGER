@@ -443,6 +443,34 @@ def herald_speak(text: str, hidden: Optional[bool] = None) -> bool:
         return False
 
 
+ANNOUNCE_AI_S = 2.0              # Groq gets this long to word a confirmation, then the curated line is said
+
+
+def span_words(seconds: int) -> str:
+    """90 -> "1 minute and 30 seconds"."""
+    seconds = max(0, int(seconds))
+    parts = [(seconds // 3600, "hour"), (seconds % 3600 // 60, "minute"), (seconds % 60, "second")]
+    words = [f"{n} {u}{'' if n == 1 else 's'}" for n, u in parts if n]
+    return " and ".join(words) or "0 seconds"
+
+
+def herald_announce(what: str) -> bool:
+    """After a Talk command worked: Groq words a short confirmation ("On it, sir. Ten minutes."), said
+    when SAGE_TALK_SPEAK is on, a speaker is set up, you're home and it isn't quiet hours. Groq has
+    ANNOUNCE_AI_S seconds, then the curated line. Scheduled on the speaker's loop; returns at once, never raises.
+    `what` is built by the caller from numbers only (timers, alarms): never an item title."""
+    try:
+        import speaker
+        loop = speaker.speaker.loop
+        if not what or not loop or not speak_enabled() or not _herald_ready():
+            return False
+        asyncio.run_coroutine_threadsafe(speaker.speaker.announce_command(what, ai_timeout=ANNOUNCE_AI_S), loop)
+        return True
+    except Exception as e:
+        log.warning("Herald announce failed: %s", e)
+        return False
+
+
 async def commit(id_: str, choice: Optional[int]) -> dict:
     """Run the stored command. Never reads the words again."""
     import voice_assistant

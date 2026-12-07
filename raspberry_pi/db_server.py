@@ -2704,7 +2704,11 @@ async def talk_alarms():
 
 @app.post("/api/talk/alarm")
 async def talk_alarm_create(spec: Dict[str, Any]):
-    return await desk_alarm_create(spec)
+    res = await desk_alarm_create(spec)
+    time = (res.get("alarm") or {}).get("time")
+    if time:
+        talk_api.herald_announce(f"alarm set for {talk_api._clock12(time)}")
+    return res
 
 
 @app.put("/api/talk/alarm/{alarm_id}")
@@ -2720,6 +2724,9 @@ async def talk_alarm_delete(alarm_id: str):
 @app.post("/api/talk/timer")
 async def talk_timer(req: DeskAction):
     await desk_timer(req)
+    if req.action in ("start", "add") and req.seconds > 0:
+        talk_api.herald_announce(f"timer set for {talk_api.span_words(req.seconds)}" if req.action == "start"
+                                 else f"{talk_api.span_words(req.seconds)} added to the timer")
     return {"success": True}
 
 

@@ -2200,15 +2200,19 @@ class Speaker:
         await self.say(text or notice_line(kind, who, call_me), "notice",
                        meta={"kind": kind, "who": who} if not kind.startswith("battery") else None)
 
-    async def announce_command(self, what: str) -> str:
+    async def announce_command(self, what: str, ai_timeout: Optional[float] = None) -> str:
         """Confirm a spoken command that has been carried out ("alarm set for 6:30
         AM"): Groq phrases it as Alfred or Jarvis would, a curated line if Groq
-        is unavailable. Said even in quiet hours, as it was asked for."""
+        is unavailable (or, with `ai_timeout`, not ready in that many seconds).
+        Said even in quiet hours, as it was asked for."""
         settings = get_settings()
         call_me = settings.get("callMe", "")
         text = ""
         if settings.get("witty", True):
-            text = await self._ai_line({"what": what, "name": call_me}, COMMAND_PROMPT)
+            try:
+                text = await asyncio.wait_for(self._ai_line({"what": what, "name": call_me}, COMMAND_PROMPT), ai_timeout)
+            except asyncio.TimeoutError:
+                text = ""
             if text and not command_line_ok(text, what):
                 text = ""
         text = text or command_line(what, call_me)
