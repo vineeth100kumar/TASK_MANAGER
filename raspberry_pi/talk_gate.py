@@ -28,7 +28,7 @@ _INTENT_WORDS = {"add": "a new task", "remind": "a reminder", "event": "a calend
 
 
 def available() -> bool:
-    return llama_helper.enabled()
+    return llama_helper.talk_enabled()
 
 
 def _chat(question: str) -> str:

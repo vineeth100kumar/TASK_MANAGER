@@ -61,6 +61,11 @@ def _now() -> float:
     return time.monotonic()
 
 
+def talk_enabled() -> bool:
+    """Talk's own switch: SAGE_BRAIN alone runs the server for the brain but leaves Talk's gate off."""
+    return os.environ.get("SAGE_TALK_LLM", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def enabled() -> bool:
     return any(os.environ.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in ("SAGE_TALK_LLM", "SAGE_BRAIN"))
 
