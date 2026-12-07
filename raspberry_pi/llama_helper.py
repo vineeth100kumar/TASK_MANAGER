@@ -269,8 +269,11 @@ def ask(body: dict, timeout: Optional[float] = None) -> Optional[dict]:
     if not enabled():
         return None
     limit = timeout_s() if timeout is None else timeout
+    t0 = time.monotonic()
     if not _ask_lock.acquire(timeout=-1 if timeout is None else limit):
         return None
+    if timeout is not None:                 # one budget for lock wait + HTTP, not one each
+        limit = max(0.05, limit - (time.monotonic() - t0))
     try:
         with _lock:
             _forget_dead_locked()
