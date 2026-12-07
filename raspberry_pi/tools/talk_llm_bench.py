@@ -21,8 +21,8 @@ _last = {}
 _real_ask = llama_helper.ask
 
 
-def _spy(body):
-    _last["out"] = _real_ask(body)
+def _spy(body, timeout=None):
+    _last["out"] = _real_ask(body, timeout)
     return _last["out"]
 
 
