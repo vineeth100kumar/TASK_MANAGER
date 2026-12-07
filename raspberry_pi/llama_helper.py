@@ -260,13 +260,21 @@ def warm() -> None:
         threading.Thread(target=start, daemon=True, name="llama-warm").start()
 
 
-def ask(body: dict) -> Optional[dict]:
+def ask(body: dict, timeout: Optional[float] = None) -> Optional[dict]:
     """POST one /completion request. None when the server isn't ready (it is started for next time),
-    or the request failed or timed out (counted for the breaker)."""
+    or the request failed or timed out (counted for the breaker). `timeout` (seconds, default
+    timeout_s()) bounds both the wait for the ask lock and the HTTP call, so a short caller never
+    holds the lock longer than it asked for."""
     global _last, _failures
     if not enabled():
         return None
-    with _ask_lock:
+    limit = timeout_s() if timeout is None else timeout
+    t0 = time.monotonic()
+    if not _ask_lock.acquire(timeout=-1 if timeout is None else limit):
+        return None
+    if timeout is not None:                 # one budget for lock wait + HTTP, not one each
+        limit = max(0.05, limit - (time.monotonic() - t0))
+    try:
         with _lock:
             _forget_dead_locked()
             ok = _ready and _alive()
@@ -277,7 +285,7 @@ def ask(body: dict) -> Optional[dict]:
             warm()
             return None
         try:
-            out = _http("/completion", body, timeout_s(), token, port)
+            out = _http("/completion", body, limit, token, port)
         except (OSError, ValueError):       # includes timeouts and a dead server
             _fail()
             return None
@@ -285,6 +293,8 @@ def ask(body: dict) -> Optional[dict]:
             _failures, _last = 0, _now()
         _arm_idle_timer()
         return out
+    finally:
+        _ask_lock.release()
 
 
 def stop_if_idle(now: Optional[float] = None) -> bool:

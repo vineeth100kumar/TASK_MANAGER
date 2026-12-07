@@ -57,6 +57,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
+import brain
+import brain_notice
 import herald_extras
 import herald_journal
 import plan_watch
@@ -611,6 +613,7 @@ _NOTICE_LINES = {
     ],
 }
 _notice_idx: dict[str, int] = {}
+_BRAIN_NOTICE_KINDS = ("whatsapp", "email", "message")
 
 
 def digest_line(senders: List[str], count: int, call_me: str = "") -> str:
@@ -2067,7 +2070,10 @@ class Speaker:
         for k in [k for k, t in self._notice_at.items() if now - t > 4 * NOTICE_GAP_STRANGER_S]:
             del self._notice_at[k]
         self._note(event, "announced")
-        asyncio.run_coroutine_threadsafe(self._notice(announce_kind, {"what": announce_kind, "from": sender}, settings), self.loop)
+        facts = {"what": announce_kind, "from": sender}
+        if announce_kind in _BRAIN_NOTICE_KINDS:
+            facts["_body_words"] = brain_notice.body_words(message)    # for the model line's check only
+        asyncio.run_coroutine_threadsafe(self._notice(announce_kind, facts, settings), self.loop)
 
     def _queue_digest(self, sender: str, kind: str, event: str) -> None:
         """Hold an ordinary message: the first one opens a DIGEST_S window, one line ends it."""
@@ -2182,9 +2188,16 @@ class Speaker:
         return text or fallback
 
     async def _notice(self, kind: str, facts: dict, settings: dict) -> None:
-        """Said from the local templates only: no notification wording goes to Groq."""
+        """Said from the local templates, or (SAGE_BRAIN, person notices) a checked line from the local
+        model that sees only kind, sender and name. No notification wording goes to Groq or the model."""
         who = facts.get("from", "")
-        await self.say(notice_line(kind, who, settings.get("callMe", "")), "notice",
+        call_me = settings.get("callMe", "")
+        text = None
+        if brain.enabled() and kind in _BRAIN_NOTICE_KINDS:
+            out = await asyncio.to_thread(brain.run_now, brain.JOBS["notice"], {
+                "kind": kind, "who": who, "callMe": call_me, "_body_words": facts.get("_body_words", ())})
+            text = out and out.get("line")
+        await self.say(text or notice_line(kind, who, call_me), "notice",
                        meta={"kind": kind, "who": who} if not kind.startswith("battery") else None)
 
     async def announce_command(self, what: str) -> str:

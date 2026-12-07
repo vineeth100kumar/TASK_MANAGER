@@ -4,7 +4,7 @@ OFF unless SAGE_BRAIN is on (then nothing here does anything). A job is a prompt
 exact JSON keys it may answer with, a timeout, a check, an apply and a fallback. The worker asks the
 shared llama_helper server, runs brain_guard.check on the answer, then apply() or fallback(); each run
 is one row in brain_log (last 500 kept). The AI never deletes, moves dates or changes priority: a job's
-apply() decides what it may touch. JOBS is empty until jobs are added.
+apply() decides what it may touch. JOBS holds the jobs (notice: brain_notice.py).
 """
 
 from __future__ import annotations
@@ -70,22 +70,12 @@ def _log(job: str, ms: int, ok: bool, reason: str) -> None:
 
 
 def _run(job: Job, facts: dict) -> tuple:
-    """Ask the model (bounded by job.timeout_s) and guard the answer: (ok, reason, parsed)."""
-    box: list = []
-
-    def go() -> None:
-        try:
-            box.append(llama_helper.ask({"prompt": job.prompt(facts, ""), "grammar": job.grammar,
-                                         "n_predict": job.n_predict, "temperature": 0.2}))
-        except Exception:
-            box.append(None)
-
-    t = threading.Thread(target=go, daemon=True, name="brain-ask")
-    t.start()
-    t.join(job.timeout_s)
-    if t.is_alive():
-        return False, "timeout", None
-    out = box[0] if box else None
+    """Ask the model (the HTTP call itself ends at job.timeout_s) and guard the answer: (ok, reason, parsed)."""
+    try:
+        out = llama_helper.ask({"prompt": job.prompt(facts, ""), "grammar": job.grammar,
+                                "n_predict": job.n_predict, "temperature": 0.2}, timeout=job.timeout_s)
+    except Exception:
+        out = None
     if not isinstance(out, dict):
         return False, "no_answer", None
     return brain_guard.check(job, facts, out.get("content"))

@@ -132,12 +132,12 @@ class Worker(Base):
         self.assertEqual([r[0] for r in c.execute("SELECT ms FROM brain_log ORDER BY rowid")], [3, 4, 5])
         c.close()
 
-    def test_timeout_falls_back(self):
+    def test_job_timeout_is_passed_to_ask(self):
         self.job.timeout_s = 0.2
-        slow = threading.Event()
-        with mock.patch.object(llama_helper, "ask", side_effect=lambda b: slow.wait(2) and None):
+        with mock.patch.object(llama_helper, "ask", return_value=None) as ask:
             out = self.submit_and_wait(self.fell_evt)
-        self.assertIn("brain: fallback t timeout", out)
+        self.assertEqual(ask.call_args.kwargs["timeout"], 0.2)
+        self.assertIn("brain: fallback t no_answer", out)
 
 
 class RunNow(Base):
