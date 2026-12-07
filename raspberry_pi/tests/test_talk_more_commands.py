@@ -43,11 +43,11 @@ class Base(unittest.TestCase):
     wipe, post, understand, commit, rows, add = (base.TalkCommands.__dict__[n] for n in ("wipe", "post", "understand", "commit", "rows", "add"))
 
     def setUp(self):
-        base.TalkCommands.setUp(self)
         import sqlite3
         conn = sqlite3.connect(base.db_server.DB_PATH)
         self.queue_mark = conn.execute("SELECT COALESCE(MAX(id), 0) FROM unsynced_batches").fetchone()[0]
         conn.close()
+        base.TalkCommands.setUp(self)           # its wipe queues backup batches too, so the mark comes first
         self.addCleanup(self.drop_backup_queue)
         p = mock.patch.object(base.talk_api, "_now", return_value=NOW)
         p.start()
