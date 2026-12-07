@@ -12,7 +12,8 @@ same SQLite file. The table is NOT in db_server.SYNC_TABLES, so it never leaves
 the Pi. The token itself is shown once, when it is made. A token is 256 random
 bits, so a hash needs no salt; wrong guesses are still rationed per address.
 
-Commands (understand, commit, undo): Talk never calls a cloud AI. /understand reads
+Commands (understand, commit, undo): Talk never calls a cloud AI for commands. The one exception is
+talk_ask.py: a general-knowledge question line (text only, never audio, never saved data) goes to Groq. /understand reads
 the words with the rules only (plus, when SAGE_TALK_LLM is on, talk_gate's three tiny
 questions to the on-Pi model, only to pick among what the rules made), keeps the real Command object for 2 minutes and
 says how risky it is; /commit runs that stored object (never the text again);
@@ -343,6 +344,10 @@ def understand(text: str) -> dict:
         return _result(None, text, BLOCKED_SAY, "blocked")
     ctx = vc.load_context()          # open items only: hidden tasks are left out
     cmd = vc.understand(text, now, ctx, use_ai=False)
+    import talk_ask
+    if cmd.intent == "add" and talk_ask.is_question(text):      # the rules found no Sage command
+        id_ = _store({"kind": "ask", "q": text})
+        return _result(id_, text, "Let me look that up.", "read", command={"intent": "ask"})
     tier = TASK_TIER.get(cmd.intent, "change")
     if tier == "blocked":
         return _result(None, text, BLOCKED_SAY, "blocked", command=cmd.public())
@@ -457,6 +462,16 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         if done.get("event") == "life-mode" and after_device:
             await after_device(done)
         return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}     # music and volume stay quiet
+    if entry["kind"] == "ask":
+        import talk_ask
+        with _lock:
+            _pending.pop(id_, None)
+        ok, say = await asyncio.to_thread(talk_ask.answer, entry["q"])      # the question line only, as text
+        out = {"ok": ok, "say": say}
+        if ok:
+            hidden = await asyncio.to_thread(_names_hidden, say)
+            out["spoken"] = herald_speak(say, hidden)
+        return out
     cmd, card, pick, times = entry["cmd"], entry["card"], entry["pick"], entry.get("times") or []
     if card and card["kind"] in ("pick", "unsure"):
         valid = (choice is not None and 1 <= choice <= (len(times) or len(pick))) or (card["kind"] == "unsure" and choice == 0)
