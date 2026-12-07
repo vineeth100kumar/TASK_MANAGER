@@ -12,12 +12,26 @@
 #     the GGUF is bartowski's quantisation on Hugging Face. Then set SAGE_TALK_LLM=1 in
 #     /etc/sage/sage.env to turn it on (it is off by default).
 #
+#   - with --llm, extra benchmark models, each only when asked (--model may repeat, or TALK_MODELS="qwen3-1.7b hermes3-3b"):
+#     --model qwen3-1.7b  (Qwen3-1.7B Q4_K_M, Apache 2.0, from Qwen/Qwen3-1.7B-GGUF)
+#     --model hermes3-3b  (Hermes 3 Llama 3.2 3B Q4_K_M, Llama 3.2 Community License, from NousResearch)
+#     They are only downloaded to the model folder, for tools/brain_bench.py; Sage does not use them.
+#
 # Re-running skips what is already there.
 # Exit codes: 1 = the speech part failed; 2 = only the opt-in --llm part failed (speech is fine).
 set -u
-REPO="${1:?usage: install_talk.sh REPO [--llm]}"
+REPO="${1:?usage: install_talk.sh REPO [--llm] [--model qwen3-1.7b|hermes3-3b]...}"
 WANT_LLM="${TALK_LLM:-}"
-[ "${2:-}" != "--llm" ] || WANT_LLM=1
+EXTRA_MODELS="${TALK_MODELS:-}"
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --llm) WANT_LLM=1 ;;
+    --model) shift; EXTRA_MODELS="$EXTRA_MODELS ${1:-}" ;;
+    *) echo "Unknown option: $1"; exit 1 ;;
+  esac
+  [ $# -eq 0 ] || shift
+done
 LLAMA_CPP_TAG="${LLAMA_CPP_TAG:-b6000}"
 LLM_FILE="Llama-3.2-1B-Instruct-Q4_K_M.gguf"
 # TODO: pin this to a Hugging Face commit (resolve/<commit>/...) or check a sha256 of the GGUF. Left on
@@ -25,6 +39,14 @@ LLM_FILE="Llama-3.2-1B-Instruct-Q4_K_M.gguf"
 # break the download. Until then a moved or replaced file is fetched as-is (SAGE_TALK_LLM_URL can pin it).
 LLM_URL="${SAGE_TALK_LLM_URL:-https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/$LLM_FILE}"
 VENV="$REPO/raspberry_pi/venv"
+# Optional benchmark models: name -> file and URL (resolve/main, unpinned like the Llama one above).
+QWEN_FILE="Qwen3-1.7B-Q4_K_M.gguf"
+QWEN_URL="https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/$QWEN_FILE"
+HERMES_FILE="Hermes-3-Llama-3.2-3B.Q4_K_M.gguf"
+HERMES_URL="https://huggingface.co/NousResearch/Hermes-3-Llama-3.2-3B-GGUF/resolve/main/$HERMES_FILE"
+for m in $EXTRA_MODELS; do
+  case "$m" in qwen3-1.7b|hermes3-3b) ;; *) echo "Unknown --model $m (use qwen3-1.7b or hermes3-3b)."; exit 1 ;; esac
+done
 
 # model_dir() falls back to the folder of the database Sage uses. /etc/sage/sage.env is
 # root-only, so install_pi.sh passes SAGE_DB_PATH in the environment.
@@ -78,4 +100,19 @@ else
     && mv "$MDIR/$LLM_FILE.part" "$MDIR/$LLM_FILE" \
     || { rm -f "$MDIR/$LLM_FILE.part"; echo "Couldn't fetch the model."; exit 2; }
 fi
+for m in $EXTRA_MODELS; do
+  case "$m" in
+    qwen3-1.7b) F="$QWEN_FILE"; U="$QWEN_URL" ;;
+    hermes3-3b) F="$HERMES_FILE"; U="$HERMES_URL" ;;
+  esac
+  if [ -s "$MDIR/$F" ]; then
+    echo "$F already there."
+  else
+    echo "Fetching $U."
+    rm -f "$MDIR/$F.part"
+    curl -fL --retry 3 -o "$MDIR/$F.part" "$U" && [ -s "$MDIR/$F.part" ] \
+      && mv "$MDIR/$F.part" "$MDIR/$F" \
+      || { rm -f "$MDIR/$F.part"; echo "Couldn't fetch $F."; exit 2; }
+  fi
+done
 echo "Done. Turn it on with SAGE_TALK_LLM=1 in /etc/sage/sage.env and restart Sage."
