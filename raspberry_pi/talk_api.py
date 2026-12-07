@@ -546,12 +546,12 @@ def talk_warm():
     import llama_helper
     import local_stt
     local_stt.warm()
-    if llama_helper.enabled():
+    if llama_helper.talk_enabled():
         llama_helper.warm()
-    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.enabled()}
+    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.talk_enabled()}
 
 
 @router.get("/api/talk/llm-status")
 def talk_llm_status():
     import llama_helper
-    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.enabled()}
+    return {"success": True, "llm": llama_helper.status(), "enabled": llama_helper.talk_enabled()}
