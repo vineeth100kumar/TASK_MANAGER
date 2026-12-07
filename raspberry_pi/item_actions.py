@@ -14,6 +14,7 @@ import os
 import sqlite3
 from typing import Callable, Optional, Tuple
 
+import brain_tidy
 import db_writer
 
 DB_PATH = os.getenv("SAGE_DB_PATH", "sage_sync.db")
@@ -156,7 +157,8 @@ def create_item(payload: dict, source: str, label: str) -> Tuple[dict, int]:
             (f"{label}-{item['id']}-{rev}", source, "workItems", item["id"], "save"),
         )
         conn.commit()
-        return item, rev
     finally:
         conn.close()
+    brain_tidy.maybe_submit(item)  # queued for the brain worker, never waited for
+    return item, rev
 

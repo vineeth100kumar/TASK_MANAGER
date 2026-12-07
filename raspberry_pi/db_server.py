@@ -33,6 +33,7 @@ import printing
 import printdrop
 import social
 import industry
+import brain_tidy
 import item_actions
 import life_mode
 import location
@@ -969,6 +970,7 @@ async def apply_operations(req: ProcessOperationsRequest, client_id: str = "") -
     """Apply a batch of sync operations, queue them for the backup and tell
     every client. The web app and Claude's API (claude_api.py) both write here."""
     op_results = []
+    new_items = []  # work items this batch created, for brain_tidy
     applied_ops = []
     new_server_rev = None
     try:
@@ -1052,6 +1054,8 @@ async def apply_operations(req: ProcessOperationsRequest, client_id: str = "") -
                     result["entityRevision"] = new_rev
                 else:
                     merged = {**(op.payload or {}), "id": op.entityId}
+                    if table == "workItems":
+                        new_items.append(merged)
                     new_rev = op.revision or 1
                     merged["revision"] = new_rev
                     cursor.execute(
@@ -1098,6 +1102,9 @@ async def apply_operations(req: ProcessOperationsRequest, client_id: str = "") -
         await db_writer.get(DB_PATH).write(apply_batch)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+    for new_item in new_items:
+        brain_tidy.maybe_submit(new_item)  # non-blocking; does nothing unless SAGE_BRAIN is on
 
     if applied_ops:
         # A post or reel follows its task when the task is moved on the project's board (content_link.py).
@@ -1333,6 +1340,8 @@ async def quick_add_endpoint(req: QuickAddRequest):
     finally:
         conn.close()
 
+    brain_tidy.maybe_submit(payload)
+
     await events.broadcast({
         "type": "SYNC_APPLIED",
         "serverRevision": next_rev,
@@ -1391,6 +1400,16 @@ async def item_snooze(item_id: str, req: ItemActionRequest):
         raise HTTPException(status_code=404, detail="Item not found")
     await events.broadcast(item_actions.change_event(saved[1], item_id, req.source))
     return {"ok": True, "id": item_id, "snoozedUntil": saved[0]["snoozedUntil"]}
+
+
+@app.post("/api/items/{item_id}/untidy")
+async def item_untidy(item_id: str, req: ItemActionRequest):
+    """Put back the title the brain tidied (titleOriginal)."""
+    saved = await item_actions.update_item_async(item_id, brain_tidy.untidy, req.source, "untidy")
+    if not saved:
+        raise HTTPException(status_code=404, detail="Item not found")
+    await events.broadcast(item_actions.change_event(saved[1], item_id, req.source))
+    return {"ok": True, "id": item_id, "title": saved[0]["title"]}
 
 
 @app.post("/api/items/{item_id}/tomorrow")
