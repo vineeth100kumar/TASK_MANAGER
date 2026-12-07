@@ -11,6 +11,7 @@ import { piBackendUrl, piHeaders } from './piBackend';
 export type VoiceCommand =
   | { kind: 'alarm_set'; time: string; days: number[]; label: string }
   | { kind: 'alarm_cancel' | 'alarm_off' | 'alarm_on'; time: string | null; all: boolean }
+  | { kind: 'alarm_list' }
   | { kind: 'ring'; action: 'stop' | 'snooze' }
   | { kind: 'timer_start'; seconds: number }
   | { kind: 'timer'; action: 'pause' | 'resume' | 'cancel' }
@@ -124,6 +125,7 @@ function fix(h: number, m: number, t: string, now: Date): string {
   if (h > 12) return hhmm(h % 24, m);
   if (/\b(morning|am)\b/.test(t)) return hhmm(h % 12, m);
   if (/\b(afternoon|evening|tonight|night|pm)\b/.test(t)) return hhmm((h % 12) + 12, m);
+  if (/\b(wake me|tomorrow)\b/.test(t)) return hhmm(h === 12 ? 12 : h % 12, m);   // "wake me up at 7"; 12 stays noon, never 00:00 ("wake me at 12"), "alarm at 7 tomorrow": the morning
   return hhmm(nextOccurrence(h, m, now), m);
 }
 
@@ -182,6 +184,8 @@ export function parseVoice(raw: string, now = new Date()): VoiceCommand | null {
     return null;
   }
 
+  if (has(/\balarms?\b/) && has(/^ (?:what|which|any|do i have|how many|show|list|tell|read|check)\b/) && !has(/^ set\b|\b(?:cancel|delete|remove|turn|switch|disable|enable|stop|snooze)\b/)) return { kind: 'alarm_list' };
+
   if (has(/\b(alarms?|wake me)\b/)) {
     const all = has(/\b(all|every|my) alarms\b/) && !has(/\bevery (day|weekday)\b/);
     const time = parseClock(t, now);
@@ -238,6 +242,13 @@ export async function runVoice(cmd: VoiceCommand, hour24 = false, api: VoiceApi 
         const on = cmd.kind === 'alarm_on';
         for (const a of hit) await api.updateAlarm(a.id, { enabled: on });
         return { ok: true, say: hit.length === 1 ? `The ${at(hit[0].time)} alarm is ${on ? 'on' : 'off'}.` : `${hit.length} alarms ${on ? 'on' : 'off'}.` };
+      }
+      case 'alarm_list': {
+        const all = await api.alarms();
+        if (!all.length) return { ok: true, say: 'You have no alarms.' };
+        const names = all.slice(0, 5).map(a => `${at(a.time)}${a.enabled ? '' : ' (off)'}`);
+        const more = all.length > 5 ? ` and ${all.length - 5} more` : '';
+        return { ok: true, say: `You have ${all.length} alarm${all.length > 1 ? 's' : ''}: ${names.join(', ')}${more}.` };
       }
       case 'ring': {
         const st = await api.status();

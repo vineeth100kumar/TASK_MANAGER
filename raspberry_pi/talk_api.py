@@ -23,8 +23,11 @@ Tiers: music and volume device intents are tiered 'read' (they run on commit
 with no card), but they can reach Spotify's network. That is not AI, which Talk
 never calls.
 """
+import asyncio
 import hashlib
 import hmac
+import logging
+import os
 import re
 import secrets
 import sqlite3
@@ -43,6 +46,7 @@ HEADER = "x-talk-token"
 TOKEN_PREFIX = "/api/talk/token"          # making, listing and revoking: password session or API key only
 TRANSCRIBE_PATH = "/api/voice/transcribe"
 
+log = logging.getLogger("talk")
 DB_PATH = "sage_sync.db"
 router = APIRouter()
 _failures: Dict[str, Deque[float]] = {}
@@ -379,6 +383,61 @@ def _created_record(cmd, done: dict) -> Optional[dict]:
     return {"table": "workItems", "id": item["id"]} if item else None
 
 
+# --- Herald: speak answers at home (verbatim; never an AI wording, never a hidden title) ---
+
+_speaking: set = set()          # keeps fire-and-forget tasks alive until they finish
+SPOKEN_CREATES = ("add", "remind", "event", "habit", "note")
+
+
+def speak_enabled() -> bool:
+    return os.environ.get("SAGE_TALK_SPEAK", "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _herald_ready() -> bool:
+    """A speaker is set up and the phone is home (the signal Herald's reminders use)."""
+    import datetime
+    import notifier
+    import speaker
+    phone = speaker.speaker.phone
+    settings = speaker.get_settings()
+    if speaker.in_quiet(datetime.datetime.now(notifier._tz(notifier.get_prefs())), settings["quietStart"], settings["quietEnd"]):
+        return False                    # "command" lines skip quiet hours in the speaker; Talk stays silent in them
+    return bool(speaker.has_output(settings) and phone and getattr(phone, "available", False)
+                and getattr(phone, "home", False))
+
+
+def _names_hidden(text: str) -> bool:
+    import claude_api
+    import item_shape
+    low = text.lower()
+    return any((r.get("title") or "").strip().lower() in low and (r.get("title") or "").strip()
+               for r in claude_api._rows("workItems") if item_shape.is_hidden(r))
+
+
+async def _herald_say(text: str) -> None:
+    import speaker
+    try:
+        await speaker.speaker.say(text, "command")        # verbatim: no wording by Groq
+    except Exception as e:
+        log.warning("Herald could not say a Talk answer: %s", e)
+
+
+def herald_speak(text: str, hidden: Optional[bool] = None) -> bool:
+    """Say `text` through Herald when SAGE_TALK_SPEAK is on, a speaker is set up and you're home.
+    Returns at once (the speaking runs on its own); False when it stayed silent. Never raises."""
+    try:
+        if not text or not speak_enabled() or not _herald_ready() \
+                or (_names_hidden(text) if hidden is None else hidden):
+            return False
+        task = asyncio.ensure_future(_herald_say(text))
+        _speaking.add(task)
+        task.add_done_callback(_speaking.discard)
+        return True
+    except Exception as e:
+        log.warning("Herald decision failed: %s", e)
+        return False
+
+
 async def commit(id_: str, choice: Optional[int]) -> dict:
     """Run the stored command. Never reads the words again."""
     import voice_assistant
@@ -397,7 +456,7 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
             return {"ok": False, "say": f"That didn't work: {e}"}
         if done.get("event") == "life-mode" and after_device:
             await after_device(done)
-        return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}
+        return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}     # music and volume stay quiet
     cmd, card, pick, times = entry["cmd"], entry["card"], entry["pick"], entry.get("times") or []
     if card and card["kind"] in ("pick", "unsure"):
         valid = (choice is not None and 1 <= choice <= (len(times) or len(pick))) or (card["kind"] == "unsure" and choice == 0)
@@ -424,6 +483,9 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         with _lock:
             _created[(made["table"], made["id"])] = _clock()
         out["created"] = made
+    if out["ok"] and (cmd.intent == "query" or (made and cmd.intent in SPOKEN_CREATES)):
+        hidden = await asyncio.to_thread(_names_hidden, out["say"])      # reads every row: keep it off the event loop
+        out["spoken"] = herald_speak(out["say"], hidden)
     return out
 
 

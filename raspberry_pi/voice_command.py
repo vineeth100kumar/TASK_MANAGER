@@ -561,9 +561,16 @@ _QUERY = [
     (r"\bwhat(?:'s| is)?\s+(?:next|up)\b|\bwhat should i do\b|\bwhat now\b", "next"),
     (r"\bhow many\b.*\b(?:tasks?|things|items|todos?|to-?dos?)\b|\bcount\b.*\btasks?\b", "count"),
     (r"\b(?:what|kya)\b.*\b(?:overdue|late|pending|missed)\b|\b(?:anything|any|show|list)\b.*\b(?:overdue|late|missed)\b|\boverdue\b", "overdue"),
+    (r"\b(?:this|coming|rest of the) week\b|\bnext (?:7|seven) days\b", "week"),
+    (r"\breminders?\b", "reminders"),
+    (r"\b(?:events?|meetings?|appointments?|calendar)\b", "events"),
+    (r"\b(?:remaining|left|outstanding|still (?:to do|pending)|pending tasks?)\b|\btasks?\b.*\b(?:today|tomorrow)\b", "tasks"),
     (r"\b(?:what(?:'s|s| is| are)?|what do i have|what have i got|anything|do i have|any|show|tell|read|list|give)\b.*\b(?:on|for|due|today|tomorrow|overdue|inbox|pending|plans?|schedule|agenda|tasks?|to ?do|left|next)\b", "list"),
     (r"\b(?:kya hai|kya karna hai|kya baaki hai)\b", "list"),
 ]
+_NEW_KINDS = ("tasks", "reminders", "events", "week")
+_KIND_LEAD = re.compile(r"\b(?:what|which|any|do i have|show|list|tell me|read|how many)\b", re.I)   # a real question lead-in
+_SAVE_LEAD = re.compile(r"^(?:add|remind|set|create|schedule|book|note|remember)\b", re.I)         # a save, even with a "?"
 _QUERY_START = re.compile(r"^(?:what|whats|what's|show|list|read|tell|how many|do i|anything|any|which|when|where|kya|check|am i)\b", re.I)
 
 _COMPLETE = [
@@ -753,8 +760,10 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
     # Questions: scope by the date words in them.
     qtext, qw = extract_when(work, now)
     is_question = bool(_QUERY_START.match(work) or work.rstrip().endswith("?"))
-    if is_question or (re.match(r"^(?:anything|any)\b", work, re.I)):
+    if (is_question or (re.match(r"^(?:anything|any)\b", work, re.I))) and not _SAVE_LEAD.match(work):
         for pat, kind in _QUERY:
+            if kind in _NEW_KINDS and not _KIND_LEAD.search(work):
+                continue
             if re.search(pat, work, re.I):
                 cmd.intent, cmd.query = "query", kind
                 break
@@ -765,7 +774,7 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
                 cmd.query = "inbox"
             elif re.search(r"\boverdue|late|missed\b", work, re.I):
                 cmd.query = "overdue"
-            cmd.date = qw.date or _quick(qtext, now).date or (now.date().isoformat() if cmd.query == "list" else None)
+            cmd.date = qw.date or _quick(qtext, now).date or (now.date().isoformat() if cmd.query in ("list", "tasks", "reminders", "events") else None)
             cmd.confidence = 0.88
             return cmd
 
@@ -1407,6 +1416,53 @@ async def _execute_existing(cmd: Command, now: datetime.datetime, ctx: Context) 
             "say": f"Moved {title} to {_say_when(date, cmd.time or (item.get('dueTime') if not cmd.date else None), now.date())}."}
 
 
+def _spoken_time(hhmm: Optional[str]) -> str:
+    """'17:00' -> '5 PM', '09:30' -> '9:30 AM' (said aloud, so no 24-hour clock)."""
+    if not hhmm or not re.match(r"^\d{1,2}:\d{2}", str(hhmm)):
+        return ""
+    h, m = int(hhmm[:2]), int(hhmm[3:5])
+    return f"{h % 12 or 12}{'' if m == 0 else f':{m:02d}'} {'AM' if h < 12 else 'PM'}"
+
+
+def _answer_kind(kind: str, date: str, now: datetime.datetime, items: List[dict]) -> str:
+    """Tasks left, reminders, events, or the week ahead, as a short spoken line.
+    `items` are already open and never hidden or alarms (load_context)."""
+    today = now.date().isoformat()
+    day = _say_date(date, now.date())
+    day_for = f"for {day}" if day in ("today", "tomorrow") else f"on {day}"
+
+    def when(i, at=None):
+        t = _spoken_time(at or i.get("dueTime"))
+        return f"{i.get('title') or 'Untitled'}{' at ' + t if t else ''}"
+
+    def order(i):
+        return (str(i.get("dueDate") or "9999"), str(i.get("dueTime") or "99:99"))
+
+    if kind == "tasks":
+        sel = sorted([i for i in items if i.get("entityType") == "task" and i.get("dueDate")
+                      and (str(i["dueDate"]) == date or (date == today and str(i["dueDate"]) < today))], key=order)
+        if not sel:
+            return f"No tasks left {day_for}."
+        return f"{len(sel)} task{'s' if len(sel) != 1 else ''} left {day_for}: {_list_say([when(i) for i in sel])}."
+    if kind == "reminders":
+        sel = sorted([i for i in items if (i.get("entityType") == "reminder" and str(i.get("dueDate") or "") == date)
+                      or str(i.get("remindAt") or "")[:10] == date], key=order)
+        if not sel:
+            return f"No reminders {day_for}."
+        return f"{len(sel)} reminder{'s' if len(sel) != 1 else ''} {day_for}: {_list_say([when(i, str(i.get('remindAt') or '')[11:16] or None) for i in sel])}."
+    if kind == "events":
+        sel = sorted([i for i in items if i.get("entityType") == "event" and str(i.get("dueDate") or "") == date], key=order)
+        if not sel:
+            return f"No events {day_for}."
+        return f"{len(sel)} event{'s' if len(sel) != 1 else ''} {day_for}: {_list_say([when(i) for i in sel])}."
+    end = (now.date() + datetime.timedelta(days=6)).isoformat()
+    sel = sorted([i for i in items if i.get("dueDate") and today <= str(i["dueDate"]) <= end], key=order)
+    if not sel:
+        return "Nothing is due in the next 7 days."
+    names = [f"{when(i)} {_say_date(i['dueDate'], now.date())}" for i in sel]
+    return f"Over the next 7 days you have {len(sel)}: {_list_say(names)}."
+
+
 def _answer_query(cmd: Command, now: datetime.datetime, ctx: Context) -> str:
     today = now.date().isoformat()
     items = ctx.items
@@ -1418,6 +1474,8 @@ def _answer_query(cmd: Command, now: datetime.datetime, ctx: Context) -> str:
     def sort_key(i):
         return (str(i.get("dueDate") or "9999"), str(i.get("dueTime") or "99:99"), ["urgent", "high", "medium", "low"].index(i.get("priority") if i.get("priority") in PRIORITIES else "medium"))
 
+    if kind in ("tasks", "reminders", "events", "week"):
+        return _answer_kind(kind, cmd.date or today, now, items)
     if kind == "count":
         return f"You have {len(items)} open item{'s' if len(items) != 1 else ''}."
     if kind == "inbox":
