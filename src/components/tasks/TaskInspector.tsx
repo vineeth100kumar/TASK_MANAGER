@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { XCircle, Loader2, Trash2, X, Circle, CheckCircle, Flag, Calendar as CalendarIcon, FileText, Play, Activity, ShieldAlert, Bell, Plus, Folder, Copy, Camera, Tag, GitBranch, Eye, EyeOff, Volume2, RotateCcw } from 'lucide-react';
 import { api } from '../../services/api';
+import { piBackendUrl, piHeaders } from '../../services/piBackend';
 import { PRIORITIES, WORK_ITEM_TYPES, LABELS } from '../../services/constants';
 import { Project, Area } from '../../services/types';
 import { useToast } from '../../context/ToastContext';
@@ -57,6 +58,7 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
   const [loading, setLoading] = useState(true);
 
   const [editTitle, setEditTitle] = useState('');
+  const titleFocused = useRef(false);
   const [editDesc, setEditDesc] = useState('');
   const [commentText, setCommentText] = useState('');
   const [newSubtask, setNewSubtask] = useState('');
@@ -107,8 +109,9 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
       setTask(t);
       setProjects(pList);
       setAreas(aList);
+      // Later loads pick up outside title changes (Sage tidy, other devices) unless the title is being edited.
+      if (isInitial || !titleFocused.current) setEditTitle(t.title);
       if (isInitial) {
-        setEditTitle(t.title);
         setEditDesc(t.description || '');
       }
       api.workItems.allTags().then(tags => setPopularTags(tags.map(t => t.tag))).catch(() => {});
@@ -125,6 +128,15 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
 
   useEffect(() => { loadData(true); }, [loadData]);
   useDataChanges(() => loadData());
+
+  const handleUntidy = async () => {
+    try {
+      const res = await fetch(`${piBackendUrl()}/api/items/${task.id}/untidy`, { method: 'POST', headers: { ...piHeaders(), 'Content-Type': 'application/json' }, body: '{"source":"web"}' });
+      if (!res.ok) throw new Error();
+      setEditTitle(task.titleOriginal || '');
+      showToast('Original title restored', 'success');
+    } catch { showToast('Could not undo the title', 'error'); }
+  };
 
   const submitTitle = async () => {
     if (editTitle !== task.title) {
@@ -263,7 +275,12 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
         <div className="flex-1 overflow-y-auto custom-scrollbar">
           <div className="px-5 md:px-8 pt-6 pb-6">
              <textarea className="w-full bg-transparent text-2xl md:text-3xl font-bold resize-none outline-none border-none text-gray-900 dark:text-white leading-tight placeholder-gray-300 dark:placeholder-gray-700 hover:bg-gray-50 dark:hover:bg-white/5 focus:bg-gray-50 dark:focus:bg-white/5 rounded-2xl p-2 -ml-2 transition-colors"
-                value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onBlur={submitTitle} rows={1} style={{ fieldSizing: 'content' } as React.CSSProperties} placeholder="Item Title" />
+                value={editTitle} onChange={(e) => setEditTitle(e.target.value)} onFocus={() => { titleFocused.current = true; }} onBlur={() => { titleFocused.current = false; submitTitle(); }} rows={1} style={{ fieldSizing: 'content' } as React.CSSProperties} placeholder="Item Title" />
+              {task.titleOriginal && (
+                <div className="text-[12px] text-gray-400 mt-1 ml-0.5">
+                  Tidied by Sage · <button type="button" onClick={handleUntidy} className="hover:underline font-semibold" title={`Put back "${task.titleOriginal}"`}>Undo</button>
+                </div>
+              )}
               
               <div className="flex bg-gray-100/80 dark:bg-white/5 p-1 rounded-[14px] w-fit mt-3 border border-black/5 dark:border-white/5">
                 <button onClick={() => setActiveTab('details')} className={`px-5 py-2 rounded-[10px] text-[14px] font-semibold transition-all ${activeTab === 'details' ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}>Details</button>

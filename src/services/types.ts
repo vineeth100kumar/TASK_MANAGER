@@ -61,6 +61,8 @@ export interface WorkItem {
   id: string;
   key: string;
   title: string;
+  /** The title as typed, kept when Sage tidied a rushed one; Undo puts it back. */
+  titleOriginal?: string;
   description: string;
   entityType: EntityType;
   lifeContext?: LifeContext;
