@@ -39,6 +39,8 @@ Set in `/etc/sage/sage.env`, then `sudo systemctl restart sage`.
 | `SAGE_TALK_ASK` | on | `0` stops general-knowledge questions going to Groq. They are then saved like any other phrase. 20 questions an hour at most. |
 | `SAGE_TALK_SPEAK` | on | `0` stops Herald speaking answers and confirmations. It speaks only at home with a speaker set up and not in quiet hours. |
 | `SAGE_BRAIN` | off | `1` turns on background brain jobs (notice wording, title tidying) and also the model helper. Not needed for Talk to work. |
+| `SAGE_BRAIN_MEMORY` | plan B | `hermes` makes the brain's memory read and write Hermes Agent's own files (`$SAGE_HERMES_HOME/memories/MEMORY.md` and `USER.md`, entries split by `§`), so Hermes Agent and Sage share one memory. If that folder is missing, Sage logs once and uses its own `brain-memory/` files. Nothing leaves the Pi. |
+| `SAGE_HERMES_HOME` | `~/.hermes` | Hermes Agent's home (its `HERMES_HOME`) for the `hermes` memory above. Must already exist; `mkdir -p ~/.hermes/memories` or run Hermes Agent once. |
 
 ## Privacy
 

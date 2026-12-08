@@ -74,14 +74,19 @@ def _memory_copy(db_copy: Path) -> Path:
 def _copy_memory(db_copy: Path) -> None:
     """The brain's memory files (USER.md, MEMORY.md) go next to the copy, same name, ".brain-memory" folder.
     A failure here never fails the database backup."""
-    source = Path(DB_PATH).resolve().parent / "brain-memory"
-    if not source.is_dir():
-        return
+    import memory
+    sources = [(Path(DB_PATH).resolve().parent / "brain-memory", "")]
+    hermes = memory.hermes_dir()  # SAGE_BRAIN_MEMORY=hermes: Hermes Agent's memories/ folder, in "hermes-memories"
+    if hermes is not None:
+        sources.append((hermes, "hermes-memories"))
     dest = _memory_copy(db_copy)
-    try:
-        shutil.copytree(source, dest, ignore=shutil.ignore_patterns("*.tmp"), dirs_exist_ok=True)
-    except OSError as e:
-        print(f"Brain memory backup failed: {e}")
+    for source, sub in sources:
+        if not source.is_dir():
+            continue
+        try:
+            shutil.copytree(source, dest / sub, ignore=shutil.ignore_patterns("*.tmp", "*.lock"), dirs_exist_ok=True)
+        except OSError as e:
+            print(f"Brain memory backup failed: {e}")
 
 
 def prune() -> None:
