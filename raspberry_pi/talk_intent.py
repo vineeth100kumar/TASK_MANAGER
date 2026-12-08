@@ -1,0 +1,226 @@
+"""Sage Talk: understand any wording, and chat. Two small helpers for talk_api.understand.
+
+1. read(text): when the rules are unsure, the on-Pi model (llama_helper, never a cloud AI) reads the
+   intent as JSON {"intent", "what", "when"} under a grammar. Guard: the intent is on an allow-list and
+   every word of `what` / `when` is a word the user said (nothing invented), else "unknown". The caller
+   rebuilds a canonical sentence and runs it through the normal rules, so every change still gets its
+   usual card. Off, slow (2.5 s) or invalid gives None, which means the old behaviour.
+2. Chit-chat: greeting(text) is a local regex (no model). reply(text, greeting) answers in a line or two:
+   Groq gets ONLY that line (text, <= 200 chars) plus the name to address, and only when the line names
+   none of the user's own data (talk_ask._PERSONAL) unless it is a plain greeting; else a template.
+SAGE_TALK_CHAT=0 turns all of it off.
+"""
+import json
+import os
+import re
+from typing import Optional, Tuple
+
+import llama_helper
+
+TIMEOUT_S = 2.5
+MAX_LINE = 200
+INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "query", "chat", "unknown")
+UNSURE_SAY = "Sorry, I didn't get that. Could you say it another way?"
+
+GRAMMAR = r'''root ::= "{" ws "\"intent\":" ws intent "," ws "\"what\":" ws s80 "," ws "\"when\":" ws s40 ws "}"
+ws ::= [ ]?
+intent ::= "\"" ("add" | "remind" | "event" | "complete" | "move" | "snooze" | "query" | "chat" | "unknown") "\""
+s80 ::= "\"" [^"\\\n]{0,80} "\""
+s40 ::= "\"" [^"\\\n]{0,40} "\""
+'''
+
+_SHOTS = (
+    ("don't let me forget to call mom at 6", "remind", "call mom", "at 6"),
+    ("I need milk", "add", "milk", ""),
+    ("put dentist on friday 4pm", "event", "dentist", "friday 4pm"),
+    ("I finished the report", "complete", "report", ""),
+    ("push the gym to tomorrow", "move", "gym", "tomorrow"),
+    ("remind me later about the taxes", "snooze", "taxes", ""),
+    ("what's on today", "query", "", "today"),
+    ("hey", "chat", "", ""),
+    ("how are you", "chat", "", ""),
+    ("thanks a lot", "chat", "", ""),
+    ("purple monkey dishwasher", "unknown", "", ""),
+)
+_STOP = set("a an the to my me i of for on at and in it that this is am are was be do did so just please about by with".split())
+_ADDISH = re.compile(r"\b(?:add|remind|reminder|create|new|task|to-?do|note|schedule|book|set)\b", re.I)
+
+_GREET = [
+    ("greet", re.compile(r"(?:hi|hello|hey|hiya|yo|howdy|hi there|hello there|hey there)(?:\s+sage)?", re.I)),
+    ("morning", re.compile(r"good\s+(?:afternoon|evening)(?:\s+sage)?", re.I)),
+    ("night", re.compile(r"(?:good\s*night|night night|nighty night|sleep well)(?:\s+sage)?", re.I)),
+    ("thanks", re.compile(r"(?:(?:thanks|thank you|thankyou|cheers)(?:\s+(?:a lot|so much|very much|sage|mate))*|much appreciated|appreciate it)", re.I)),
+    ("how", re.compile(r"(?:hey\s+)?(?:sage\s+)?(?:how are you|how are you doing|how's it going|how is it going|how do you do|what's up|whats up|sup)(?:\s+(?:today|sage))?", re.I)),
+    ("who", re.compile(r"(?:who|what) are you|what's your name|what is your name|who is this", re.I)),
+    ("bye", re.compile(r"(?:bye|goodbye|see you|see you later|talk to you later|later)(?:\s+sage)?", re.I)),
+]
+
+
+def enabled() -> bool:
+    return os.environ.get("SAGE_TALK_CHAT", "1").strip() != "0"
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[.!?,]+", " ", text or "")).strip()
+
+
+def greeting(text: str) -> Optional[str]:
+    """greet, morning, night, thanks, how, who or bye for an obvious chit-chat line; no model."""
+    if not enabled():
+        return None
+    line = _clean(text)
+    for kind, rx in _GREET:
+        if rx.fullmatch(line):
+            return kind
+    return None
+
+
+def unsure(text: str, cmd) -> bool:
+    """The rules did not really understand: low confidence, or a bare 'add' with no add/remind word."""
+    import voice_command as vc
+    if not enabled() or not llama_helper.talk_enabled() or cmd.intent == "query":
+        return False
+    return cmd.confidence < vc.LOW_CONFIDENCE or (cmd.intent == "add" and not _ADDISH.search(text))
+
+
+def chatty(title: str) -> bool:
+    """A saved title that is a sentence ("I need milk"), not a thing: the model's `what` is cleaner."""
+    return bool(re.match(r"(?:i|we)\b|.*\b(?:need|want|gotta|have to|got to)\b", title or "", re.I))
+
+
+def _chat(text: str) -> str:
+    shots = "\n".join(f'"{t}" -> {json.dumps({"intent": i, "what": w, "when": n})}' for t, i, w, n in _SHOTS)
+    return ("<|start_header_id|>user<|end_header_id|>\n\n"
+            "Read what the person said. intent is add, remind, event, complete, move, snooze, query (asks what is on), "
+            "chat (small talk) or unknown. what and when use ONLY words they said.\n" + shots +
+            f'\n"{" ".join(text.replace(chr(34), chr(39)).split())[:MAX_LINE]}" ->'
+            "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+
+
+def _words(s: str) -> list:
+    return re.findall(r"[a-z0-9']+", (s or "").lower())
+
+
+def _from_text(field: str, said: set) -> bool:
+    """Every word (not a stopword) of `field` was said; '6pm' counts when '6' was."""
+    for w in _words(field):
+        if w in _STOP or w in said:
+            continue
+        m = re.fullmatch(r"(\d{1,2}(?::\d\d)?)(am|pm)", w)
+        if m and m.group(1) in said:
+            continue
+        return False
+    return True
+
+
+def check(text: str, parsed) -> Optional[dict]:
+    """The guard: a dict {intent, what, when} that is safe to use, or None."""
+    if not isinstance(parsed, dict) or set(parsed) != {"intent", "what", "when"}:
+        return None
+    intent, what, when = parsed["intent"], parsed["what"], parsed["when"]
+    if intent not in INTENTS or not isinstance(what, str) or not isinstance(when, str):
+        return None
+    if intent in ("chat", "unknown"):
+        return {"intent": intent, "what": "", "when": ""}
+    said = set(_words(text))
+    if not _from_text(what, said) or not _from_text(when, said):
+        return None                                           # invented content
+    what, when = " ".join(what.split()), " ".join(when.split())
+    if intent in ("add", "remind", "event", "complete", "move", "snooze") and not [w for w in _words(what) if w not in _STOP]:
+        return None
+    if intent == "move" and not when:
+        return None
+    return {"intent": intent, "what": what, "when": when}
+
+
+def read(text: str) -> Optional[dict]:
+    """{intent, what, when} from the local model, or None (off, slow, invalid, unknown)."""
+    if not enabled() or not llama_helper.talk_enabled():
+        return None
+    line = (text or "").strip()
+    if not line or len(line) > MAX_LINE:
+        return None
+    try:
+        out = llama_helper.ask({"prompt": _chat(line), "grammar": GRAMMAR, "n_predict": 70, "temperature": 0,
+                                "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
+        parsed = json.loads(str((out or {}).get("content") or ""))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    got = check(line, parsed)
+    return got if got and got["intent"] != "unknown" else None
+
+
+def canonical(got: dict) -> str:
+    """A plain sentence the normal rules understand, built only from the guarded words."""
+    what, when, intent = got["what"], got["when"], got["intent"]
+    if intent == "remind":
+        s = f"remind me {what} {when}"
+    elif intent == "event":
+        s = f"add event {what} {when}"
+    elif intent == "complete":
+        s = f"mark {what} done"
+    elif intent == "move":
+        s = f"move {what} to {when}"
+    elif intent == "snooze":
+        s = f"snooze {what}"
+    elif intent == "query":
+        s = f"what's on {when or 'today'}"
+    else:
+        s = f"add {what} {when}"
+    return " ".join(s.split())
+
+
+# --- chit-chat ---
+
+def _name() -> str:
+    try:
+        import talk_knows
+        return talk_knows.address()
+    except Exception:
+        return ""
+
+
+def template(kind: str) -> str:
+    n = _name()
+    c = f", {n}" if n else ""
+    return {
+        "greet": f"Hello{c}. What can I do for you?",
+        "morning": f"Good morning{c}. What can I do for you?",
+        "night": f"Good night{c}.",
+        "thanks": "Anytime.",
+        "how": f"I'm here and ready{c}.",
+        "who": "I'm Sage. I keep your tasks, reminders and day in order.",
+        "bye": f"See you{c}.",
+    }.get(kind, "I'm here.")
+
+
+def _system() -> str:
+    try:
+        from speaker import HONEST_PERSONA as persona
+    except Exception:
+        persona = "You are Sage, a calm, loyal butler-style assistant. "
+    n = _name()
+    return (persona + "Reply to the person's small talk in one or two short spoken sentences. Plain English only: no emojis, "
+            "lists or markdown. You help with tasks, reminders and their day; never invent any of their data." +
+            (f' Address them as "{n}".' if n else ""))
+
+
+def reply(text: str, kind: Optional[str] = None) -> Tuple[bool, str]:
+    """(ok, line). Blocking: call from a worker thread. Groq sees only the line (+ the name); a line that
+    names the user's own data stays on the Pi (template), unless the local regex called it a greeting."""
+    import canvas_thinker
+    import talk_ask
+    line = re.sub(r"\s+", " ", (text or "").strip())[:MAX_LINE]
+    fallback = template(kind or ("thanks" if re.search(r"\bthank", line, re.I) else ""))
+    if not (talk_ask.enabled() and line and canvas_thinker.groq_key()):
+        return True, fallback
+    if not kind and talk_ask._PERSONAL.search(line):
+        return True, fallback
+    if not talk_ask._allowed():
+        return True, fallback
+    try:
+        say = talk_ask._plain(talk_ask._groq(line, _system()))
+    except Exception as e:
+        print(f"Talk chat: Groq failed: {type(e).__name__}")
+        return True, fallback
+    return True, say or fallback

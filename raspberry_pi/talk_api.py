@@ -313,6 +313,13 @@ def _said(cmd, now) -> str:
     return f"{verb} {title}."
 
 
+def _chat_result(text: str, kind) -> dict:
+    """Small talk: Herald speaks the reply, worded at commit (Groq sees only the line, or a template)."""
+    import talk_intent
+    first = talk_intent.template(kind) if kind else "Hello."
+    return _result(_store({"kind": "chat", "q": text, "cat": kind}), text, first, "read", command={"intent": "chat"})
+
+
 def _result(id_, text, say, tier, card=None, command=None, client=None) -> dict:
     out = {"id": id_, "heard": text, "say": say, "tier": tier, "card": card, "command": command}
     if client:
@@ -570,6 +577,10 @@ def understand(text: str, key: str = "default") -> dict:
         if line:
             return _result(_store({"kind": "say", "say": line}), text, "Checking your day.", "read",
                            command={"intent": "query", "query": "next" if re.search(r"\b(?:next|coming up)\b", text, re.I) else "day"})
+    import talk_intent
+    chit = talk_intent.greeting(text)                             # "hello", "thanks", "how are you": no model needed
+    if chit:
+        return _chat_result(text, chit)
     device = voice_assistant.parse_device(text)
     if device and device["intent"] in voice_assistant._CLIENT:
         tier = DEVICE_TIER.get(device["intent"], "change")
@@ -585,9 +596,20 @@ def understand(text: str, key: str = "default") -> dict:
     cmd = vc.understand(text, now, ctx, use_ai=False)
     cmd = _follow_up(text, cmd, ctx, now, key)
     import talk_ask
+    import talk_intent
     if cmd.intent == "add" and talk_ask.is_question(text):      # the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})
         return _result(id_, text, "Let me look that up.", "read", command={"intent": "ask"})
+    if talk_intent.unsure(text, cmd):                           # rules unsure: the on-Pi model reads the intent
+        got = talk_intent.read(text)
+        if got and got["intent"] == "chat":
+            return _chat_result(text, None)
+        if got:
+            new = vc.understand(talk_intent.canonical(got), now, ctx, use_ai=False)
+            if got["intent"] == "event" and new.intent == "add" and (new.date or new.time):
+                new.intent = "event"                                    # the rules only say event for "meeting" words
+            if new.intent == got["intent"] and new.confidence >= vc.LOW_CONFIDENCE and (got["intent"] != cmd.intent or cmd.confidence < vc.LOW_CONFIDENCE or talk_intent.chatty(cmd.title)):
+                new.engine, new.raw, cmd = "llm", text, new
     tier = TASK_TIER.get(cmd.intent, "change")
     if tier == "blocked":
         return _result(None, text, BLOCKED_SAY, "blocked", command=cmd.public())
@@ -605,7 +627,7 @@ def understand(text: str, key: str = "default") -> dict:
             card, tier, say = {"kind": "pick", "options": _numbered(pick)}, "change", "Which one?"
     elif cmd.intent != "query" and cmd.confidence < vc.LOW_CONFIDENCE:
         pick = _options_for(cmd, ctx) if existing else []
-        card, tier, say = {"kind": "unsure", "options": _numbered(pick) + [{"label": "Save to Inbox as typed", "choice": 0}]}, "change", "I'm not sure what you meant."
+        card, tier, say = {"kind": "unsure", "options": _numbered(pick) + [{"label": "Save to Inbox as typed", "choice": 0}]}, "change", talk_intent.UNSURE_SAY if talk_intent.enabled() else "I'm not sure what you meant."
     elif times:
         card = {"kind": "unsure", "options": [{"label": _clock12(t), "choice": n} for n, t in enumerate(times, 1)]
                 + [{"label": "Save to Inbox as typed", "choice": 0}]}
@@ -781,6 +803,12 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         except Exception as e:
             return {"ok": False, "say": f"Sage couldn't do that: {e}"}
         return {"ok": True, "say": entry["say"]}
+    if entry["kind"] == "chat":
+        import talk_intent
+        with _lock:
+            _pending.pop(id_, None)
+        _, say = await asyncio.to_thread(talk_intent.reply, entry["q"], entry["cat"])
+        return {"ok": True, "say": say, "spoken": herald_speak(say, False)}
     if entry["kind"] == "ask":
         import talk_ask
         with _lock:

@@ -225,5 +225,8 @@
 {"say": "note that I prefer mornings", "cat": "knows", "intent": "remember", "tier": "change"},
 {"say": "what do you know about me", "cat": "knows", "intent": "know", "tier": "read"},
 {"say": "how's my day", "cat": "knows", "intent": "query", "tier": "read"},
-{"say": "am I free at 5", "cat": "knows", "intent": "query", "tier": "read"}
+{"say": "am I free at 5", "cat": "knows", "intent": "query", "tier": "read"},
+{"say": "hello", "cat": "knows", "intent": "chat", "tier": "read"},
+{"say": "thanks", "cat": "knows", "intent": "chat", "tier": "read"},
+{"say": "how are you", "cat": "knows", "intent": "chat", "tier": "read"}
 ]
