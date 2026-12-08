@@ -13,11 +13,13 @@ SAGE_TALK_CHAT=0 turns all of it off.
 import json
 import os
 import re
+import time
 from typing import Optional, Tuple
 
 import llama_helper
 
 TIMEOUT_S = 2.5
+WAIT_FOR_LOAD_S = 8.0     # a model still loading (the Talk page wakes it on each mic tap) gets this long
 MAX_LINE = 200
 INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "query", "chat", "unknown")
 UNSURE_SAY = "Sorry, I didn't get that. Could you say it another way?"
@@ -180,6 +182,9 @@ _ROUTE_SHOTS = (
     ("am I busy tonight", "my_data", "none", "", "tonight"),
     ("set an alarm for 7", "command", "device", "", ""),
     ("play some music", "command", "device", "", ""),
+    ("play some arijit singh", "command", "device", "", ""),
+    ("turn the volume down a bit", "command", "device", "", ""),
+    ("what song is this", "command", "device", "", ""),
     ("push the gym to tomorrow", "command", "move", "gym", "tomorrow"),
     ("I finished the report", "command", "complete", "report", ""),
     ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
@@ -227,7 +232,12 @@ def route(text: str) -> Optional[dict]:
         return None
     if llama_helper.status() != "ready":
         llama_helper.warm()
-        return None
+        waited = 0.0
+        while llama_helper.status() == "loading" and waited < WAIT_FOR_LOAD_S:   # started by the mic tap: worth a short wait
+            time.sleep(0.25)
+            waited += 0.25
+        if llama_helper.status() != "ready":
+            return None
     try:
         out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
                                 "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)

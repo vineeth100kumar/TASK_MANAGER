@@ -27,6 +27,8 @@ export function SpotifyCard() {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState('');
+  const [webId, setWebId] = useState<string | null>(null);
+  const [webSecret, setWebSecret] = useState('');
   const [volDraft, setVolDraft] = useState<number | null>(null);
   const s = sp.state;
   if (!s) return null;
@@ -43,7 +45,7 @@ export function SpotifyCard() {
     if (problem) showToast(problem, 'error');
     else if (done) showToast(done, 'success');
   };
-  const save = (update: Partial<SpotifySettings> & { apiKey?: string }) => attempt(() => sp.save(update));
+  const save = (update: Partial<SpotifySettings> & { apiKey?: string; webClientSecret?: string }) => attempt(() => sp.save(update));
 
   const status = !s.installed ? 'Not installed on the Pi yet'
     : !set.enabled ? 'Off'
@@ -97,6 +99,28 @@ export function SpotifyCard() {
             <button className={primaryButton} disabled={busy || !key.trim()} onClick={() => attempt(async () => { const p = await sp.save({ apiKey: key.trim() }); if (!p) setKey(''); return p; }, 'Key saved')}>Save key</button>
           </div>
           {set.hasKey && <p className="text-[11px] text-gray-400">A key is saved. Each key works on one device; if songs won't play, make a fresh one and paste it.</p>}
+        </div>
+      )}
+
+      {set.enabled && s.installed && set.hasKey && !s.expired && (
+        <div className="p-4 rounded-xl bg-white dark:bg-white/5 border border-black/10 dark:border-white/10 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-white"><Music2 size={14} />Play by name (voice)</div>
+          <p className="text-xs text-gray-500">
+            So “play Arijit Singh” works, Sage looks in your playlists first, then searches Spotify. Make a free app at the Spotify developer dashboard, add this redirect address to it, and paste its client id and secret here.
+          </p>
+          <code className="block text-[11px] break-all text-gray-500">{sp.webRedirect()}</code>
+          <a className={`${smallButton} w-fit`} href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer"><ExternalLink size={13} />Spotify developer dashboard</a>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <input className={`${field} flex-1 min-w-[10rem] font-mono`} value={webId ?? set.webClientId ?? ''} placeholder="Client id" autoComplete="off" onChange={e => setWebId(e.target.value)} />
+            <input type="password" className={`${field} flex-1 min-w-[10rem] font-mono`} value={webSecret} placeholder={set.hasWebSecret ? '•••••• saved' : 'Client secret'} autoComplete="off" onChange={e => setWebSecret(e.target.value)} />
+            <button className={primaryButton} disabled={busy || (webId === null && !webSecret.trim())}
+              onClick={() => attempt(async () => { const p = await sp.save({ ...(webId !== null ? { webClientId: webId.trim() } : {}), ...(webSecret.trim() ? { webClientSecret: webSecret.trim() } : {}) }); if (!p) { setWebId(null); setWebSecret(''); } return p; }, 'Saved')}>Save</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button className={smallButton} disabled={busy || !set.webClientId} onClick={() => attempt(() => sp.webLogin())}>{set.webConnected ? 'Reconnect library' : 'Connect library'}</button>
+            {set.webConnected && <button className={smallButton} disabled={busy} onClick={() => attempt(() => sp.webDisconnect(), 'Disconnected')}>Disconnect</button>}
+            <span className="text-[11px] text-gray-400">{set.webConnected ? 'Library connected: your playlists come first.' : set.webClientId && set.hasWebSecret ? 'Search is ready. Connect your library to play your own playlists by name.' : 'Not set up'}</span>
+          </div>
         </div>
       )}
 

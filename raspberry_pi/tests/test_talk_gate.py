@@ -119,7 +119,7 @@ class Helper(GateBase):
     def test_idle_stop(self):
         self.ready()
         self.assertFalse(llama_helper.stop_if_idle())
-        self.assertTrue(llama_helper.stop_if_idle(llama_helper._now() + 301))
+        self.assertTrue(llama_helper.stop_if_idle(llama_helper._now() + 1801))   # idle default is 30 min
         self.assertEqual(llama_helper.status(), "off")
 
     def test_circuit_breaker_two_failures_skip_for_a_minute(self):

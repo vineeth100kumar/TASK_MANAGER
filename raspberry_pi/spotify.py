@@ -64,6 +64,9 @@ DEFAULTS: Dict[str, Any] = {
     "callDuck": True,                                       # turn Spotify down while you're on a call
     "callVolume": 30,                                       # % during a call (left alone if already lower)
     "callHoldMinutes": 15,                                  # answered call: volume back after this at the latest
+    "webClientId": "",                                      # Spotify developer app (for "play <name>": library + search)
+    "webClientSecret": "",                                  # same app; kept on the Pi, never sent out
+    "webRefresh": "",                                       # the Connect library sign-in's refresh token (spotify_web.py)
 }
 
 PLAYLISTS = [   # calm picks shown in Settings; any playlist link works too
@@ -132,6 +135,14 @@ def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
         if key and not re.fullmatch(r"[\w.-]{8,200}", key):
             raise ValueError("That doesn't look like a Soloist API key.")
         out["apiKey"] = key
+    for k in ("webClientId", "webClientSecret"):
+        if k in update:
+            v = str(update.get(k) or "").strip()
+            if v and not re.fullmatch(r"[\w.-]{8,200}", v):
+                raise ValueError("That doesn't look like a Spotify client id or secret.")
+            out[k] = v
+    if "webRefresh" in update:
+        out["webRefresh"] = str(update.get("webRefresh") or "").strip()[:500]
     for k in ("arrivalMusic", "callDuck", "pauseOnLeave"):
         if k in update:
             out[k] = bool(update[k])
@@ -162,8 +173,10 @@ def save_settings(update: dict) -> dict:
 
 def public_settings(settings: dict) -> dict:
     """Settings for the web app: the key becomes a yes/no, never sent out. Pure."""
-    out = {k: v for k, v in settings.items() if k != "apiKey"}
+    out = {k: v for k, v in settings.items() if k not in ("apiKey", "webClientSecret", "webRefresh")}
     out["hasKey"] = bool(settings.get("apiKey"))
+    out["hasWebSecret"] = bool(settings.get("webClientSecret"))
+    out["webConnected"] = bool(settings.get("webClientId") and settings.get("webRefresh"))
     return out
 
 
@@ -953,6 +966,9 @@ class SpotifyConnect:
 
     async def shuffle(self, on: bool) -> None:
         await self._send({"type": "command", "command": "set_shuffle", "enabled": bool(on)})
+
+    async def play_uri(self, uri: str) -> None:
+        await self._send({"type": "command", "command": "play", "uri": uri})
 
     async def sign_out(self) -> None:
         """Clear Soloist's stored sign-in with its --pair reset, then restart."""

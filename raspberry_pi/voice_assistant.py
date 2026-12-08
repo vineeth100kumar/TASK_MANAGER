@@ -185,7 +185,7 @@ def parse_device(raw: str) -> Optional[dict]:
         if n is not None and n <= 100:
             return intent("lights", state="on", brightness=n)
 
-    # Volume (the music's)
+    # Volume (always the whole Pi's master volume)
     if _VOLUME_WORDS.search(t) and not light:
         if has(r"\bunmute\b"):
             return intent("volume", mute=False)
@@ -203,12 +203,12 @@ def parse_device(raw: str) -> Optional[dict]:
         return None
 
     # Music
-    if has(r"\bshuffle\b"):
-        return intent("music", action="shuffle_off" if has(r"\boff\b|\bstop\b|\bdisable\b") else "shuffle_on")
+    if has(r"\b(?:shuffle|shuffling)\b"):
+        return intent("music", action="shuffle_off" if has(r"\boff\b|\bstop\b|\bdisable\b|\bno\b") else "shuffle_on")
     music_noun = bool(_MUSIC_NOUN.search(t))
     if music_noun and has(r"\boff\b") and not has(r"\bturn on\b"):
         return intent("music", action="pause")
-    if has(r"\b(?:next|skip|forward)\b") and (music_noun or re.match(r"^(?:next|skip)(?: (?:it|this|that|one|song|track))?$", t) or has(r"\bskip\b")):
+    if has(r"\b(?:next|skip|forward)\b") and (music_noun or re.match(r"^(?:next|skip)(?: (?:it|this|that|one|song|track))?$|^play (?:the )?next", t) or has(r"\bskip\b")):
         return intent("music", action="next")
     if has(r"\b(?:previous|prev|last|back|before)\b") and (music_noun or re.match(r"^(?:go )?back(?: one)?$|^previous$|^play (?:the )?(?:previous|last)", t)):
         return intent("music", action="previous")
@@ -218,8 +218,11 @@ def parse_device(raw: str) -> Optional[dict]:
         return intent("music", action="play")
     if has(r"^play$") or has(r"^play (?:the )?(?:music|song|spotify|it|something|again|some music|my music)$") or has(r"^(?:start|put on) (?:the )?(?:music|spotify|some music)$"):
         return intent("music", action="play")
-    if re.match(r"^play \w", t):
-        return intent("music", action="unsupported")
+    m = re.match(r"^(?:play|put on|start playing) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)   # not bare "start": "start the timer"
+    if m and m.group(1) in ("music", "song", "spotify", "it", "something", "my music"):
+        return intent("music", action="play")
+    if m and m.group(1) not in ("some", "the", "my") and len(m.group(1)) <= 80:
+        return intent("music", action="play_named", query=m.group(1))
 
     # Screens
     screen_words = {          # the more specific names first: "the world clock" is not "the clock"
@@ -284,7 +287,7 @@ Commands (intent: arguments):
 - stopwatch: action = start | pause | reset | lap
 - screen: name = CLOCK | TASKS | SPOTIFY | SYSTEM | TIMER | STOPWATCH | WORLD | NEXT | PREV   (what the LUMO desk clock shows)
 - lights: any of state = on | off; mode = AUTO | WARM | BREATHE | AURORA | PHOTO; brightness = 0-100; delta = -100..100 (brighter / dimmer)   (LUMO's light ring)
-- music: action = play | pause | next | previous | shuffle_on | shuffle_off
+- music: action = play | pause | next | previous | shuffle_on | shuffle_off | play_named (with query = what to play)
 - volume: any of level = 0-100; delta = -50..50 (louder / quieter); mute = true | false
 - now_playing: (what song is on)
 - mode: name = work | chill | auto
@@ -308,7 +311,7 @@ _ENUMS = {
     ("screen", "name"): set(SCREENS) | {"NEXT", "PREV"},
     ("lights", "state"): {"on", "off"},
     ("lights", "mode"): set(LIGHT_MODES),
-    ("music", "action"): {"play", "pause", "next", "previous", "shuffle_on", "shuffle_off"},
+    ("music", "action"): {"play", "pause", "next", "previous", "shuffle_on", "shuffle_off", "play_named"},
     ("mode", "name"): {"work", "chill", "auto"},
     ("timer", "action"): {"pause", "resume", "cancel"},
     ("ring", "action"): {"stop", "snooze"},
@@ -365,6 +368,9 @@ def check_intent(raw: Any) -> Optional[dict]:
         if isinstance(raw.get("mute"), bool):
             out["mute"] = raw["mute"]
         return out if len(out) > 1 else None
+    if name == "music" and out.get("action") == "play_named":
+        query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()[:80]
+        return {**out, "query": query} if query else None
     if name in ("stopwatch", "screen", "music", "mode", "timer", "ring"):
         return out if len(out) > 1 else None
     if name in ("timer_start", "timer_add"):
@@ -469,8 +475,8 @@ async def execute(cmd: dict) -> dict:
     if name == "music":
         import spotify
         action = cmd["action"]
-        if action == "unsupported":
-            return {"say": "I can resume, pause and skip the music, sir. Picking a track is for the Spotify app.", "ok": False, "answer": True}
+        if action == "play_named":
+            return await _play_named(cmd.get("query", ""))
         try:
             if action in ("shuffle_on", "shuffle_off"):
                 await spotify.connect.shuffle(action == "shuffle_on")
@@ -501,9 +507,16 @@ async def execute(cmd: dict) -> dict:
         p = spotify.now_playing(spotify.connect.state)
         track = (p or {}).get("track")
         if not p or not track or not track.get("name") or not (p["playing"] or p["paused"]):
+            try:
+                from phone_link import link
+                m = link.media or {}
+            except Exception:
+                m = {}
+            if m.get("title"):
+                return {"say": f"{m['title']} \u2014 {m['artist']}" if m.get("artist") else str(m["title"]), "answer": True}
             return {"say": "Nothing is playing at the moment, sir.", "answer": True}
-        by = f" by {track['artists']}" if track.get("artists") else ""
-        return {"say": f"That is {track['name']}{by}, sir.", "answer": True}
+        by = f" \u2014 {track['artists']}" if track.get("artists") else ""
+        return {"say": f"{track['name']}{by}", "answer": True}
 
     if name == "mode":
         import life_mode
@@ -523,35 +536,28 @@ async def execute(cmd: dict) -> dict:
     return {"say": "I didn't follow that, sir.", "ok": False}
 
 
-def _spotify_in_use() -> bool:
-    """Is there Spotify music to turn up or down (playing, or paused mid-song)?"""
+async def _play_named(query: str) -> dict:
+    """"Play <name>": your own playlists first, then all of Spotify (spotify_web.py). Played by Soloist."""
+    import spotify
+    import spotify_web
+    hit, problem = await asyncio.to_thread(spotify_web.find, query)
+    if not hit:
+        return {"say": problem, "ok": False, "answer": True}
+    if not spotify.connect.ready:
+        return {"say": "Spotify isn't running on Sage yet, sir.", "ok": False, "answer": True}
     try:
-        import spotify
-        p = spotify.now_playing(spotify.connect.state)
-        return bool(spotify.connect._ws is not None and p and (p["playing"] or p["paused"] or p["buffering"]))
-    except Exception:
-        return False
+        if not spotify.connect.is_active:
+            await spotify.connect._send({"type": "command", "command": "activate"})
+            await asyncio.sleep(1.0)
+        await spotify.connect.play_uri(hit["uri"])
+    except RuntimeError as e:
+        return {"say": f"The music isn't ready, sir: {e}", "ok": False, "answer": True}
+    return {"say": f"Playing {hit['name']}"}
 
 
 async def _volume(cmd: dict) -> dict:
-    """Volume goes to what is making the sound: the Spotify music when it is on,
-    else the Pi's own master volume (voice, chimes, everything it plays)."""
-    if _spotify_in_use():
-        import spotify
-        now = int((spotify.now_playing(spotify.connect.state) or {}).get("volume") or 0)
-        try:
-            if cmd.get("mute") is True:
-                _muted_volume["v"] = now or _muted_volume.get("v", 40)
-                await spotify.connect.set_volume(0)
-                return {"say": "Music muted"}
-            if cmd.get("mute") is False:
-                await spotify.connect.set_volume(_muted_volume.pop("v", 40))
-                return {"say": "Music unmuted"}
-            level = cmd["level"] if cmd.get("level") is not None else max(0, min(100, now + cmd.get("delta", 0)))
-            await spotify.connect.set_volume(level)
-            return {"say": f"Music volume at {level} percent"}
-        except RuntimeError as e:
-            return {"say": f"The music isn't ready, sir: {e}", "ok": False, "answer": True}
+    """Volume is the whole Pi's: the master volume (the USB card Herald and Spotify both play through).
+    Never Spotify's own volume (the user's decision)."""
     import speaker
     settings = speaker.get_settings()
     now = int(settings.get("masterVolume", 100))
