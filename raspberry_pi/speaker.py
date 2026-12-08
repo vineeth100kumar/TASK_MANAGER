@@ -2299,7 +2299,13 @@ class Speaker:
         now = time.time()
         if not settings.get("callBackTasks", True):
             return
-        if not call_tasks.should_make_task(name, self._call_task_at.get(name.lower(), 0.0), now):
+        last = self._call_task_at.get(name.lower(), 0.0)
+        if not call_tasks.should_make_task(name, last, now):
+            if name and now - last <= herald_quiet.REPEAT_CALL_S and herald_quiet.silent(herald_quiet.load()):
+                # Rang again within 3 minutes while you keep quiet: no second task, but the call may get through.
+                if self._may_announce(f"missed call from {name}", settings, "missedcall", name):
+                    asyncio.run_coroutine_threadsafe(self._notice("missedcall", {"what": "missed call", "from": name}, settings), self.loop)
+                return
             return self._note(f"missed call from {name or 'someone'}", "silent", "no task: unknown caller or one made lately")
         self._call_task_at = {k: t for k, t in self._call_task_at.items() if now - t < 4 * call_tasks.CALL_TASK_GAP_S}
         self._call_task_at[name.lower()] = now

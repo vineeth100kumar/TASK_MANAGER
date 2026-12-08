@@ -277,6 +277,17 @@ class Gate(unittest.TestCase):
         with mock.patch.object(speaker.time, "time", return_value=1500.0):          # a different caller
             self.assertTrue(self.sp._quiet(speaker.get_settings(), "unknowncall", "+91 88888 22222"))
 
+    def test_a_known_caller_ringing_twice_gets_through_sleep(self):
+        self.sp.apply_quiet("sleep")
+        call = {"appId": "com.apple.mobilephone", "category": "missed call", "title": "Sansa"}
+        with mock.patch.object(speaker.time, "time", return_value=10000.0):
+            self.sp.on_phone_notification(call)                       # the task; the word is held at its gate
+        self.sp._may_announce("missed call from Sansa", speaker.get_settings(), "missedcall", "Sansa")
+        self.run.reset_mock()
+        with mock.patch.object(speaker.time, "time", return_value=10100.0):
+            self.sp.on_phone_notification(call)
+        self.assertEqual(self.run.call_count, 1)                       # no second task, but it is said
+
     def test_soft_bedtime_holds_messages_not_calls(self):
         q._write(q.BED_KEY, [{"night": f"2026-11-{d:02d}", "min": 1320} for d in range(1, 7)])
         self.clock = at(21, 45)
