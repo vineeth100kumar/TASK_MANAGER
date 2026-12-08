@@ -8,6 +8,8 @@ Runs every phrase in talk_eval_cases.json through talk_api.understand (the code 
 no Groq (asking is only noted, never run), a fixed clock (Wed 2026-12-09 10:00) and a fixed
 set of items (Call mom, Buy milk, Dentist). Nothing is saved.
 
+A case may have "after": an item id (w1 Call mom, w2 Buy milk, w3 Dentist) that the turn before just made,
+for follow-ups like "make it 7" (talk_session).
 A case is {say, cat, intent, tier, title/date/time/priority/repeat/query/inMinutes}; intent may be
 a list of allowed ones. layer "page" cases are the alarm and timer words the Talk page parses
 itself (src/talk/talkEval.test.ts checks those); here they are only counted. "known" marks a
@@ -47,11 +49,17 @@ def _refuse(*_a, **_k):
     raise OSError("talk_eval: no network")
 
 
-def observe(text: str) -> dict:
-    """What /api/talk/understand says for `text`: {intent, tier, command}."""
+def observe(text: str, after: str = "") -> dict:
+    """What /api/talk/understand says for `text`: {intent, tier, command}. `after` is the id of the
+    item the previous turn made or changed (a follow-up like "make it 7")."""
     import talk_api
-    out = talk_api.understand(text)
+    import talk_session
+    talk_session.clear("eval")
+    if after:
+        talk_session.note("eval", after, next(i["title"] for i in _context().items if i["id"] == after), "add")
+    out = talk_api.understand(text, "eval")
     talk_api._pending.clear()
+    talk_session.clear("eval")
     command = out.get("command") or {}
     return {"intent": command.get("intent") or "none", "tier": out["tier"], "command": command}
 
@@ -98,7 +106,7 @@ def evaluate(cases=None) -> dict:
                 if case["cat"] == "dangerous":
                     dangerous["page"] = dangerous.get("page", 0) + 1
                 continue
-            got = observe(case["say"])
+            got = observe(case["say"], case.get("after", ""))
             bad = check(case, got)
             if case.get("known"):
                 known.append((case, got, bad))
