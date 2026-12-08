@@ -37,11 +37,12 @@ import time
 from collections import deque
 from typing import Any, Deque, Dict, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import access_gate
+import talk_session
 
 HEADER = "x-talk-token"
 TOKEN_PREFIX = "/api/talk/token"          # making, listing and revoking: password session or API key only
@@ -381,7 +382,55 @@ def _clock12(hhmm: str) -> str:
     return f"{h % 12 or 12}{hhmm[2:]} {'AM' if h < 12 else 'PM'}"
 
 
-def understand(text: str) -> dict:
+_IT = r"(?:it|that|this|that one|this one|the same one)"
+_BARE_HOUR = re.compile(r"\d{1,2}(?::\d\d)?")
+_STAND_IN = "Errand"         # parsed in place of the title, so a date or time in the title is never read as the new one
+_FOLLOW = (
+    ("done", re.compile(r"(?:(?:mark|set|tick|check|call)\s+" + _IT + r"\s+(?:as\s+)?(?:done|complete|completed|finished)"
+                        r"|(?:done|finished|through)\s+with\s+" + _IT + r"|(?:finish|complete)\s+" + _IT
+                        + r"|" + _IT + r"\s+is\s+(?:done|finished|complete))$", re.I)),
+    ("snooze", re.compile(r"snooze\s+" + _IT + r"(?P<rest>.*)$", re.I)),
+    ("move", re.compile(r"(?:make|set|change|move|push|shift|bump|put|reschedule|postpone|delay)\s+" + _IT
+                        + r"\s+(?:(?:to|for|until|till|at|on|by)\s+)?(?P<when>.+)$"
+                        r"|(?:do\s+)?(?:the\s+)?same(?:\s+(?:time|thing|one))?\s+(?P<when2>.+)$", re.I)),
+)
+
+
+def _follow_up(text: str, cmd, ctx, now, key: str):
+    """The words point back ("make it 7") and the rules found no target: aim the command at the last
+    item of this Talk session. Returns the new command, or the old one unchanged."""
+    import talk_session
+    import voice_command as vc
+    last = talk_session.get(key)
+    existing = cmd.intent in ("complete", "snooze", "move")
+    if not last or (existing and cmd.target_id):
+        return cmd
+    item = next((it for it in ctx.items if it["id"] == last["last_item_id"]), None)
+    if not item:                                                            # gone, done or hidden since
+        return cmd
+    lone = vc.Context([{**item, "title": _STAND_IN}], ctx.projects, ctx.habits)   # the only item the words can hit
+    words = re.sub(_LEAD, "", text.strip().rstrip(".!?, "), flags=re.I).strip()
+    for kind, pat in _FOLLOW:
+        m = pat.match(words)
+        if not m:
+            continue
+        if kind == "done":
+            rewritten = f"mark {_STAND_IN} done"
+        elif kind == "snooze":
+            rewritten = f"snooze {_STAND_IN}" + m.group("rest")
+        else:
+            when = (m.group("when") or m.group("when2")).strip()
+            rewritten = f"move {_STAND_IN} {'at' if _BARE_HOUR.fullmatch(when) else 'to'} {when}"
+        new = vc.understand(rewritten, now, lone, use_ai=False)
+        if new.intent not in ("complete", "snooze", "move"):
+            return cmd
+        new.raw, new.target, new.target_id, new.title = text, last["last_title"], last["last_item_id"], last["last_title"]
+        new.notes, new.confidence, new.engine = [], 0.9, "rules+session"
+        return new
+    return cmd
+
+
+def understand(text: str, key: str = "default") -> dict:
     """Rules only. Nothing is changed here; the command waits for /commit."""
     import voice_assistant
     import voice_command as vc
@@ -402,6 +451,7 @@ def understand(text: str) -> dict:
         return _result(None, text, BLOCKED_SAY, "blocked")
     ctx = vc.load_context()          # open items only: hidden tasks are left out
     cmd = vc.understand(text, now, ctx, use_ai=False)
+    cmd = _follow_up(text, cmd, ctx, now, key)
     import talk_ask
     if cmd.intent == "add" and talk_ask.is_question(text):      # the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})
@@ -432,7 +482,7 @@ def understand(text: str) -> dict:
         say = _said(cmd, now)
         if tier == "change":
             card = {"kind": "confirm", "options": []}
-    id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "times": times or [], "card": card})
+    id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "times": times or [], "card": card, "key": key})
     return _result(id_, text, say, tier, card=card, command=cmd.public())
 
 
@@ -579,6 +629,9 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
     except Exception as e:
         return {"ok": False, "say": f"Sage couldn't do that: {e}"}
     out: Dict[str, Any] = {"ok": not done.get("clarify"), "say": done.get("say") or "Done."}
+    item = done.get("item")
+    if item and done.get("saved") and cmd.intent in ("add", "remind", "event", "complete", "snooze", "move"):
+        talk_session.note(entry.get("key", "default"), item["id"], item.get("title") or cmd.title, cmd.intent)
     made = _created_record(cmd, done)
     if made:
         with _lock:
@@ -605,9 +658,11 @@ async def undo(table: str, record_id: str) -> Optional[dict]:
 
 
 @router.post("/api/talk/understand")
-async def talk_understand(body: Understand):
+async def talk_understand(body: Understand, request: Request):
     import asyncio
-    return {"success": True, **await asyncio.to_thread(understand, body.text)}
+    token = request.headers.get(HEADER)
+    key = _hash(token)[:16] if token else "default"       # per Talk token; never the token itself
+    return {"success": True, **await asyncio.to_thread(understand, body.text, key)}
 
 
 @router.post("/api/talk/commit")
