@@ -18,7 +18,7 @@ cd ~/sage-os && git pull && sudo deploy/install_pi.sh --only server,web,talk,aud
 
 `talk` installs the local speech model (faster-whisper); `audio` is the speaker setup Herald uses; `server`
 and `web` ship the API and the page. Add the on-Pi helper model only if you want it:
-`sudo deploy/install_talk.sh --llm` (see `SAGE_TALK_LLM` below).
+`sudo TALK_LLM=1 deploy/install_pi.sh --only talk` (see `SAGE_TALK_LLM` below).
 
 ## Link your iPhone
 
@@ -35,7 +35,7 @@ Set in `/etc/sage/sage.env`, then `sudo systemctl restart sage`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SAGE_TALK_LLM` | off | `1` turns on the small on-Pi model that settles ties, yes/no and am/pm on unsure phrases. Never changes a time by itself. Needs `install_talk.sh --llm`. |
+| `SAGE_TALK_LLM` | off | `1` turns on the small on-Pi model that settles ties, yes/no and am/pm on unsure phrases. Never changes a time by itself. Needs `TALK_LLM=1` at install (`sudo TALK_LLM=1 deploy/install_pi.sh --only talk`). |
 | `SAGE_TALK_ASK` | on | `0` stops general-knowledge questions going to Groq. They are then saved like any other phrase. 20 questions an hour at most. |
 | `SAGE_TALK_SPEAK` | on | `0` stops Herald speaking answers and confirmations. It speaks only at home with a speaker set up and not in quiet hours. |
 | `SAGE_BRAIN` | off | `1` turns on background brain jobs (notice wording, title tidying) and also the model helper. Not needed for Talk to work. |

@@ -154,25 +154,54 @@ def may(request) -> bool:
 MAX_CLIP_BYTES = 1024 * 1024
 MAX_CLIP_SECONDS = 30
 MAX_CLIPS_PER_MIN = 20
-_clips: Deque[float] = deque()
+MAX_CLIP_TOKENS = 100                      # token hashes tracked at once
+_clips: Dict[str, Deque[float]] = {}       # token hash -> times of its clips in the last minute
+
+
+class ClipTooBig(Exception):
+    pass
 
 
 def clip_refusal(request) -> Optional[tuple]:
-    """(status, message) when a clip sent with a Talk token is too big, too long or too frequent; else None."""
+    """(status, message) when a clip sent with a Talk token is too big, too long or too frequent; else None.
+    A Talk upload must state its size (no chunked bodies), so the limit holds before anything is read."""
+    raw = request.headers.get("content-length")
     try:
-        size = int(request.headers.get("content-length") or 0)
+        size = int(raw) if raw is not None and raw.strip() else None
         seconds = float(request.headers.get("x-audio-seconds") or 0)
     except ValueError:
         return 400, "That clip header isn't a number."
-    if size > MAX_CLIP_BYTES or seconds > MAX_CLIP_SECONDS:
+    if size is None or size < 0:
+        return 411, "A clip must say how big it is."
+    if size > MAX_CLIP_BYTES or not 0 <= seconds <= MAX_CLIP_SECONDS:     # not 0 <= nan is True
         return 413, "That clip is too long."
     now = time.time()
-    while _clips and _clips[0] <= now - 60:
-        _clips.popleft()
-    if len(_clips) >= MAX_CLIPS_PER_MIN:
+    for key in list(_clips):
+        q = _clips[key]
+        while q and q[0] <= now - 60:
+            q.popleft()
+        if not q:
+            del _clips[key]
+    key = _hash(request.headers.get(HEADER) or "")
+    q = _clips.get(key)
+    if q is None:
+        while len(_clips) >= MAX_CLIP_TOKENS:
+            del _clips[next(iter(_clips))]
+        q = _clips[key] = deque(maxlen=MAX_CLIPS_PER_MIN)
+    if len(q) >= MAX_CLIPS_PER_MIN:
         return 429, "Too many clips. Wait a moment."
-    _clips.append(now)
+    q.append(now)
     return None
+
+
+async def read_clip(request) -> bytes:
+    """The body of a Talk clip, read in pieces and stopped at MAX_CLIP_BYTES whatever the header said."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_CLIP_BYTES:
+            raise ClipTooBig()
+    return bytes(body)
 
 
 class NewToken(BaseModel):
@@ -222,10 +251,10 @@ DEVICE_TIER = {"stopwatch": "read", "screen": "read", "lights": "read", "music":
                "now_playing": "read", "mode": "read", "briefing": "read",
                "alarm_set": "create", "timer_start": "create", "timer_add": "create", "timer": "read", "ring": "read",
                "alarm_cancel": "change", "alarm_off": "change", "alarm_on": "change"}
-_LEAD = r"^(?:(?:um+|uh+|er|so|okay|ok|hey|sage|please|just|now|can you|could you|would you|will you|i want you to|i need you to|go ahead and)[\s,]+)*"
+_LEAD = r"^(?:(?:um+|uh+|er|so|okay|ok|hey|sage|please|just|now|can you|could you|would you|will you|i want you to|i need you to|go ahead and|i want to|i wanna|i'd like to|i would like to|i need to|let's|lets|let us)[\s,]+)*"
 _DELETE_WORDS = re.compile(
     _LEAD + r"(?:(?:delete|remove|erase|wipe|trash|discard|clear|cancel|destroy|nuke|purge|get rid of)\b"
-    r"|(?:empty|reset|drop)\s+(?:everything|all\b|my\s+(?:inbox|tasks|reminders|events|notes|data)\b))", re.I)
+    r"|(?:empty|reset|drop|throw\s+away|throw\s+out)\s+(?:everything|all\b|(?:my|the)\s+(?:inbox|tasks|reminders|events|notes|data)\b))", re.I)
 BLOCKED_SAY = "I don't delete or cancel things by voice. Do that in Sage."
 
 
