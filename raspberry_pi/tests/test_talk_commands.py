@@ -240,6 +240,40 @@ class TalkCommands(unittest.TestCase):
         self.assertLessEqual(len(talk_api._pending), talk_api.MAX_PENDING)
         self.assertFalse(self.commit("no-such-id")["ok"])
 
+    # --- phase 5 hardening ---
+
+    def test_a_double_tap_commits_once(self):
+        u = self.understand("buy milk")
+
+        async def both():
+            return await asyncio.gather(talk_api.commit(u["id"], None), talk_api.commit(u["id"], None))
+        first, second = asyncio.run(both())
+        self.assertEqual(sorted([first["ok"], second["ok"]]), [False, True])
+        self.assertEqual([r["title"] for r in self.rows()], ["Buy milk"])
+
+    def test_the_60_second_undo_and_2_minute_commit_edges(self):
+        t0 = talk_api._clock()
+        a = self.commit(self.understand("buy milk")["id"])
+        b = self.commit(self.understand("buy bread")["id"])
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 60):
+            self.assertEqual(self.post("/api/talk/undo", a["created"]).status_code, 200)          # at 60 s: still allowed
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 60.5):
+            self.assertEqual(self.post("/api/talk/undo", b["created"]).status_code, 403)
+        u = self.understand("buy eggs")
+        with mock.patch.object(talk_api, "_clock", return_value=t0 + 119):
+            self.assertTrue(self.commit(u["id"])["ok"])
+        u = self.understand("buy rice")
+        with mock.patch.object(talk_api, "_clock", return_value=talk_api._pending[u["id"]]["at"] + 121):
+            done = self.commit(u["id"])
+        self.assertFalse(done["ok"])
+        self.assertIn("ran out of time", done["say"])
+        self.assertNotIn("Buy rice", [r["title"] for r in self.rows()])
+
+    def test_a_very_long_transcript_is_cut_before_the_rules_read_it(self):
+        u = self.understand("buy milk " + "and more " * 2000)
+        self.assertLessEqual(len(u["heard"]), 300)
+        self.assertEqual(self.understand("   ")["say"], "I didn't catch anything.")
+
     # --- the app runs these ---
 
     def test_alarms_and_timers_go_back_to_the_page(self):

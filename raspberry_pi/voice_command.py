@@ -186,7 +186,7 @@ def numbers_to_digits(t: str) -> str:
     # "five thirty pm", "five pm", "five o'clock", "seven oh five am"
     t = re.sub(rf"\b({_NUM})(?:[\s-]+((?:oh|o)[\s-]+{_NUM}|{_NUM}))?\s*({meridiem})", lambda m: _clock_words(m), t, flags=re.I)
     # "at five thirty", "at five" (only after a time word; "at one of" is left alone below)
-    t = re.sub(rf"\b(at|by|around|@)\s+({_NUM})(?:[\s-]+((?:oh|o)[\s-]+{_NUM}|{_NUM}))?(?=\s*$|\s+(?:am|pm|in|on|tomorrow|today|tonight|every|and|for|with|tmrw|morning|afternoon|evening|night)\b|\s*[,.;!?])",
+    t = re.sub(rf"\b(at|by|around|@)\s+({_NUM})(?:[\s-]+((?:oh|o)[\s-]+{_NUM}|{_NUM}))?(?=\s*$|\s+to(?=\s+(?!(?:{_NUM}|\d)\b)\w)|\s+(?:am|pm|in|on|tomorrow|today|tonight|every|and|for|with|tmrw|morning|afternoon|evening|night)\b|\s*[,.;!?])",
                lambda m: f"{m.group(1)} " + _clock_digits(m.group(2), m.group(3)), t, flags=re.I)
     # spans: "in twenty minutes", "for two hours", "after three days"
     t = re.sub(rf"\b(in|after|for|within)\s+({_NUM})\s+((?:min|minute|hour|hr|day|week|month)s?)\b",
@@ -561,7 +561,7 @@ _QUERY = [
     (r"\bwhat(?:'s| is)?\s+(?:next|up)\b|\bwhat should i do\b|\bwhat now\b", "next"),
     (r"\bhow many\b.*\b(?:tasks?|things|items|todos?|to-?dos?)\b|\bcount\b.*\btasks?\b", "count"),
     (r"\b(?:what|kya)\b.*\b(?:overdue|late|pending|missed)\b|\b(?:anything|any|show|list)\b.*\b(?:overdue|late|missed)\b|\boverdue\b", "overdue"),
-    (r"\b(?:this|coming|rest of the) week\b|\bnext (?:7|seven) days\b", "week"),
+    (r"\b(?:this|coming|my|rest of the) week\b|\bnext (?:7|seven) days\b", "week"),
     (r"\breminders?\b", "reminders"),
     (r"\b(?:events?|meetings?|appointments?|calendar)\b", "events"),
     (r"\b(?:remaining|left|outstanding|still (?:to do|pending)|pending tasks?)\b|\btasks?\b.*\b(?:today|tomorrow)\b", "tasks"),
@@ -772,7 +772,7 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
         if cmd.intent == "query":
             if re.search(r"\binbox\b", work, re.I):
                 cmd.query = "inbox"
-            elif re.search(r"\boverdue|late|missed\b", work, re.I):
+            elif re.search(r"\b(?:overdue|late|missed)\b", work, re.I):
                 cmd.query = "overdue"
             cmd.date = qw.date or _quick(qtext, now).date or (now.date().isoformat() if cmd.query in ("list", "tasks", "reminders", "events") else None)
             cmd.confidence = 0.88
