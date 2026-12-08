@@ -34,6 +34,7 @@ import printdrop
 import social
 import industry
 import brain
+import brain_digest
 import brain_tidy
 import memory
 import item_actions
@@ -822,6 +823,7 @@ async def startup_event():
     _background(uptime.run())
     _background(diagnostics.run())
     _background(backup.scheduler(lambda: datetime.datetime.now(notifier._tz(notifier.get_prefs()))))
+    _background(brain_digest.run(lambda: datetime.datetime.now(notifier._tz(notifier.get_prefs()))))  # nightly facts into memory (SAGE_BRAIN only)
     _background(phone_link.link.run(events.broadcast))
     _background(life_mode.run(events.broadcast))
     _background(speaker.speaker.run(events.broadcast, phone_link.link))
