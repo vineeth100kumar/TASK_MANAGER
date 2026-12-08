@@ -37,12 +37,22 @@ class FollowTheTask(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patch.stop)
         with mock.patch.object(posts, "_spawn"):
             self.post = posts.start(SMALL, project_id="p1")
-        self.post.update(status="done", slides=[], slideCount=2)
+        self.post.update(status="done", slides=[], slideCount=2, review="approved")
         posts.save(self.post)
         await posts._ensure_task(self.post)
         self.task = self.box.items[self.post["taskId"]]
         self.addCleanup(lambda: posts.delete(self.post["id"]))
         self.addCleanup(lambda: posts.connect(db_server.DB_PATH, None, None, None, None))
+
+    async def test_an_unapproved_post_is_not_a_task_until_approved(self):
+        with mock.patch.object(posts, "_spawn"):
+            loose = posts.start(SMALL, project_id="p1")
+        self.addCleanup(lambda: posts.delete(loose["id"]))
+        await posts._ensure_task(loose)
+        self.assertIsNone(loose.get("taskId"))
+        loose["review"] = "approved"
+        await posts._ensure_task(loose)
+        self.assertIn(loose["taskId"], self.box.items)
 
     def now(self):
         return posts.get(self.post["id"])
