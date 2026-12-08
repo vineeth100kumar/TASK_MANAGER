@@ -11,7 +11,7 @@ import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
-import { commit, talkVoiceApi, undo, understand, warm } from './talkApi';
+import { commit, OFFLINE, talkVoiceApi, undo, understand, warm } from './talkApi';
 import { clientConfirm, clientTier, Requests, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
@@ -53,7 +53,7 @@ export function TalkApp() {
   const ask = (say: string, actions: { label: string; run: () => void }[]) =>
     setPanel({ say, actions: [...actions, { label: 'Cancel', run: () => setPanel(null) }] });
   const attempt = async (id: number, run: () => Promise<void>) => {
-    try { await run(); } catch (e: any) { if (reqs.current.isLatest(id)) answer(e?.message || "Couldn't reach the Pi.", false); }
+    try { await run(); } catch (e: any) { if (reqs.current.isLatest(id)) answer(e?.message || OFFLINE, false); }
   };
   // A button: it starts once (the panel's buttons go away at once) and only its own answer is shown.
   const tapped = (work: (id: number) => Promise<void>) => {
@@ -147,7 +147,7 @@ export function TalkApp() {
           if (text) await submit(text); else setPhase('result');
         } catch (e: any) {
           if (round !== seq.current) return;
-          if (await tokenWorks()) fail(e?.message || "Couldn't reach the Pi.");
+          if (await tokenWorks()) fail(e instanceof TypeError ? OFFLINE : e?.message || OFFLINE);
           else { setNeedToken(true); fail(NO_TOKEN); }
         }
       },

@@ -18,12 +18,14 @@ export interface Understood {
 }
 export interface Committed { ok: boolean; say: string; created?: { table: string; id: string }; spoken?: boolean }
 
+export const OFFLINE = "Can't reach Sage. Check you're on home Wi-Fi or Tailscale, then try again.";
+
 async function call<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(`${piBackendUrl()}${path}`, {
     method,
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...talkHeaders() },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error(OFFLINE); });       // fetch itself failed: never a silent "Failed to fetch"
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.say || data.detail || data.error || `The Pi answered ${res.status}`);
   return data as T;

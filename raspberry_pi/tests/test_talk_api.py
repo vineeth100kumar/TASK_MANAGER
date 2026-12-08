@@ -122,6 +122,38 @@ class TalkTokenTests(unittest.TestCase):
             self.anon.get("/api/talk/status", headers=self.talk("wrong"))
         self.assertEqual(access_gate.locked_for("testclient"), 0)
 
+    def test_a_wrong_or_revoked_token_gets_nothing_from_talk_routes(self):
+        made = self.make()
+        for path in ("/api/talk/status", "/api/talk/llm-status"):
+            self.assertEqual(self.anon.get(path, headers=self.talk("not-a-token")).status_code, 401)
+        self.assertEqual(self.anon.post("/api/talk/understand", json={"text": "buy milk"}, headers=self.talk("not-a-token")).status_code, 401)
+        self.me.delete(f"/api/talk/tokens/{made['id']}")
+        talk_api._failures.clear()
+        self.assertEqual(self.anon.post("/api/talk/commit", json={"id": "x"}, headers=self.talk(made["token"])).status_code, 401)
+
+    def test_a_talk_clip_over_the_limits_is_refused_before_the_speech_model(self):
+        token = self.make()["token"]
+        big = {**self.talk(token), "X-Audio-Seconds": "5"}
+        with mock.patch("voice_stt.transcribe", new=mock.AsyncMock(return_value="hello")) as stt:
+            r = self.anon.post("/api/voice/transcribe", content=b"R" * (talk_api.MAX_CLIP_BYTES + 1), headers=big)
+            self.assertEqual(r.status_code, 413)
+            r = self.anon.post("/api/voice/transcribe", content=b"RIFF",
+                               headers={**self.talk(token), "X-Audio-Seconds": str(talk_api.MAX_CLIP_SECONDS + 1)})
+            self.assertEqual(r.status_code, 413)
+            stt.assert_not_called()
+            r = self.anon.post("/api/voice/transcribe", content=b"RIFF", headers={**self.talk(token), "X-Audio-Seconds": "20"})
+            self.assertEqual(r.json()["text"], "hello")
+
+    def test_talk_clips_are_rate_limited(self):
+        token = self.make()["token"]
+        talk_api._clips.clear()
+        self.addCleanup(talk_api._clips.clear)
+        with mock.patch("voice_stt.transcribe", new=mock.AsyncMock(return_value="hi")):
+            codes = [self.anon.post("/api/voice/transcribe", content=b"RIFF", headers=self.talk(token)).status_code
+                     for _ in range(talk_api.MAX_CLIPS_PER_MIN + 2)]
+        self.assertEqual(codes[:talk_api.MAX_CLIPS_PER_MIN], [200] * talk_api.MAX_CLIPS_PER_MIN)
+        self.assertEqual(codes[talk_api.MAX_CLIPS_PER_MIN:], [429, 429])
+
     def test_the_page_opens_without_the_password(self):
         for path in ("/talk/", "/talk.webmanifest", "/talk-192.png", "/talk-512.png"):
             self.assertNotEqual(self.anon.get(path).status_code, 303, path)

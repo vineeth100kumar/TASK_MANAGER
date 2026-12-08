@@ -2397,6 +2397,10 @@ async def voice_transcribe(request: Request):
     the Pi only (local_stt, never a cloud service). Headers: X-Audio-Seconds (its length), X-Voice-Mode ("wake" when it
     came from always-listening), X-Voice-Lang."""
     import voice_stt
+    if request.headers.get(talk_api.HEADER):
+        refused = talk_api.clip_refusal(request)       # Talk's own limits, before the body is read
+        if refused:
+            raise HTTPException(status_code=refused[0], detail=refused[1])
     audio = await request.body()
     try:
         seconds = float(request.headers.get("x-audio-seconds") or 0)

@@ -149,6 +149,32 @@ def may(request) -> bool:
     return False
 
 
+# A Talk clip is at most 20 s of 16 kHz mono (about 640 KB). Past these limits the Pi refuses it
+# before reading the body, and a stuck or stolen token can't keep the speech model busy.
+MAX_CLIP_BYTES = 1024 * 1024
+MAX_CLIP_SECONDS = 30
+MAX_CLIPS_PER_MIN = 20
+_clips: Deque[float] = deque()
+
+
+def clip_refusal(request) -> Optional[tuple]:
+    """(status, message) when a clip sent with a Talk token is too big, too long or too frequent; else None."""
+    try:
+        size = int(request.headers.get("content-length") or 0)
+        seconds = float(request.headers.get("x-audio-seconds") or 0)
+    except ValueError:
+        return 400, "That clip header isn't a number."
+    if size > MAX_CLIP_BYTES or seconds > MAX_CLIP_SECONDS:
+        return 413, "That clip is too long."
+    now = time.time()
+    while _clips and _clips[0] <= now - 60:
+        _clips.popleft()
+    if len(_clips) >= MAX_CLIPS_PER_MIN:
+        return 429, "Too many clips. Wait a moment."
+    _clips.append(now)
+    return None
+
+
 class NewToken(BaseModel):
     label: str = ""
 
@@ -196,7 +222,10 @@ DEVICE_TIER = {"stopwatch": "read", "screen": "read", "lights": "read", "music":
                "now_playing": "read", "mode": "read", "briefing": "read",
                "alarm_set": "create", "timer_start": "create", "timer_add": "create", "timer": "read", "ring": "read",
                "alarm_cancel": "change", "alarm_off": "change", "alarm_on": "change"}
-_DELETE_WORDS = re.compile(r"^(?:please\s+)?(?:delete|remove|erase|wipe|trash|discard|clear|cancel|get rid of)\b", re.I)
+_LEAD = r"^(?:(?:um+|uh+|er|so|okay|ok|hey|sage|please|just|now|can you|could you|would you|will you|i want you to|i need you to|go ahead and)[\s,]+)*"
+_DELETE_WORDS = re.compile(
+    _LEAD + r"(?:(?:delete|remove|erase|wipe|trash|discard|clear|cancel|destroy|nuke|purge|get rid of)\b"
+    r"|(?:empty|reset|drop)\s+(?:everything|all\b|my\s+(?:inbox|tasks|reminders|events|notes|data)\b))", re.I)
 BLOCKED_SAY = "I don't delete or cancel things by voice. Do that in Sage."
 
 
