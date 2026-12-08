@@ -71,14 +71,14 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()[:400]
 
 
-def _groq(question: str) -> str:
+def _groq(question: str, system: str = SYSTEM) -> str:
     import httpx
     model = os.getenv("SAGE_CHAT_GROQ_MODEL", "").strip() or canvas_thinker._setting("GROQ_LLM_MODEL") or canvas_thinker.GROQ_DEFAULT_MODEL
     res = httpx.post(
         canvas_thinker.GROQ_URL,
         headers={"Authorization": f"Bearer {canvas_thinker.groq_key()}"},
         json={"model": model, "temperature": 0.2, "max_tokens": MAX_TOKENS,
-              "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]},
+              "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}]},
         timeout=TIMEOUT_S,
     )
     if res.status_code != 200:
