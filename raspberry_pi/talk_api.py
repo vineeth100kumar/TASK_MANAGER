@@ -564,6 +564,16 @@ def understand(text: str, key: str = "default") -> dict:
     return _result(id_, text, say, tier, card=card, command=cmd.public())
 
 
+def _lead_in_future(item: dict) -> bool:
+    """True when a reminder EVENT_LEAD_MIN before the event is still ahead (else a yes could only fail)."""
+    import datetime
+    try:
+        start = datetime.datetime.fromisoformat(f"{item['dueDate']}T{item['dueTime']}")
+    except ValueError:
+        return False
+    return start - datetime.timedelta(minutes=EVENT_LEAD_MIN) > _now().replace(tzinfo=None)
+
+
 def _ask_back(key: str, cmd, done: dict) -> Optional[dict]:
     """After a new task with no time, or an event: a question Sage asks back (kept in the session). None for the rest."""
     import item_shape
@@ -572,7 +582,7 @@ def _ask_back(key: str, cmd, done: dict) -> Optional[dict]:
         return None
     if cmd.intent == "add" and not item.get("dueTime") and not item.get("remindAt"):
         kind = "remind"
-    elif cmd.intent == "event" and item.get("dueDate") and item.get("dueTime"):
+    elif cmd.intent == "event" and item.get("dueDate") and item.get("dueTime") and _lead_in_future(item):
         kind = "event_remind"
     else:
         return None

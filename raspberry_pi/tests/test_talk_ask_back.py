@@ -71,6 +71,10 @@ class AskBack(unittest.TestCase):
         self.assertNotIn("ask", self.saved("remind", ITEMS[0]))
         self.assertNotIn("ask", self.saved("event", ITEMS[0]))      # an event with no time
 
+    def test_no_event_question_when_too_soon(self):
+        self.assertNotIn("ask", self.saved("event", {**ITEMS[2], "dueDate": "2026-12-09", "dueTime": "10:20"}))
+        self.assertIn("ask", self.saved("event", {**ITEMS[2], "dueDate": "2026-12-09", "dueTime": "10:45"}))
+
     def test_no_clears_and_says_okay(self):
         self.saved("add", ITEMS[0])
         out, done = self.say("nope")
