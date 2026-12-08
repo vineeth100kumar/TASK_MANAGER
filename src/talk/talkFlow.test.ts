@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoice } from '../services/voiceCommands';
-import { chipsFor, clientConfirm, clientTier, Requests, stepFor, undoable } from './talkFlow';
+import { chipsFor, clientConfirm, clientTier, listenDelayMs, listenLimits, parseKeepListening, Requests, shouldAutoListen, stepFor, undoable } from './talkFlow';
 
 const now = new Date(2026, 9, 26, 10, 0);
 const tier = (s: string) => clientTier(parseVoice(s, now)!);
@@ -67,5 +67,29 @@ describe('Requests', () => {
     expect(chipsFor({ options: ['Yes', 'No'] })).toEqual(['Yes', 'No']);
     expect(chipsFor({ options: [] })).toBeUndefined();
     expect(chipsFor(undefined)).toBeUndefined();
+  });
+  it('auto-listens once per question, only when on', () => {
+    const ask = { kind: 'remind', options: ['Yes', 'No'] };
+    expect(shouldAutoListen({ ask, enabled: true, wasAuto: false })).toBe(true);
+    expect(shouldAutoListen({ ask, enabled: false, wasAuto: false })).toBe(false);
+    expect(shouldAutoListen({ ask: null, enabled: true, wasAuto: false })).toBe(false);
+    expect(shouldAutoListen({ ask, enabled: true, wasAuto: true })).toBe(false);
+    expect(shouldAutoListen({ ask, enabled: true, wasAuto: false, lastKind: 'remind' })).toBe(false);
+    expect(shouldAutoListen({ ask: { kind: 'remind_time' }, enabled: true, wasAuto: false, lastKind: 'remind' })).toBe(true);
+  });
+  it('waits for Herald only when something was spoken', () => {
+    expect(listenDelayMs('Want a reminder?', false)).toBe(0);
+    expect(listenDelayMs('Yes', true)).toBe(1500);
+    expect(listenDelayMs('Added it. Want a reminder for it?', true)).toBe(1000 + 7 * 400);
+    expect(listenDelayMs('word '.repeat(100), true)).toBe(9000);
+  });
+  it('auto turns are 6 s with a 1.2 s hush', () => {
+    expect(listenLimits(true, 20000)).toEqual({ endSilenceMs: 1200, maxMs: 6000 });
+    expect(listenLimits(false, 20000)).toEqual({ endSilenceMs: 1200, maxMs: 20000 });
+  });
+  it('keep listening is on unless stored as off', () => {
+    expect(parseKeepListening(null)).toBe(true);
+    expect(parseKeepListening('on')).toBe(true);
+    expect(parseKeepListening('off')).toBe(false);
   });
 });

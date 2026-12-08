@@ -502,6 +502,39 @@ def _answer(text: str, q: dict, now, key: str) -> Optional[dict]:
     return _remind_set(text, item, at, now, key)
 
 
+_BARE = re.compile(
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:please\s+)?"
+    r"(?:(?:set|make|create|add)\s+(?:me\s+)?(?:a|an|another|the)?\s*(?P<k>reminder|task|event|alarm|timer)|remind\s+me|(?P<k2>add|create)\s+(?:a\s+)?(?:to-?do))"
+    r"(?:\s+(?:please|for\s+me))*[\s?.!]*", re.I)
+FILL = {"remind": ("Sure. What should I remind you about, and when?", "remind me "),
+        "task": ("Sure. What's the task?", "add "),
+        "event": ("Sure. What's the event, and when?", "add event "),
+        "alarm": ("Sure. What time?", "set an alarm at "),
+        "timer": ("Sure. For how long?", "set a timer for ")}
+_VERB_START = re.compile(r"(?:remind|add|create|set|make|schedule|cancel|delete|complete|mark|move|snooze|show|list)\b", re.I)
+
+
+def _bare_kind(text: str) -> Optional[str]:
+    m = _BARE.fullmatch(text.strip())
+    if not m:
+        return None
+    if m.group("k2"):
+        return "task"
+    k = (m.group("k") or "remind").lower()
+    return "remind" if k == "reminder" else k
+
+
+def _fill_reply(text: str, key: str) -> Optional[str]:
+    """The follow-up to "What should I remind you about?": the words with the verb put back in front."""
+    q = (talk_session.get(key) or {}).get("question")
+    if not q or not q["kind"].startswith("fill_"):
+        return None
+    talk_session.clear_question(key)
+    if _VERB_START.match(text) or _bare_kind(text):
+        return text
+    return FILL[q["kind"][5:]][1] + text
+
+
 def understand(text: str, key: str = "default") -> dict:
     """Rules only. Nothing is changed here; the command waits for /commit."""
     import voice_assistant
@@ -510,6 +543,15 @@ def understand(text: str, key: str = "default") -> dict:
     if not text:
         return _result(None, "", "I didn't catch anything.", "read")
     now = _now()
+    filled = _fill_reply(text, key)
+    if filled:
+        text = filled
+    kind = _bare_kind(text) if talk_session.enabled() else None
+    if kind and talk_session.ask(key, "fill_" + kind, "", [], create=True):
+        say = FILL[kind][0]
+        out = _result(None, text, say, "read")
+        out["ask"] = {"kind": "fill_" + kind, "say": say, "options": []}
+        return out
     session = talk_session.get(key)
     if session and session.get("question"):                  # Sage asked back: an answer is handled, anything else runs normally
         reply = _answer(text, session["question"], now, key)
