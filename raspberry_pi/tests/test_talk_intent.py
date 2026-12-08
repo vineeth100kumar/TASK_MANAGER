@@ -115,9 +115,8 @@ class Flow(more.Base):
             u = self.understand("purple pangolins are lovely")
         self.assertEqual(u["command"]["intent"], "chat")
         with mock.patch("httpx.post") as post, mock.patch.object(more.base.talk_api, "herald_speak", return_value=True):
-            r = self.commit(u["id"])
-            post.assert_called_once()
-            post.reset_mock()
+            r = self.commit(u["id"])                                  # model-judged chat: template, no Groq
+            post.assert_not_called()
             import talk_intent
             ok, say = talk_intent.reply("my tasks are boring", None)      # names own data: template, no Groq
         post.assert_not_called()

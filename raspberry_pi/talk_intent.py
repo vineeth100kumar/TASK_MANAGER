@@ -6,8 +6,8 @@
    rebuilds a canonical sentence and runs it through the normal rules, so every change still gets its
    usual card. Off, slow (2.5 s) or invalid gives None, which means the old behaviour.
 2. Chit-chat: greeting(text) is a local regex (no model). reply(text, greeting) answers in a line or two:
-   Groq gets ONLY that line (text, <= 200 chars) plus the name to address, and only when the line names
-   none of the user's own data (talk_ask._PERSONAL) unless it is a plain greeting; else a template.
+   Groq gets ONLY that line (text, <= 200 chars) plus the name to address, and only when the local
+   greeting regex matched it; a line the model called "chat" gets a template and never leaves the Pi.
 SAGE_TALK_CHAT=0 turns all of it off.
 """
 import json
@@ -214,8 +214,9 @@ def reply(text: str, kind: Optional[str] = None) -> Tuple[bool, str]:
     fallback = template(kind or ("thanks" if re.search(r"\bthank", line, re.I) else ""))
     if not (talk_ask.enabled() and line and canvas_thinker.groq_key()):
         return True, fallback
-    if not kind and talk_ask._PERSONAL.search(line):
-        return True, fallback
+    if not kind:                      # only a line the local regex called chit-chat may leave the Pi;
+        return True, fallback         # a model-judged "chat" line can hold the user's own data
+
     if not talk_ask._allowed():
         return True, fallback
     try:
