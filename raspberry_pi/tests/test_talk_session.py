@@ -124,5 +124,31 @@ class FollowUp(unittest.TestCase):
         self.assertEqual((got["last_item_id"], got["last_title"], got["last_intent"]), ("w7", "Pay rent", "add"))
 
 
+class TitleWithWhen(unittest.TestCase):
+    """A date or time inside the remembered title must not be read as the new one."""
+
+    def setUp(self):
+        talk_session._sessions.clear()
+        os.environ.pop("SAGE_TALK_CHAT", None)
+
+    def _run(self, title, text):
+        item = {"id": "w1", "title": title, "status": "todo", "entityType": "task"}
+        ctx = vc.Context([item], [], [])
+        talk_session.note("k", "w1", title, "add")
+        return talk_api._follow_up(text, vc.understand(text, NOW, ctx, use_ai=False), ctx, NOW, "k").public()
+
+    def test_time_in_title(self):
+        got = self._run("Dentist at 3pm", "make it 7")
+        self.assertEqual((got["intent"], got.get("time"), got.get("target")), ("move", "07:00", "Dentist at 3pm"))
+        got = self._run("Dentist at 3pm", "move it to tomorrow")
+        self.assertEqual((got.get("date"), got.get("time")), ("2026-12-10", None))
+        self.assertEqual(self._run("Dentist at 3pm", "snooze it 1 hour")["intent"], "snooze")
+        self.assertNotIn("time", self._run("Dentist at 3pm", "mark it done"))
+
+    def test_date_in_title(self):
+        got = self._run("Pay rent friday", "make it 7")
+        self.assertEqual((got.get("date"), got.get("time")), (None, "07:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

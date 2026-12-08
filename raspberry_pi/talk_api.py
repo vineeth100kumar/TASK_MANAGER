@@ -384,6 +384,7 @@ def _clock12(hhmm: str) -> str:
 
 _IT = r"(?:it|that|this|that one|this one|the same one)"
 _BARE_HOUR = re.compile(r"\d{1,2}(?::\d\d)?")
+_STAND_IN = "Errand"         # parsed in place of the title, so a date or time in the title is never read as the new one
 _FOLLOW = (
     ("done", re.compile(r"(?:(?:mark|set|tick|check|call)\s+" + _IT + r"\s+(?:as\s+)?(?:done|complete|completed|finished)"
                         r"|(?:done|finished|through)\s+with\s+" + _IT + r"|(?:finish|complete)\s+" + _IT
@@ -404,21 +405,23 @@ def _follow_up(text: str, cmd, ctx, now, key: str):
     existing = cmd.intent in ("complete", "snooze", "move")
     if not last or (existing and cmd.target_id):
         return cmd
-    if not any(it["id"] == last["last_item_id"] for it in ctx.items):      # gone, done or hidden since
+    item = next((it for it in ctx.items if it["id"] == last["last_item_id"]), None)
+    if not item:                                                            # gone, done or hidden since
         return cmd
+    lone = vc.Context([{**item, "title": _STAND_IN}], ctx.projects, ctx.habits)   # the only item the words can hit
     words = re.sub(_LEAD, "", text.strip().rstrip(".!?, "), flags=re.I).strip()
     for kind, pat in _FOLLOW:
         m = pat.match(words)
         if not m:
             continue
         if kind == "done":
-            rewritten = f"mark {last['last_title']} done"
+            rewritten = f"mark {_STAND_IN} done"
         elif kind == "snooze":
-            rewritten = f"snooze {last['last_title']}" + m.group("rest")
+            rewritten = f"snooze {_STAND_IN}" + m.group("rest")
         else:
             when = (m.group("when") or m.group("when2")).strip()
-            rewritten = f"move {last['last_title']} {'at' if _BARE_HOUR.fullmatch(when) else 'to'} {when}"
-        new = vc.understand(rewritten, now, ctx, use_ai=False)
+            rewritten = f"move {_STAND_IN} {'at' if _BARE_HOUR.fullmatch(when) else 'to'} {when}"
+        new = vc.understand(rewritten, now, lone, use_ai=False)
         if new.intent not in ("complete", "snooze", "move"):
             return cmd
         new.raw, new.target, new.target_id, new.title = text, last["last_title"], last["last_item_id"], last["last_title"]
