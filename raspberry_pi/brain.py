@@ -36,6 +36,7 @@ class Job:
     check: Callable[[dict, dict], tuple]
     apply: Callable[[dict, dict], None]
     fallback: Callable[[dict], None]
+    n_probs: int = 0       # >0: ask llama for token probabilities; check() sees them as facts["_probs"]
 
 
 JOBS: Dict[str, Job] = {}
@@ -80,13 +81,18 @@ def _context(facts: dict) -> str:
 
 def _run(job: Job, facts: dict) -> tuple:
     """Ask the model (the HTTP call itself ends at job.timeout_s) and guard the answer: (ok, reason, parsed)."""
+    body = {"prompt": job.prompt(facts, _context(facts)), "grammar": job.grammar,
+            "n_predict": job.n_predict, "temperature": 0.2}
+    if job.n_probs:
+        body["n_probs"] = job.n_probs
     try:
-        out = llama_helper.ask({"prompt": job.prompt(facts, _context(facts)), "grammar": job.grammar,
-                                "n_predict": job.n_predict, "temperature": 0.2}, timeout=job.timeout_s)
+        out = llama_helper.ask(body, timeout=job.timeout_s)
     except Exception:
         out = None
     if not isinstance(out, dict):
         return False, "no_answer", None
+    if job.n_probs:
+        facts = {**facts, "_probs": out.get("completion_probabilities")}
     return brain_guard.check(job, facts, out.get("content"))
 
 

@@ -38,7 +38,8 @@ class H(BaseHTTPRequestHandler):
             ctl = json.load(open(os.environ["FAKE_LLAMA_LOG"] + ".ctl"))
         time.sleep(float(ctl.get("sleep", 0)))
         self.reply(200, {"content": ctl.get("answer", "yes"),
-                         "completion_probabilities": [{"token": "x", "logprob": __import__("math").log(float(ctl.get("prob", 0.95)))}],
+                         "completion_probabilities": [{"token": t, "logprob": __import__("math").log(float(p))}
+                                                      for t, p in ctl.get("tokens", [["x", ctl.get("prob", 0.95)]])],
                          "timings": {"predicted_per_second": 12.5}})
 
 

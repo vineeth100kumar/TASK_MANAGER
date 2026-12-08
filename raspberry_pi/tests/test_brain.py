@@ -150,6 +150,20 @@ class RunNow(Base):
             self.assertIsNone(brain.run_now(self.job, {}))
         self.assertEqual((self.applied, self.fell), ([], []))
 
+    def test_n_probs_job_asks_for_them_and_check_sees_them(self):
+        seen = []
+        self.job.n_probs = 5
+        self.job.check = lambda f, o: (seen.append(f.get("_probs")) or True, "")
+        probs = [{"token": "x", "logprob": -0.1}]
+        with mock.patch.object(llama_helper, "ask", return_value={"content": '{"a": "1"}', "completion_probabilities": probs}) as ask:
+            brain.run_now(self.job, {"x": 1})
+        self.assertEqual(ask.call_args.args[0]["n_probs"], 5)
+        self.assertEqual(seen, [probs])
+        with self.answer('{"a": "1"}') as ask:               # other jobs: no n_probs, no _probs
+            self.job.n_probs = 0
+            brain.run_now(self.job, {})
+        self.assertNotIn("n_probs", ask.call_args.args[0])
+
 
 class Guard(Base):
     def test_ok(self):
