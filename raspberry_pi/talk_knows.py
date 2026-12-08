@@ -12,8 +12,8 @@ import memory
 _CALL = re.compile(r"\bcall(?:\s+(?:the\s+user|me|him|her|them))?\s+[\"']?([A-Za-z][\w'-]*)", re.I)
 _REMEMBER = re.compile(r"^(?:please\s+)?(?:remember\s+that\s+|note\s+that\s+|remember\s+(?=(?:i|i'm|i've|i'll|i'd|my)\b))(.{3,})$", re.I)   # not "remember to ..." (a reminder)
 _KNOW = re.compile(r"^(?:what|tell me what)\s+(?:do|did)\s+you\s+(?:know|remember)\s+about\s+me\b|^what\s+have\s+you\s+(?:learned|remembered)\s+about\s+me\b", re.I)
-_DAY = re.compile(r"^(?:how(?:'s|\s+is)\s+my\s+day|what(?:'s|\s+is)\s+my\s+day\s+like)\b", re.I)
-_NEXT = re.compile(r"^what(?:'s|\s+is)\s+(?:next|coming\s+up)\b", re.I)
+_DAY = re.compile(r"^(?:how(?:'s|\s+is)\s+my\s+day|what(?:'s|\s+is)\s+my\s+day\s+like)(?:\s+today)?$", re.I)     # not "how's my day tomorrow"
+_NEXT = re.compile(r"^what(?:'s|\s+is)\s+(?:next|coming\s+up)(?:\s+today|\s+for\s+me)?$", re.I)   # not "what's next week"
 _FREE = re.compile(r"^am\s+i\s+free\s+(.+)$", re.I)
 _SLOTS = {"morning": (5, 12), "afternoon": (12, 18), "evening": (18, 22), "tonight": (18, 24)}
 REFUSED = "I can't keep phone numbers, emails or links."
@@ -39,11 +39,12 @@ def _t(hhmm: str) -> str:
 
 
 def _hour(token: str) -> Optional[int]:
+    """Minutes after midnight for "5", "5:30 pm", "17:45", "noon"; None if there's no time."""
     m = re.search(r"\b(\d{1,2})(?::(\d\d))?\s*(am|pm|a\.m\.|p\.m\.)?", token, re.I)
     if not m:
-        return "noon" in token.lower() and 12 or None
-    h, ap = int(m.group(1)), (m.group(3) or "").lower()[:1]
-    if h > 23:
+        return 720 if "noon" in token.lower() else None
+    h, mm, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()[:1]
+    if h > 23 or mm > 59:
         return None
     if ap == "p" and h < 12:
         h += 12
@@ -51,7 +52,7 @@ def _hour(token: str) -> Optional[int]:
         h = 0
     elif not ap and 1 <= h <= 6:
         h += 12                       # "free at 5" means 5 PM
-    return h
+    return h * 60 + mm
 
 
 def _open(items: list, date: str) -> list:
@@ -82,6 +83,8 @@ def _next_line(items: list, now: datetime.datetime) -> str:
 def _free(rest: str, items: list, now: datetime.datetime) -> Optional[str]:
     rest = rest.strip().rstrip("?.! ").lower()
     tomorrow = "tomorrow" in rest
+    if re.search(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\bnext\b|\bweek|\bmonth|\bweekend\b", rest):
+        return None                   # only today and tomorrow are answered here
     date = (now.date() + datetime.timedelta(days=1 if tomorrow else 0)).isoformat()
     timed = [i for i in _open(items, date) if i.get("dueTime")]
     title = lambda i: i.get("title") or "Untitled"      # noqa: E731
@@ -100,8 +103,8 @@ def _free(rest: str, items: list, now: datetime.datetime) -> Optional[str]:
         if not timed:
             return _say("you're free tomorrow.")
         return _say(f"you have {len(timed)} timed thing{'s' if len(timed) != 1 else ''} tomorrow, first {title(timed[0])} at {_t(timed[0]['dueTime'])}.")
-    busy = [i for i in timed if h * 60 <= int(str(i["dueTime"])[:2]) * 60 + int(str(i["dueTime"])[3:5]) < h * 60 + 60]
-    at = "at " + _t(f"{h:02d}:00")
+    busy = [i for i in timed if h <= int(str(i["dueTime"])[:2]) * 60 + int(str(i["dueTime"])[3:5]) < h + 60]
+    at = "at " + _t(f"{h // 60:02d}:{h % 60:02d}")
     if not busy:
         return _say(f"you're free {'tomorrow ' if tomorrow else ''}{at}.")
     return _say(f"{at}{' tomorrow' if tomorrow else ''} you have {title(busy[0])}.")

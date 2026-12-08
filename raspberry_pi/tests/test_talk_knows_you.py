@@ -67,6 +67,20 @@ class Day(Base):
         self.assertNotIn("Secret", talk_knows.day_answer("how's my day", NOW, _items()))
 
 
+class NoHijack(unittest.TestCase):
+    NOW = datetime.datetime(2026, 12, 8, 9, 0)
+    ITEMS = [{"title": "Gym", "dueDate": "2026-12-08", "dueTime": "17:30"}]
+
+    def test_other_days_left_to_existing_commands(self):
+        for t in ("what's next week", "what's coming up this weekend", "how's my day tomorrow",
+                  "am i free on friday at 5", "am i free next week"):
+            self.assertIsNone(talk_knows.day_answer(t, self.NOW, self.ITEMS), t)
+
+    def test_free_keeps_minutes(self):
+        self.assertIn("free at 5:45 PM", talk_knows.day_answer("am i free at 17:45", self.NOW, self.ITEMS))
+        self.assertIn("At 5:30 PM you have Gym", talk_knows.day_answer("am i free at 5:30", self.NOW, self.ITEMS))
+
+
 class Remember(Base):
     def _understand(self, text):
         with mock.patch.object(talk_api, "_now", return_value=NOW), mock.patch.object(vc, "load_context", return_value=vc.Context(_items(), [], [])):
