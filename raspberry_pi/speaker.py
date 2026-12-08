@@ -59,6 +59,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import brain
 import brain_notice
+import brain_worth
 import herald_extras
 import herald_journal
 import plan_watch
@@ -2043,10 +2044,11 @@ class Speaker:
             announce_kind = link_kind(message) or kind
         now = time.time()
         # Every named sender is counted, spoken or not, so the ranking keeps learning.
-        regular = False
+        regular, rank = False, "new"
         if sender:
             stats = self._rank_stats()
             regular = sender_rank.is_regular(stats, sender, now)
+            rank = "regular" if regular else "occasional" if sender.lower() in stats else "new"
             sender_rank.bump(stats, sender, now)
             self._save_rank_stats(now)
         event = f"{announce_kind} from {sender or 'someone'}"
@@ -2069,11 +2071,38 @@ class Speaker:
         self._notice_at[key] = now
         for k in [k for k, t in self._notice_at.items() if now - t > 4 * NOTICE_GAP_STRANGER_S]:
             del self._notice_at[k]
-        self._note(event, "announced")
         facts = {"what": announce_kind, "from": sender}
         if announce_kind in _BRAIN_NOTICE_KINDS:
             facts["_body_words"] = brain_notice.body_words(message)    # for the model line's check only
-        asyncio.run_coroutine_threadsafe(self._notice(announce_kind, facts, settings), self.loop)
+        if brain.enabled() and announce_kind in _BRAIN_NOTICE_KINDS:
+            # Every code rule has said "say it": the local model may only turn that into "stay quiet".
+            worth = {"kind": announce_kind, "who": sender, "rank": rank, "time": self.now().strftime("%H:%M"),
+                     "where": "home" if getattr(self.phone, "home", False) else "away", "mode": self._mode()}
+            coro = self._announce_if_worth(event, announce_kind, facts, settings, worth)
+        else:
+            self._note(event, "announced")
+            coro = self._notice(announce_kind, facts, settings)
+        asyncio.run_coroutine_threadsafe(coro, self.loop)
+
+    @staticmethod
+    def _mode() -> str:
+        try:
+            import life_mode
+            return str(life_mode.current().get("mode") or "")
+        except Exception:
+            return ""
+
+    async def _announce_if_worth(self, event: str, kind: str, facts: dict, settings: dict, worth: dict) -> None:
+        """Ask the local model (never the notification text) whether this is worth speaking; only a
+        confident "no" keeps quiet. Any failure or doubt says it, as before."""
+        try:
+            out = await asyncio.to_thread(brain.run_now, brain.JOBS["worth"], worth)
+        except Exception:
+            out = None
+        if out and out.get("say") == "no":
+            return self._note(event, "silent", "brain: low value")
+        self._note(event, "announced")
+        await self._notice(kind, facts, settings)
 
     def _queue_digest(self, sender: str, kind: str, event: str) -> None:
         """Hold an ordinary message: the first one opens a DIGEST_S window, one line ends it."""
