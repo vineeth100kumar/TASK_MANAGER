@@ -72,6 +72,11 @@ def greeting(text: str) -> Optional[str]:
     for kind, rx in _GREET:
         if rx.fullmatch(line):
             return kind
+    parts = [_clean(p) for p in re.split(r"[.!?,]+", text or "") if _clean(p)]
+    if len(parts) > 1:                      # "Hello. Hi." : every piece is chit-chat
+        kinds = [next((k for k, rx in _GREET if rx.fullmatch(p)), None) for p in parts]
+        if all(kinds):
+            return kinds[0]
     return None
 
 
@@ -318,3 +323,16 @@ def reply(text: str, kind: Optional[str] = None) -> Tuple[bool, str]:
         print(f"Talk chat: Groq failed: {type(e).__name__}")
         return True, fallback
     return True, say or fallback
+
+
+def prime() -> None:
+    """Run the routing prompt once when the server comes up: llama-server keeps the long fixed part
+    (cache_prompt), so a real turn only reads the new line and answers inside the time limit."""
+    try:
+        llama_helper.ask({"prompt": _route_prompt("hello"), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
+                          "cache_prompt": True, "stream": False}, timeout=60)
+    except Exception:
+        pass
+
+
+llama_helper.on_ready.append(prime)
