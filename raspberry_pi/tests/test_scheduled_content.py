@@ -164,7 +164,7 @@ class PlannedPosts(unittest.IsolatedAsyncioTestCase):
         posts.connect(db_server.DB_PATH, None, box.create, box.update, box.find)
         with mock.patch.object(posts, "_spawn"):
             post = posts.start(SMALL)   # made with no project
-        post.update(status="done", slides=[], slideCount=2)
+        post.update(status="done", slides=[], slideCount=2, review="approved")
         posts.save(post)
         self.assertEqual(client.post(f"/api/posts/{post['id']}/project", json={"projectId": "nope"}).status_code, 400)
         moved = client.post(f"/api/posts/{post['id']}/project", json={"projectId": "p1"}).json()["post"]

@@ -796,8 +796,8 @@ def _stage_fields(reel: dict, stage: str, status: str) -> dict:
 
 
 async def _ensure_task(reel: dict) -> None:
-    if not reel.get("projectId") or not posts._create_record or not _project(reel) or reel.get("taskId"):
-        return
+    if reel.get("review") != "approved" or not reel.get("projectId") or not posts._create_record or not _project(reel) or reel.get("taskId"):
+        return   # a reel is a task only once you approve it (or schedule it, which approves it)
     try:
         item = await posts._create_record("workItems", {
             "title": f"Reel: {reel['title']}", "projectId": reel["projectId"], "entityType": "task",
@@ -1179,6 +1179,7 @@ async def reels_schedule(reel_id: str, body: ScheduleBody):
     if reel["scheduledFor"] and reel.get("review") != "rejected":
         reel["review"] = "approved"   # scheduling is your approval: it shows on the calendar
     await save_async(reel)
+    await _ensure_task(reel)
     await _move_task(reel, *posts._task_stage(reel))   # the task shows the new slot
     if reel["status"] == "planned" and not reel["scheduledFor"]:
         release(reel)   # a planned reel with no date is simply made now
@@ -1201,6 +1202,8 @@ async def reels_review(reel_id: str, body: ReviewBody):
     action = (body.action or "").strip().lower()
     if action == "approve":
         reel.update(review="approved", archived=False, archivedAt=None)
+        await save_async(reel)
+        await _ensure_task(reel)
     elif action == "reject":
         reel.update(review="rejected", archived=True, archivedAt=_utc(), posted=False, postedAt=None)
         _strip_media(reel)

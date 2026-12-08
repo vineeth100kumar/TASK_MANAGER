@@ -1043,8 +1043,8 @@ def _stage_fields(post: dict, stage: str, status: str) -> dict:
 
 async def _ensure_task(post: dict) -> None:
     """A post in a project is a task there: Script while drawing, Ready when done."""
-    if not post.get("projectId") or not _create_record or not _project(post) or post.get("taskId"):
-        return
+    if post.get("review") != "approved" or not post.get("projectId") or not _create_record or not _project(post) or post.get("taskId"):
+        return   # a post is a task only once you approve it (or schedule it, which approves it)
     try:
         item = await _create_record("workItems", {
             "title": f"Post: {post['title']}", "projectId": post["projectId"], "entityType": "task",
@@ -1105,6 +1105,9 @@ async def relink_project(item: dict, project_id: str, kind: str, save) -> dict:
     item["projectId"] = project_id
     fields = _stage_fields(item, *_task_stage(item))
     task = None
+    if item.get("review") != "approved" and not item.get("taskId"):
+        await save(item)   # not approved yet: it joins the project but isn't a task
+        return item
     if item.get("taskId"):
         try:
             task = await _update_record("workItems", item["taskId"], {"projectId": project_id, "areaId": None, "isInbox": False, **fields})
@@ -1626,6 +1629,7 @@ async def posts_schedule(post_id: str, body: ScheduleBody):
     if post["scheduledFor"] and post.get("review") != "rejected":
         post["review"] = "approved"   # scheduling is your approval: it shows on the calendar
     await save_async(post)
+    await _ensure_task(post)
     await _move_task(post, *_task_stage(post))   # the task shows the new slot
     if post["status"] == "planned" and not post["scheduledFor"]:
         release(post)   # a planned post with no date is simply drawn now
@@ -1648,6 +1652,8 @@ async def posts_review(post_id: str, body: ReviewBody):
     action = (body.action or "").strip().lower()
     if action == "approve":
         post.update(review="approved", archived=False, archivedAt=None)
+        await save_async(post)
+        await _ensure_task(post)
     elif action == "reject":
         post.update(review="rejected", archived=True, archivedAt=_utc(), posted=False, postedAt=None)
         _strip_media(post)
