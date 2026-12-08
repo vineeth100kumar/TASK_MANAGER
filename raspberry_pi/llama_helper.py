@@ -218,7 +218,7 @@ def start() -> str:
             import lowprio
             _proc = subprocess.Popen(
                 [binary, "-m", str(model_path()), "--host", "127.0.0.1", "--port", str(_port),
-                 "-c", os.environ.get("SAGE_LLM_CTX", "512").strip() or "512", "-t", "3", "-np", "1"],
+                 "-c", os.environ.get("SAGE_LLM_CTX", "2048").strip() or "2048", "-t", "3", "-np", "1"],
                 env={**os.environ, "LLAMA_API_KEY": _token},       # llama-server reads its key from here
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 preexec_fn=lambda: lowprio.lower(10))
@@ -246,12 +246,17 @@ def start() -> str:
             _ready, _last = True, _now()
     if up:
         _arm_idle_timer()
+        for hook in list(on_ready):          # e.g. Talk reads its long fixed prompt once so later turns reuse it
+            threading.Thread(target=hook, daemon=True, name="llama-prime").start()
     else:
         _fail()
         with _lock:
             gone = _take_locked() if _proc is proc else None
         _reap(gone)
     return status()
+
+
+on_ready: list = []     # callables run (each in its own thread) each time the server comes up
 
 
 def warm() -> None:

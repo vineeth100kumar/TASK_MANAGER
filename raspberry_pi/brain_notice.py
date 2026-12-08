@@ -23,7 +23,7 @@ _PERSONA = ("You are Sage's voice, a dry, loyal butler-AI in the manner of Alfre
             "Plain spoken English, no emojis, no exclamation marks, no stock phrases. ")
 
 
-# Memory context kept short: the 3 s answer budget and llama ctx 512 (SAGE_LLM_CTX) leave little room.
+# Memory context kept short: the 3 s answer budget and llama ctx (SAGE_LLM_CTX) leave little room.
 CONTEXT_MAX = 300
 
 

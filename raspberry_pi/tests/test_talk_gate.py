@@ -23,6 +23,9 @@ HERE = Path(__file__).resolve().parent
 
 class GateBase(unittest.TestCase):
     def setUp(self):
+        p = mock.patch.object(llama_helper, "on_ready", [])     # no Talk priming request in these counts
+        p.start()
+        self.addCleanup(p.stop)
         d = Path(tempfile.mkdtemp())
         self.log = d / "requests.jsonl"
         (d / "model.gguf").write_bytes(b"x")
@@ -68,7 +71,7 @@ class Helper(GateBase):
         talk_gate.confirm_intent("buy milk", "add")
         argv = self.requests()[0]["argv"]
         self.assertEqual(argv[argv.index("--host") + 1], "127.0.0.1")
-        self.assertEqual((argv[argv.index("-c") + 1], argv[argv.index("-t") + 1]), ("512", "3"))
+        self.assertEqual((argv[argv.index("-c") + 1], argv[argv.index("-t") + 1]), ("2048", "3"))
         key = self.requests()[0]["env_key"]                         # LLAMA_API_KEY in the server's environment
         self.assertGreater(len(key), 20)
         self.assertNotIn("--api-key", argv)                         # ps must not show the token

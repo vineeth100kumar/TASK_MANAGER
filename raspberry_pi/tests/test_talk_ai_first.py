@@ -156,3 +156,16 @@ class AiFirst(more.Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteSpeed(unittest.TestCase):
+    def test_double_greeting(self):
+        import talk_intent
+        self.assertEqual(talk_intent.greeting("Hello. Hi."), "greet")
+        self.assertIsNone(talk_intent.greeting("Hello. Add milk."))
+
+    def test_prompt_fits_context_and_primes(self):
+        import llama_helper
+        import talk_intent
+        self.assertIn(talk_intent.prime, llama_helper.on_ready)
+        self.assertLess(len(talk_intent._route_prompt("x" * talk_intent.MAX_LINE)) / 3, 2048)   # ~3+ chars a token
