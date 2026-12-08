@@ -53,6 +53,22 @@ def is_question(text: str) -> bool:
     return bool(_KNOWLEDGE.match(line) or (re.search(r"\d", line) and _MATH.match(line)))
 
 
+_DEFINE = re.compile(
+    r"^(?:(?:please|hey sage|tell me|can you tell me|do you know)\s+)*"
+    r"(?:what is|what's|what are|define|explain)\s+(?:the (?:meaning|definition) of\s+)?(?:an?|the)\s+\w", re.I)
+# own-data words without the app's nouns: "a task manager" is a general question, "my tasks" is not
+_OWN = re.compile(r"\b(?:my|me|mine|i|i'm|i've|i'd|we|our|today|tomorrow|tonight|yesterday|overdue|due|left|"
+                  r"remaining|next|playing|volume|time|date|weather|day|song)\b", re.I)
+
+
+def is_definition(text: str) -> bool:
+    """"what is a task manager", "define an alarm": general, even with an app word in it."""
+    if not enabled():
+        return False
+    line = re.sub(r"\s+", " ", (text or "").strip().rstrip("?.! "))
+    return bool(line and _DEFINE.match(line) and not _OWN.search(line))
+
+
 def _allowed() -> bool:
     now = time.time()
     with _lock:
