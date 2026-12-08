@@ -87,6 +87,7 @@ class Check(unittest.TestCase):
 
     def test_accepts_grounded(self):
         self.assertTrue(self.ok("Completed 4 tasks", "pay rent is overdue", "Missed Gym"))
+        self.assertTrue(self.ok("On Monday the user completed 4 tasks. Gym was missed"))
 
     def test_rejects_invented(self):
         self.assertFalse(self.ok("Completed 9 tasks"))

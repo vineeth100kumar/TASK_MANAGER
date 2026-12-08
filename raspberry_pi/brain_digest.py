@@ -46,7 +46,7 @@ def gather(today) -> dict:
         when = notifier.parse_when(value, tz)
         return when.astimezone(tz).date().isoformat() if when else str(value or "")[:10]
 
-    done = [i for i in notifier.completed_since(iso) if local_day(i.get("completedAt")) == iso]
+    done = [i for i in notifier.completed_since((day - datetime.timedelta(days=1)).isoformat()) if local_day(i.get("completedAt")) == iso]
     overdue = [i for i in notifier.open_items()
                if not item_shape.is_hidden(i) and not item_shape.is_alarm(i)
                and str(i.get("dueDate") or "")[:10] and str(i.get("dueDate"))[:10] < iso]
@@ -118,15 +118,29 @@ def check(facts: dict, out: dict) -> tuple:
         if any(n not in counts for n in numbers):
             return False, "invented_number"
         # A capital letter inside a sentence is a name: only the given titles may supply one.
-        if re.search(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+", rest.strip()):
-            return False, "invented_name"
+        for m in re.finditer(r"\b[A-Z][a-z]+", rest):
+            before = rest[:m.start()].rstrip()
+            if before and before[-1] not in ".!?:;" and m.group(0).lower() not in _CALENDAR:
+                return False, "invented_name"
     return True, ""
+
+
+_CALENDAR = {d.lower() for d in ("Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March "
+                                  "April May June July August September October November December").split()}
+
+
+def _stamp(facts: dict, text: str) -> str:
+    """Memory dates a fact by the day it was saved; name the day it describes."""
+    try:
+        return f"{datetime.date.fromisoformat(str(facts.get('date'))).strftime('%a %d %b')}: {text}"
+    except ValueError:
+        return text
 
 
 def apply(facts: dict, out: dict) -> None:
     import memory
     for fact in out["facts"][:3]:
-        memory.remember(fact)
+        memory.remember(_stamp(facts, fact))
 
 
 def fallback(facts: dict) -> None:
@@ -146,7 +160,7 @@ def fallback(facts: dict) -> None:
     elif facts.get("habitsMissed"):
         parts.append(f"missed {facts['habitsMissed']} habit{'s' if facts['habitsMissed'] != 1 else ''}")
     text = ", ".join(parts)
-    memory.remember(text[:1].upper() + text[1:])
+    memory.remember(_stamp(facts, text[:1].upper() + text[1:]))
 
 
 brain.JOBS["digest"] = brain.Job(prompt=prompt, grammar=GRAMMAR, keys=("facts",), n_predict=120, timeout_s=60.0,
