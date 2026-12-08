@@ -2048,7 +2048,7 @@ class Speaker:
         if sender:
             stats = self._rank_stats()
             regular = sender_rank.is_regular(stats, sender, now)
-            rank = "regular" if regular else "occasional" if sender.lower() in stats else "new"
+            rank = "regular" if regular else "occasional" if sender.strip().lower() in stats else "new"
             sender_rank.bump(stats, sender, now)
             self._save_rank_stats(now)
         event = f"{announce_kind} from {sender or 'someone'}"
@@ -2077,7 +2077,7 @@ class Speaker:
         if brain.enabled() and announce_kind in _BRAIN_NOTICE_KINDS:
             # Every code rule has said "say it": the local model may only turn that into "stay quiet".
             worth = {"kind": announce_kind, "who": sender, "rank": rank, "time": self.now().strftime("%H:%M"),
-                     "where": "home" if getattr(self.phone, "home", False) else "away", "mode": self._mode()}
+                     "where": "home" if (self.phone and self.phone.available and self.phone.home) else "away", "mode": self._mode()}
             coro = self._announce_if_worth(event, announce_kind, facts, settings, worth)
         else:
             self._note(event, "announced")
