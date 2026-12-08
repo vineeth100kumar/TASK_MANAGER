@@ -138,8 +138,10 @@ part_talk() {
   mdir="$(cd "$REPO/raspberry_pi" && SAGE_DB_PATH="$dbpath" as_user env SAGE_DB_PATH="$dbpath" \
     "$REPO/raspberry_pi/venv/bin/python" -c 'import local_stt; print(local_stt.model_dir())' 2>/dev/null || true)"
   [ -z "$mdir" ] || install -d -o "$RUN_AS" -g "$RUN_AS" -m 755 "$mdir"
+  # llama.cpp is cloned and swapped in beside the model folder, so the Sage user needs that folder too
+  [ -z "$mdir" ] || [ -z "${TALK_LLM:-}" ] || chown "$RUN_AS:$RUN_AS" "$(dirname "$mdir")"
   local rc=0
-  as_user env SAGE_DB_PATH="$dbpath" TALK_LLM="${TALK_LLM:-}" "$REPO/deploy/install_talk.sh" "$REPO" || rc=$?
+  as_user env SAGE_DB_PATH="$dbpath" TALK_LLM="${TALK_LLM:-}" TALK_MODELS="${TALK_MODELS:-}" "$REPO/deploy/install_talk.sh" "$REPO" || rc=$?
   if [ "$rc" = 2 ]; then      # install_talk.sh: 2 = only the opt-in model part failed
     echo "Local speech to text is installed, but the Talk model (llama.cpp) wasn't; Talk works without it. Re-run: sudo deploy/install_pi.sh --only talk"
   elif [ "$rc" != 0 ]; then
