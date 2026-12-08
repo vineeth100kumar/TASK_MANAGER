@@ -119,7 +119,8 @@ export function TalkApp() {
       if (!reqs.current.isLatest(id)) return;
       if (u.client) { await runClient(u.client as VoiceCommand, false, id); return; }
       const step = stepFor(u.tier, u.card);
-      if (step === 'stop' || !u.id) answer(u.say, u.tier !== 'blocked' && !!u.id);
+      if (u.ask) finish(id, u.say, true, u.tier, undefined, false, u.ask);
+      else if (step === 'stop' || !u.id) answer(u.say, u.tier !== 'blocked' && !!u.id);
       else if (step === 'run') {
         const r = await commit(u.id, undefined);
         finish(id, r.say, r.ok, u.tier, r.created, r.spoken, r.ask);

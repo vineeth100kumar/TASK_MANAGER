@@ -15,6 +15,7 @@ export interface Understood {
   say: string;
   tier: 'read' | 'create' | 'change' | 'blocked';
   card: TalkCard | null;
+  ask?: TalkAsk;     // a question Sage asks back (the page listens for the answer)
   client?: any;      // an alarm or timer command for this page to run (VoiceCommand)
 }
 export interface Committed { ok: boolean; say: string; created?: { table: string; id: string }; spoken?: boolean; ask?: TalkAsk }

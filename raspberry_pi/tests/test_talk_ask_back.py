@@ -144,6 +144,41 @@ class AskBack(unittest.TestCase):
             self.assertNotIn("ask", self.saved("add", ITEMS[0]))
             self.assertFalse(talk_session.ask("k", "remind", "w1", []))
 
+class FillBack(AskBack):
+    def test_bare_phrases_ask_back(self):
+        cases = {"can you set a reminder": ("remind", "Sure. What should I remind you about, and when?"),
+                 "Set a reminder?": ("remind", None), "remind me": ("remind", None), "can you remind me please?": ("remind", None),
+                 "add a task": ("task", "Sure. What's the task?"), "create a task for me": ("task", None),
+                 "add an event": ("event", "Sure. What's the event, and when?"),
+                 "set an alarm": ("alarm", "Sure. What time?"), "set a timer": ("timer", "Sure. For how long?")}
+        for text, (kind, say) in cases.items():
+            out = talk_api.understand(text, "k")
+            self.assertEqual((out["tier"], out["card"], out["id"]), ("read", None, None), text)
+            self.assertEqual(out["ask"]["kind"], "fill_" + kind, text)
+            self.assertEqual(out["ask"]["options"], [])
+            if say:
+                self.assertEqual(out["say"], say)
+            self.assertEqual(talk_session.get("k")["question"]["kind"], "fill_" + kind)
+
+    def test_follow_up_is_prefixed_and_clears(self):
+        talk_api.understand("set a reminder", "k")
+        out = talk_api.understand("call mom at 6", "k")
+        self.assertEqual(out["heard"], "remind me call mom at 6")
+        self.assertEqual((out["tier"], out["command"]["intent"]), ("create", "remind"))
+        self.assertNotIn("question", talk_session.get("k") or {})
+        talk_api.understand("add an event", "k")
+        self.assertEqual(talk_api.understand("remind me to call mom at 6", "k")["heard"], "remind me to call mom at 6")
+
+    def test_not_bare_unchanged(self):
+        out = talk_api.understand("remind me to call mom at 6", "k")
+        self.assertNotIn("ask", out)
+        self.assertEqual((out["tier"], out["command"]["intent"]), ("create", "remind"))
+
+    def test_kill_switch(self):
+        with mock.patch.dict(os.environ, {"SAGE_TALK_CHAT": "0"}):
+            self.assertNotIn("ask", talk_api.understand("can you set a reminder", "k"))
+            self.assertIsNone(talk_session.get("k"))
+
 
 if __name__ == "__main__":
     unittest.main()

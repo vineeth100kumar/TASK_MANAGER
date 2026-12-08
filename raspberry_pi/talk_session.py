@@ -51,12 +51,15 @@ def clear(key: str) -> None:
         _sessions.pop(key or "default", None)
 
 
-def ask(key: str, kind: str, item_id: str, options: list) -> bool:
-    """Open a question about an item (replacing any other). False when switched off or nothing was noted."""
+def ask(key: str, kind: str, item_id: str, options: list, create: bool = False) -> bool:
+    """Open a question about an item (replacing any other). False when switched off or nothing was noted
+    (create=True makes an empty session for a question that is about no item yet)."""
     if not enabled():
         return False
     with _lock:
         entry = _sessions.get(key or "default")
+        if not entry and create:
+            entry = _sessions[key or "default"] = {"last_item_id": "", "last_title": "", "last_intent": "", "at": time.time()}
         if not entry:
             return False
         entry["question"] = {"kind": kind, "item_id": item_id, "options": list(options), "at": time.time()}
