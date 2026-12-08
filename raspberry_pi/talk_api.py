@@ -572,7 +572,7 @@ def understand(text: str, key: str = "default") -> dict:
         ai = talk_intent.route(text)
         import llama_helper
         tried = llama_helper.status() == "ready"        # the model was asked: don't wait on it a second time
-        if not ai:
+        if not ai or _rules_first(text, key):                    # follow-ups and "remember"/"what do you know" stay with the rules
             pass
         elif ai["route"] == "general":
             if talk_intent.safe_for_cloud(text):
@@ -586,6 +586,19 @@ def understand(text: str, key: str = "default") -> dict:
         elif ai["route"] == "chat":
             return _chat_result(text, talk_intent.greeting(text))
     return _rules(text, key, now, ai, tried)
+
+
+def _rules_first(text: str, key: str) -> bool:
+    """Words the rules own even when the model says general/chat: a follow-up on the last item
+    ("that's done", "make it 7") and Talk-knows lines ("remember that ...", which must stay on the Pi)."""
+    if talk_session.enabled():
+        import talk_knows
+        if talk_knows.remember_fact(text) or talk_knows.is_know(text):
+            return True
+    if not talk_session.get(key):
+        return False
+    words = re.sub(_LEAD, "", text.strip().rstrip(".!?, "), flags=re.I).strip()
+    return any(pat.match(words) for _kind, pat in _FOLLOW)
 
 
 def _rules(text: str, key: str, now, ai: Optional[dict] = None, tried: bool = False) -> dict:

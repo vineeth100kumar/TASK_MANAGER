@@ -141,6 +141,18 @@ class AiFirst(more.Base):
         with route("command", "add", "delete the report", ""):
             self.assertEqual(self.understand("please delete the report")["tier"], "blocked")
 
+    def test_follow_up_and_remember_beat_general_chat(self):
+        import talk_session
+        item = self.add(title="Call bank", dueDate=more.TOMORROW)
+        talk_session.note("default", item["id"], "Call bank", "add")
+        with route("chat"):
+            u = self.understand("mark it done")
+        self.assertEqual(u["command"]["intent"], "complete")
+        with route("general"), mock.patch("talk_ask.answer") as ans:
+            u = self.understand("remember that the gate code is 4411")
+        self.assertNotEqual((u.get("command") or {}).get("intent"), "ask")
+        ans.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
