@@ -42,6 +42,11 @@ export function stepFor(tier: Tier, card: { kind: string } | null | undefined): 
 // Only a new thing can be undone, and only for a few seconds.
 export const undoable = (tier: Tier): boolean => tier === 'create';
 
+// A question Sage asked back ("Want a reminder for it?") shows its options as chips; a tap sends the
+// option's words through understand like speech.
+export const chipsFor = (ask?: { options?: string[] } | null): string[] | undefined =>
+  ask?.options?.length ? ask.options : undefined;
+
 // Numbers each request so only the latest one may touch the screen, and lets a
 // button tap start work only once (a second tap while it runs does nothing).
 export class Requests {

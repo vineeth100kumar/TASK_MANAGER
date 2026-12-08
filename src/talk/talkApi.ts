@@ -8,6 +8,7 @@ import { talkHeaders } from './talkToken';
 
 export interface TalkOption { label: string; choice: number }
 export interface TalkCard { kind: 'confirm' | 'pick' | 'unsure'; options: TalkOption[] }
+export interface TalkAsk { kind: string; say: string; options: string[] }
 export interface Understood {
   id: string | null;
   heard: string;
@@ -16,7 +17,7 @@ export interface Understood {
   card: TalkCard | null;
   client?: any;      // an alarm or timer command for this page to run (VoiceCommand)
 }
-export interface Committed { ok: boolean; say: string; created?: { table: string; id: string }; spoken?: boolean }
+export interface Committed { ok: boolean; say: string; created?: { table: string; id: string }; spoken?: boolean; ask?: TalkAsk }
 
 export const OFFLINE = "Can't reach Sage. Check you're on home Wi-Fi or Tailscale, then try again.";
 

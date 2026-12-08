@@ -429,6 +429,78 @@ def _follow_up(text: str, cmd, ctx, now, key: str):
         return new
     return cmd
 
+_YES = r"(?:yes|yeah|yep|sure|ok|okay|please|do it)"
+_NO = r"(?:no|nope|nah|later|don'?t|skip|not now)"
+_YES_ANSWER = re.compile(_YES + r"(?:[\s,]+(?:" + _YES + r"|thanks|thank you))*", re.I)
+_NO_ANSWER = re.compile(_NO + r"(?:[\s,]+(?:" + _NO + r"|thanks|thank you|please|it))*", re.I)
+_TIME_ANSWER = re.compile(r"(?:at\s+|around\s+|for\s+)?(?:\d|noon|midnight|tomorrow|today|tonight|in\s+(?:\d|an?\s))", re.I)
+EVENT_LEAD_MIN = 30
+REMIND_Q = {"remind": "Want a reminder for it?", "remind_time": "What time?", "event_remind": f"Remind you {EVENT_LEAD_MIN} minutes before?"}
+
+
+def _ack(text, say) -> dict:
+    """A reply that changes nothing: the page runs it at once (tier read) and shows `say`."""
+    return _result(_store({"kind": "ack", "say": say}), text, say, "read")
+
+
+def _remind_set(text, item, remind_at, now, key) -> dict:
+    """The user said yes, and that was the confirmation: a stored change the page commits at once."""
+    import voice_command as vc
+    day, hhmm = remind_at.split("T")
+    say = f"Okay, I'll remind you {vc._say_when(day, hhmm, now.date())}."
+    id_ = _store({"kind": "remind_set", "item_id": item["id"], "title": item.get("title") or "", "remind_at": remind_at, "say": say, "key": key})
+    return _result(id_, text, say, "read")
+
+
+def _answer_time(text: str, item: dict, now):
+    """A spoken time for a reminder ("at 6", "tomorrow 9") as 'YYYY-MM-DDTHH:MM', or None."""
+    import voice_command as vc
+    words = re.sub(_LEAD, "", text.strip().rstrip(".!?, "), flags=re.I).strip()
+    if len(words.split()) > 4 or not _TIME_ANSWER.match(words):
+        return None
+    words = re.sub(r"(?:^|\s)(\d{1,2}(?::\d\d)?)$", r" at \1", words).strip()       # "6", "tomorrow 9"
+    new = vc.understand(f"remind me to {_STAND_IN} {words}", now, vc.Context(), use_ai=False)
+    if new.intent != "remind" or new.title != _STAND_IN or not (new.date or new.time or new.in_minutes):
+        return None
+    if not (new.date or new.in_minutes) and item.get("dueDate"):
+        new.date = item["dueDate"]
+    vc._resolve_when(new, now, roll=True)
+    return f"{new.date}T{new.time or '09:00'}" if new.date else None
+
+
+def _answer(text: str, q: dict, now, key: str) -> Optional[dict]:
+    """The reply to a question Sage asked back, or None when the words aren't an answer (or the item is gone)."""
+    import datetime
+    import voice_command as vc
+    words = text.strip().rstrip(".!?, ")
+    yes, no = bool(_YES_ANSWER.fullmatch(words)), bool(_NO_ANSWER.fullmatch(words))
+    when = not (yes or no) and q["kind"] != "event_remind"      # a time ("at 6") answers a reminder question
+    if not (yes or no or when):
+        return None
+    talk_session.clear_question(key)
+    if no:
+        return _ack(text, "Okay.")
+    item = next((it for it in vc.load_context().items if it["id"] == q["item_id"]), None)
+    if not item:
+        return None
+    if q["kind"] == "event_remind":
+        start = datetime.datetime.fromisoformat(f"{item['dueDate']}T{item['dueTime']}")
+        at = start - datetime.timedelta(minutes=EVENT_LEAD_MIN)
+        if at.replace(tzinfo=None) <= now.replace(tzinfo=None):
+            return _ack(text, "That's too soon for a reminder.")
+        return _remind_set(text, item, at.strftime("%Y-%m-%dT%H:%M"), now, key)
+    at = _answer_time(words, item, now) if when else None
+    if when and not at:
+        return None
+    if not at and item.get("dueDate"):
+        at = f"{item['dueDate']}T{item.get('dueTime') or '09:00'}"
+    if at and datetime.datetime.fromisoformat(at) <= now.replace(tzinfo=None):
+        at = None
+    if not at:
+        talk_session.ask(key, "remind_time", item["id"], [])
+        return _ack(text, REMIND_Q["remind_time"])
+    return _remind_set(text, item, at, now, key)
+
 
 def understand(text: str, key: str = "default") -> dict:
     """Rules only. Nothing is changed here; the command waits for /commit."""
@@ -438,6 +510,12 @@ def understand(text: str, key: str = "default") -> dict:
     if not text:
         return _result(None, "", "I didn't catch anything.", "read")
     now = _now()
+    session = talk_session.get(key)
+    if session and session.get("question"):                  # Sage asked back: an answer is handled, anything else runs normally
+        reply = _answer(text, session["question"], now, key)
+        if reply:
+            return reply
+        talk_session.clear_question(key)
     device = voice_assistant.parse_device(text)
     if device and device["intent"] in voice_assistant._CLIENT:
         tier = DEVICE_TIER.get(device["intent"], "change")
@@ -484,6 +562,33 @@ def understand(text: str, key: str = "default") -> dict:
             card = {"kind": "confirm", "options": []}
     id_ = _store({"kind": "task", "cmd": cmd, "ctx": ctx, "now": now, "pick": pick, "times": times or [], "card": card, "key": key})
     return _result(id_, text, say, tier, card=card, command=cmd.public())
+
+
+def _lead_in_future(item: dict) -> bool:
+    """True when a reminder EVENT_LEAD_MIN before the event is still ahead (else a yes could only fail)."""
+    import datetime
+    try:
+        start = datetime.datetime.fromisoformat(f"{item['dueDate']}T{item['dueTime']}")
+    except ValueError:
+        return False
+    return start - datetime.timedelta(minutes=EVENT_LEAD_MIN) > _now().replace(tzinfo=None)
+
+
+def _ask_back(key: str, cmd, done: dict) -> Optional[dict]:
+    """After a new task with no time, or an event: a question Sage asks back (kept in the session). None for the rest."""
+    import item_shape
+    item = done.get("item")
+    if not item or not done.get("saved") or done.get("lowConfidence") or item_shape.is_hidden(item):
+        return None
+    if cmd.intent == "add" and not item.get("dueTime") and not item.get("remindAt"):
+        kind = "remind"
+    elif cmd.intent == "event" and item.get("dueDate") and item.get("dueTime") and _lead_in_future(item):
+        kind = "event_remind"
+    else:
+        return None
+    if not talk_session.ask(key, kind, item["id"], ["Yes", "No"]):
+        return None
+    return {"kind": kind, "say": REMIND_Q[kind], "options": ["Yes", "No"]}
 
 
 def _created_record(cmd, done: dict) -> Optional[dict]:
@@ -598,6 +703,19 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         if done.get("event") == "life-mode" and after_device:
             await after_device(done)
         return {"ok": done.get("ok", True), "say": done.get("say") or "Done."}     # music and volume stay quiet
+    if entry["kind"] == "ack":
+        with _lock:
+            _pending.pop(id_, None)
+        return {"ok": True, "say": entry["say"]}
+    if entry["kind"] == "remind_set":                    # the user's "yes" was the confirmation
+        import claude_api
+        with _lock:
+            _pending.pop(id_, None)
+        try:
+            await claude_api.update_record("workItems", entry["item_id"], {"remindAt": entry["remind_at"]})
+        except Exception as e:
+            return {"ok": False, "say": f"Sage couldn't do that: {e}"}
+        return {"ok": True, "say": entry["say"]}
     if entry["kind"] == "ask":
         import talk_ask
         with _lock:
@@ -632,6 +750,9 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
     item = done.get("item")
     if item and done.get("saved") and cmd.intent in ("add", "remind", "event", "complete", "snooze", "move"):
         talk_session.note(entry.get("key", "default"), item["id"], item.get("title") or cmd.title, cmd.intent)
+    ask = _ask_back(entry.get("key", "default"), cmd, done) if out["ok"] else None
+    if ask:
+        out["ask"], out["say"] = ask, f"{out['say']} {ask['say']}"
     made = _created_record(cmd, done)
     if made:
         with _lock:
