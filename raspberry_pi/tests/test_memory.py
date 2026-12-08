@@ -6,7 +6,9 @@
 import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -98,6 +100,87 @@ class Mem(unittest.TestCase):
         with mock.patch("memory.os.replace", side_effect=OSError("x")):
             self.assertFalse(memory.remember("Another one"))
         self.assertEqual(len(memory.all()), 1)
+
+
+class HermesBackend(unittest.TestCase):
+    """SAGE_BRAIN_MEMORY=hermes: same API on Hermes Agent's own memories/ files (fixture made by its MemoryStore)."""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.home = self.d / "hermes"
+        shutil.copytree(HERE / "data" / "hermes_home", self.home)
+        self.mem = self.home / "memories"
+        p = mock.patch.dict(os.environ, {"SAGE_DB_PATH": str(self.d / "t.db"), "SAGE_BRAIN_MEMORY": "hermes",
+                                         "SAGE_HERMES_HOME": str(self.home)})
+        p.start()
+        self.addCleanup(p.stop)
+        memory._hermes_warned = False
+
+    def test_default_is_plan_b(self):
+        with mock.patch.dict(os.environ, {"SAGE_BRAIN_MEMORY": ""}):
+            self.assertIsNone(memory.hermes_dir())
+            self.assertTrue(memory.remember("Likes tea"))
+        self.assertTrue((self.d / "brain-memory" / "MEMORY.md").exists())
+        self.assertEqual(len((self.mem / "MEMORY.md").read_text().split("\n§\n")), 2)  # untouched
+
+    def test_reads_hermes_files(self):
+        self.assertEqual(memory.user(), "Vineeth lives in India (IST). Likes strong tea.")
+        facts = memory.all()
+        self.assertEqual([f["date"] for f in facts], ["", ""])
+        self.assertEqual(facts[1]["text"], "Prefers short answers. Never restart the router at night.")
+        self.assertIn("strong tea", memory.context("tea"))
+        self.assertNotIn("§", memory.context("router"))
+
+    def test_write_keeps_hermes_format(self):
+        self.assertTrue(memory.remember("Likes ginger tea"))
+        raw = (self.mem / "MEMORY.md").read_text()
+        entries = raw.split("\n§\n")
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(entries[1], "Prefers short answers.\nNever restart the router at night.")  # multiline kept
+        self.assertRegex(entries[2], r"^\d{4}-\d{2}-\d{2} Likes ginger tea$")
+        self.assertFalse(raw.endswith("\n"))
+        self.assertTrue(memory.forget(0))
+        self.assertEqual(len(memory.all()), 2)
+        self.assertTrue(memory.set_user("Call the user Sir."))
+        self.assertEqual((self.mem / "USER.md").read_text(), "Call the user Sir.")
+        self.assertFalse((self.d / "brain-memory").exists())
+
+    def test_real_hermes_reads_what_sage_wrote(self):
+        py = Path("/tmp/hvenv/bin/python")
+        if not py.exists():
+            self.skipTest("hermes venv not installed")
+        memory.remember("Likes ginger tea")
+        code = ("from tools.memory_tool import MemoryStore\ns = MemoryStore(); s.load_from_disk()\n"
+                "print(len(s.memory_entries), s.memory_entries[-1][11:], s._detect_external_drift('memory'))")
+        out = subprocess.run([str(py), "-c", code], env={**os.environ, "HERMES_HOME": str(self.home)},
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        self.assertEqual(out, "3 Likes ginger tea None")
+
+    def test_caps_and_refusals(self):
+        for bad in ("call 9876543210", "mail a@b.com", "see https://x.com"):
+            self.assertFalse(memory.remember(bad))
+            self.assertFalse(memory.set_user(bad))
+        self.assertTrue(memory.set_user("x" * 2000))
+        self.assertEqual(len(memory.user()), 1375)
+        for i in range(30):
+            self.assertTrue(memory.remember(f"{i:02d} " + "w" * 150))
+        self.assertLessEqual(len((self.mem / "MEMORY.md").read_text()), 2200)
+        self.assertTrue(memory.all()[-1]["text"].startswith("29 "))
+
+    def test_missing_home_falls_back_once(self):
+        with mock.patch.dict(os.environ, {"SAGE_HERMES_HOME": str(self.d / "nope")}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertTrue(memory.remember("Likes tea"))
+                self.assertTrue(memory.remember("Likes rice"))
+            self.assertEqual(buf.getvalue().count("using the plan B files"), 1)
+        self.assertTrue((self.d / "brain-memory" / "MEMORY.md").exists())
+
+    def test_backup_copies_hermes_folder(self):
+        import backup
+        with mock.patch.object(backup, "DB_PATH", str(self.d / "t.db")):
+            backup._copy_memory(self.d / "sage-1.db")
+        self.assertTrue((self.d / "sage-1.brain-memory" / "hermes-memories" / "MEMORY.md").exists())
 
 
 class BrainContext(unittest.TestCase):
