@@ -13,6 +13,7 @@ import {
 import { useBluetooth, type BluetoothDevice, type DeviceKind } from '../../services/bluetooth';
 import { useToast } from '../../context/ToastContext';
 import { SpeakerCard } from './SpeakerCard';
+import { BrainCard } from './BrainCard';
 import { SpotifyCard } from './SpotifyCard';
 
 const card = 'p-5 rounded-2xl bg-gray-50 dark:bg-white/5 border border-black/5 dark:border-white/5 space-y-4';
@@ -245,6 +246,7 @@ export function BluetoothSettings() {
 
       {adapter.powered && <SpeakerCard devices={devices} />}
       {adapter.powered && <SpotifyCard />}
+      <BrainCard />
 
       {adapter.powered && (state.scanning || nearby.length > 0) && (
         <div className={card}>

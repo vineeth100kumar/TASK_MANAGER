@@ -63,12 +63,13 @@ def maybe_submit(item: dict) -> bool:
         return False
 
 
-def _clean(s: object) -> str:
-    return re.sub(r"[\x00-\x1f\"\\{}]", " ", str(s or "")).strip()[:120]
+def _clean(s: object, n: int = 120) -> str:
+    return re.sub(r"[\x00-\x1f\"\\{}]", " ", str(s or "")).strip()[:n]
 
 
-def prompt(facts: dict, _state: str = "") -> str:
-    return ("Rewrite a hurried to-do title into a clear short title, in the same language. "
+def prompt(facts: dict, context: str = "") -> str:
+    know = f"What you know about the user: {_clean(context, 300)}\n" if _clean(context, 300) else ""
+    return (know + "Rewrite a hurried to-do title into a clear short title, in the same language. "
             "Keep every name and number exactly. Add nothing new. "
             f"Title: {_clean(facts.get('title'))}\nReply as JSON: {{\"title\": \"...\"}}")
 

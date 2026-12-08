@@ -97,3 +97,8 @@ def status() -> Dict[str, Any]:
             out["codeOnCard"] = None
     return out
 
+
+
+def data_dir() -> Path:
+    """The folder next to the database, where Sage keeps its other live files."""
+    return Path(os.getenv("SAGE_DB_PATH", "sage_sync.db")).resolve().parent

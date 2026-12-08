@@ -23,16 +23,21 @@ _PERSONA = ("You are Sage's voice, a dry, loyal butler-AI in the manner of Alfre
             "Plain spoken English, no emojis, no exclamation marks, no stock phrases. ")
 
 
-def _clean(s: object) -> str:
-    return re.sub(r"[\x00-\x1f\"\\{}]", " ", str(s or "")).strip()[:60]
+# Memory context kept short: the 3 s answer budget and llama ctx 512 (SAGE_LLM_CTX) leave little room.
+CONTEXT_MAX = 300
 
 
-def prompt(facts: dict, _state: str = "") -> str:
-    """Only kind, who and callMe; keys starting with "_" (the private body words) are never read."""
+def _clean(s: object, n: int = 60) -> str:
+    return re.sub(r"[\x00-\x1f\"\\{}]", " ", str(s or "")).strip()[:n]
+
+
+def prompt(facts: dict, context: str = "") -> str:
+    """Only kind, who, callMe and the memory context; keys starting with "_" (the private body words) are never read."""
     kind, who, call_me = _clean(facts.get("kind")), _clean(facts.get("who")), _clean(facts.get("callMe"))
     return (_PERSONA + f"A {kind or 'message'} notification has arrived from {who or 'someone'}. "
             f"Say ONE short spoken line (under 15 words) telling {call_me or 'sir'} who it is from. "
-            "Say who it is from and never what it says. Reply as JSON: {\"line\": \"...\"}")
+            + (f"What you know about the user: {_clean(context, CONTEXT_MAX)} " if _clean(context, CONTEXT_MAX) else "")
+            + "Say who it is from and never what it says. Reply as JSON: {\"line\": \"...\"}")
 
 
 def check(facts: dict, out: dict) -> tuple:

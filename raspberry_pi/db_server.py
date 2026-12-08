@@ -33,7 +33,9 @@ import printing
 import printdrop
 import social
 import industry
+import brain
 import brain_tidy
+import memory
 import item_actions
 import life_mode
 import location
@@ -2376,6 +2378,36 @@ async def speaker_settings(update: Dict[str, Any]):
     await speaker.speaker._publish(force=True)
     await spotify.connect.follow_output()  # surround or soundbar changed: move the music too
     return await speaker_state()
+
+
+def _brain_memory() -> dict:
+    return {"success": True, "enabled": brain.enabled(), "user": memory.user(), "facts": memory.all()}
+
+
+@app.get("/api/brain/memory")
+async def brain_memory_get():
+    return await asyncio.to_thread(_brain_memory)
+
+
+@app.post("/api/brain/memory")
+async def brain_memory_add(body: Dict[str, Any]):
+    if not await asyncio.to_thread(memory.remember, str(body.get("fact") or "")):
+        raise HTTPException(status_code=400, detail="Sage won't keep that: it is empty, or holds a phone number, email or link.")
+    return await asyncio.to_thread(_brain_memory)
+
+
+@app.put("/api/brain/memory/user")
+async def brain_memory_user(body: Dict[str, Any]):
+    if not await asyncio.to_thread(memory.set_user, str(body.get("text") or "")):
+        raise HTTPException(status_code=400, detail="Sage won't keep that: it holds a phone number, email or link.")
+    return await asyncio.to_thread(_brain_memory)
+
+
+@app.delete("/api/brain/memory/{index}")
+async def brain_memory_delete(index: int):
+    if not await asyncio.to_thread(memory.forget, index):
+        raise HTTPException(status_code=404, detail="No such fact.")
+    return await asyncio.to_thread(_brain_memory)
 
 
 @app.post("/api/speaker/say")
