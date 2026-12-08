@@ -208,7 +208,7 @@ def parse_device(raw: str) -> Optional[dict]:
     music_noun = bool(_MUSIC_NOUN.search(t))
     if music_noun and has(r"\boff\b") and not has(r"\bturn on\b"):
         return intent("music", action="pause")
-    if has(r"\b(?:next|skip|forward)\b") and (music_noun or re.match(r"^(?:next|skip)(?: (?:it|this|that|one|song|track))?$", t) or has(r"\bskip\b")):
+    if has(r"\b(?:next|skip|forward)\b") and (music_noun or re.match(r"^(?:next|skip)(?: (?:it|this|that|one|song|track))?$|^play (?:the )?next", t) or has(r"\bskip\b")):
         return intent("music", action="next")
     if has(r"\b(?:previous|prev|last|back|before)\b") and (music_noun or re.match(r"^(?:go )?back(?: one)?$|^previous$|^play (?:the )?(?:previous|last)", t)):
         return intent("music", action="previous")
@@ -218,7 +218,9 @@ def parse_device(raw: str) -> Optional[dict]:
         return intent("music", action="play")
     if has(r"^play$") or has(r"^play (?:the )?(?:music|song|spotify|it|something|again|some music|my music)$") or has(r"^(?:start|put on) (?:the )?(?:music|spotify|some music)$"):
         return intent("music", action="play")
-    m = re.match(r"^(?:play|put on|start playing|start) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)
+    m = re.match(r"^(?:play|put on|start playing) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)   # not bare "start": "start the timer"
+    if m and m.group(1) in ("music", "song", "spotify", "it", "something", "my music"):
+        return intent("music", action="play")
     if m and m.group(1) not in ("some", "the", "my") and len(m.group(1)) <= 80:
         return intent("music", action="play_named", query=m.group(1))
 

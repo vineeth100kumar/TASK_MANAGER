@@ -74,6 +74,13 @@ class Phrasing(unittest.TestCase):
         for t in ("play", "play music", "play some music", "resume"):
             self.assertEqual(va.parse_device(t), {"intent": "music", "action": "play"}, t)
 
+    def test_not_hijacked_by_play_named(self):
+        self.assertEqual(va.parse_device("play next"), {"intent": "music", "action": "next"})
+        self.assertEqual(va.parse_device("play previous"), {"intent": "music", "action": "previous"})
+        self.assertEqual(va.parse_device("play music on spotify"), {"intent": "music", "action": "play"})
+        for t in ("start the timer", "start focus", "start a timer for 5 minutes"):
+            self.assertNotEqual((va.parse_device(t) or {}).get("action"), "play_named", t)
+
     def test_whats_playing_and_allowlist(self):
         self.assertEqual(va.parse_device("what song is this"), {"intent": "now_playing"})
         self.assertEqual(va.check_intent({"intent": "music", "action": "play_named", "query": " jazz "}),
