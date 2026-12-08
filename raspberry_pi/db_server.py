@@ -2,6 +2,7 @@ import json
 import os
 import posixpath
 import hmac
+import html
 import sqlite3
 import data_dir  # noqa: F401  (first: picks the SD card or the safe fallback for SAGE_DB_PATH)
 import sqlite_tuning  # noqa: F401  (every connection: synchronous=NORMAL, busy timeout)
@@ -46,6 +47,7 @@ import herald_journal
 import plan_watch
 import speaker
 import spotify
+import spotify_web
 import room_music
 import quick_add
 import markets
@@ -197,6 +199,9 @@ GATE_OPEN_PATHS = {
     # The service worker that shows notifications. It holds no data, and
     # browsers fetch updates to it without always sending the login cookie.
     "/sw.js",
+    # Spotify sends the browser back here after "Connect library". It does nothing without the
+    # one-time state made by the (signed-in) login route (spotify_web.py).
+    "/api/spotify/web/callback",
 }
 
 # The Talk app's page, manifest and icons (the page holds no data).
@@ -2523,6 +2528,35 @@ async def spotify_settings(update: Dict[str, Any]):
     except (ValueError, TypeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     await spotify.connect.supervise()
+    await spotify.connect.publish(force=True)
+    return await spotify_state()
+
+
+@app.post("/api/spotify/web/login")
+async def spotify_web_login(body: Dict[str, Any]):
+    """The Spotify page to open for "Connect library" (PKCE). The redirect must be registered in the developer app."""
+    try:
+        return {"success": True, "url": await asyncio.to_thread(spotify_web.login_url, str(body.get("redirect") or ""))}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/spotify/web/callback")
+async def spotify_web_callback(code: str = "", state: str = "", error: str = ""):
+    try:
+        if error or not code:
+            raise RuntimeError("Spotify did not allow it.")
+        await asyncio.to_thread(spotify_web.finish_login, code, state)
+        message = "Library connected. You can close this page."
+    except RuntimeError as e:
+        message = str(e)
+    await spotify.connect.publish(force=True)
+    return HTMLResponse(f"<!doctype html><meta name=viewport content='width=device-width'><body style='font:16px sans-serif;padding:2rem'><p>{html.escape(message)}</p><p><a href='/'>Back to Sage</a></p>")
+
+
+@app.post("/api/spotify/web/disconnect")
+async def spotify_web_disconnect():
+    await asyncio.to_thread(spotify_web.disconnect)
     await spotify.connect.publish(force=True)
     return await spotify_state()
 

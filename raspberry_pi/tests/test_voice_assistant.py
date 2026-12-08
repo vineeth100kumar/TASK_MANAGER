@@ -86,7 +86,7 @@ class Phrasings(unittest.TestCase):
         "go back": i("music", action="previous"),
         "shuffle on": i("music", action="shuffle_on"),
         "turn shuffle off": i("music", action="shuffle_off"),
-        "play coldplay": i("music", action="unsupported"),
+        "play coldplay": i("music", action="play_named", query="coldplay"),
         # volume
         "volume up": i("volume", delta=15),
         "turn it up": i("volume", delta=15),
@@ -156,15 +156,14 @@ class FrontDoor(unittest.IsolatedAsyncioTestCase):
 
 
 class VolumeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_without_music_it_moves_the_pi_master_volume(self):
+    async def test_it_moves_the_pi_master_volume(self):
         from unittest import mock
         import speaker
         saved = {}
         fake = mock.Mock()
         fake.set_master = mock.AsyncMock()
         fake.master = {"ok": True, "why": ""}
-        with mock.patch.object(va, "_spotify_in_use", return_value=False), \
-             mock.patch.object(speaker, "get_settings", return_value={"masterVolume": 60}), \
+        with mock.patch.object(speaker, "get_settings", return_value={"masterVolume": 60}), \
              mock.patch.object(speaker, "save_settings", side_effect=lambda u: saved.update(u)), \
              mock.patch.object(speaker, "speaker", fake):
             res = await va.execute({"intent": "volume", "delta": 15})
@@ -177,8 +176,7 @@ class VolumeTests(unittest.IsolatedAsyncioTestCase):
         fake = mock.Mock()
         fake.set_master = mock.AsyncMock()
         fake.master = {"ok": False, "why": "Bluetooth soundbar has its own volume."}
-        with mock.patch.object(va, "_spotify_in_use", return_value=False), \
-             mock.patch.object(speaker, "get_settings", return_value={"masterVolume": 60}), \
+        with mock.patch.object(speaker, "get_settings", return_value={"masterVolume": 60}), \
              mock.patch.object(speaker, "save_settings", return_value={}), \
              mock.patch.object(speaker, "speaker", fake):
             res = await va.execute({"intent": "volume", "level": 30})

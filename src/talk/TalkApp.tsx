@@ -156,6 +156,7 @@ export function TalkApp() {
     const round = ++seq.current;
     reqs.current.begin();                 // a new recording supersedes any request still waiting
     setMessage('');
+    warm().catch(() => {});              // wake the Pi's model while the person speaks (no-op when it is up)
     if (!isAuto) { setHeard(''); setPanel(null); setEditing(null); }   // an auto turn keeps the question and its chips on screen
     const l = new VoiceListener({
       level: setSpeaking,

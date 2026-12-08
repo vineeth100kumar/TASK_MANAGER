@@ -2,7 +2,7 @@
 
 OFF unless SAGE_TALK_LLM is on. The server listens on 127.0.0.1 only, on a random free port,
 behind a random token made fresh at each start (passed in the LLAMA_API_KEY environment variable, not on argv, so ps can't show it). It starts lazily (warm() or the first
-question), runs at low priority, and is stopped after SAGE_TALK_IDLE_S seconds without a question.
+question), runs at low priority, and is stopped after SAGE_TALK_IDLE_S seconds (default 30 min) without a question.
 It refuses to start when MemAvailable is under SAGE_TALK_MIN_FREE_MB_LLM (1200) or a post or reel is
 being drawn (reels.py and posts.py share posts._lock). Two failures in a row mean "skip for 60 s".
 
@@ -92,7 +92,7 @@ def _min_free_mb() -> int:
 
 
 def _idle_s() -> float:
-    return _env_float("SAGE_TALK_IDLE_S", 300.0)
+    return _env_float("SAGE_TALK_IDLE_S", 1800.0)
 
 
 def render_busy() -> bool:
