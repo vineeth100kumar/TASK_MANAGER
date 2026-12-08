@@ -47,6 +47,33 @@ export const undoable = (tier: Tier): boolean => tier === 'create';
 export const chipsFor = (ask?: { options?: string[] } | null): string[] | undefined =>
   ask?.options?.length ? ask.options : undefined;
 
+// Hands-free turn: after a reply that asks a question, the page listens once more by itself.
+export const AUTO_LISTEN_MS = 6000;      // the extra turn is cut here
+export const AUTO_SILENCE_MS = 1200;     // and ends this long after speech stops
+export const KEEP_LISTENING_KEY = 'sageTalkKeepListening';
+
+// On unless the person turned it off.
+export const parseKeepListening = (raw: string | null | undefined): boolean => raw !== 'off';
+
+// One auto-listen per question: not when the setting is off, when this turn was already an auto turn
+// (nothing loops), or when this kind of question was already listened for.
+export function shouldAutoListen(o: { ask?: { kind: string; options?: string[] } | null; enabled: boolean; wasAuto: boolean; lastKind?: string }): boolean {
+  return !!o.ask && o.enabled && !o.wasAuto && o.ask.kind !== o.lastKind;
+}
+
+// Herald speaks on the Pi's speaker and the page can't hear when it ends, so wait about as long as
+// the words take (0.4 s a word, 1 s to start, 1.5 to 9 s). Nothing spoken: listen at once.
+export function listenDelayMs(say: string, spoken: boolean): number {
+  if (!spoken) return 0;
+  const words = say.trim().split(/\s+/).filter(Boolean).length;
+  return Math.min(9000, Math.max(1500, 1000 + words * 400));
+}
+
+// Recorder limits: a normal turn runs to 20 s, an auto turn to 6 s with the shorter 1.2 s hush.
+export function listenLimits(auto: boolean, normalMaxMs: number): { endSilenceMs: number; maxMs: number } {
+  return { endSilenceMs: AUTO_SILENCE_MS, maxMs: auto ? AUTO_LISTEN_MS : normalMaxMs };
+}
+
 // Numbers each request so only the latest one may touch the screen, and lets a
 // button tap start work only once (a second tap while it runs does nothing).
 export class Requests {
