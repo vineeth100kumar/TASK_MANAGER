@@ -69,10 +69,19 @@ def _log(job: str, ms: int, ok: bool, reason: str) -> None:
         print(f"brain: log failed {e}", flush=True)
 
 
+def _context(facts: dict) -> str:
+    """What the local memory knows that fits this job's facts (never the private "_" keys); "" on any trouble."""
+    try:
+        import memory
+        return memory.context(" ".join(str(v) for k, v in facts.items() if not k.startswith("_")))
+    except Exception:
+        return ""
+
+
 def _run(job: Job, facts: dict) -> tuple:
     """Ask the model (the HTTP call itself ends at job.timeout_s) and guard the answer: (ok, reason, parsed)."""
     try:
-        out = llama_helper.ask({"prompt": job.prompt(facts, ""), "grammar": job.grammar,
+        out = llama_helper.ask({"prompt": job.prompt(facts, _context(facts)), "grammar": job.grammar,
                                 "n_predict": job.n_predict, "temperature": 0.2}, timeout=job.timeout_s)
     except Exception:
         out = None

@@ -23,7 +23,7 @@ TOP_FACTS = 3
 
 _lock = threading.RLock()
 
-_PHONE = re.compile(r"\d{7,}|\+\d[\d\s().-]{6,}\d|\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}")
+_PHONE = re.compile(r"\d{7,}|\b\d{5}[\s.-]\d{5}\b|\+\d[\d\s().-]{6,}\d|\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}")
 _EMAIL = re.compile(r"\S+@\S+\.\S+")
 _URL = re.compile(r"https?:|www\.|\b[a-z0-9-]+\.(?:com|org|net|io|in|co|app|dev|me)\b", re.I)
 _LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (.+)$")

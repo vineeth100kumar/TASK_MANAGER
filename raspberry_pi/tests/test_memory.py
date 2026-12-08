@@ -49,7 +49,7 @@ class Mem(unittest.TestCase):
         self.assertTrue(all(len(ln) == 11 + len(f["text"]) and ln[4] == "-" for ln, f in zip(lines, memory.all())))
 
     def test_refusals(self):
-        for bad in ("call me on 9876543210", "my number is +91 98765 43210", "phone 555-123-4567",
+        for bad in ("call me on 9876543210", "call 98765 43210", "my number is +91 98765 43210", "phone 555-123-4567",
                     "mail ann@example.com", "see https://example.com/x", "visit www.example.org", "", "   "):
             self.assertFalse(memory.remember(bad), bad)
             self.assertFalse(memory.set_user(bad) if bad.strip() else False, bad)
