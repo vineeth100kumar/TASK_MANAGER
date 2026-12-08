@@ -13,7 +13,7 @@ import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
-import { commit, OFFLINE, talkVoiceApi, TalkAsk, undo, understand, warm } from './talkApi';
+import { commit, OFFLINE, talkVoiceApi, TalkAsk, llmStatus, undo, understand, warm } from './talkApi';
 import { chipsFor, clientConfirm, clientTier, KEEP_LISTENING_KEY, listenDelayMs, listenLimits, parseKeepListening, Requests, shouldAutoListen, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
@@ -201,7 +201,10 @@ export function TalkApp() {
   useEffect(() => {
     let alive = true;
     if (adoptTokenFromAddress().pending) { setPending(true); return () => { alive = false; }; }
-    tokenWorks().then(ok => { if (!alive) return; if (ok) { start(); warm().then(w => alive && setModelLoading(w.llm === 'loading')).catch(() => {}); } else { setNeedToken(true); fail(NO_TOKEN); } });
+    tokenWorks().then(ok => { if (!alive) return; if (ok) { start(); warm().then(w => { if (!alive) return; setModelLoading(w.llm === 'loading'); if (w.llm === 'loading') pollModel(); }).catch(() => {}); } else { setNeedToken(true); fail(NO_TOKEN); } });
+    const pollModel = (tries = 0) => {   // warm only says "loading" once: ask again until it is up (or 90 s)
+      setTimeout(() => { if (!alive) return; llmStatus().then(r => { if (!alive) return; const loading = r.llm === 'loading'; setModelLoading(loading && tries < 45); if (loading && tries < 45) pollModel(tries + 1); }).catch(() => alive && setModelLoading(false)); }, 2000);
+    };
     const onVisible = () => {
       if (document.hidden) { discard.current = true; setAuto(false); stop(); setPhase(p => (p === 'listening' ? 'idle' : p)); }   // the mic must not stay on behind a locked screen
       else if (!listener.current && phaseRef.current === 'idle') start();   // not from working, error or a missing token
