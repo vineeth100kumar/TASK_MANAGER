@@ -14,6 +14,7 @@ sage_sync.db-wal and sage_sync.db-shm files beside it if they are there, start s
 import asyncio
 import datetime
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import List, Optional
@@ -61,8 +62,26 @@ def make_backup(reason: str = "nightly", now: Optional[datetime.datetime] = None
         source.close()
     os.chmod(partial, 0o600)
     partial.replace(target)
+    _copy_memory(target)
     prune()
     return target
+
+
+def _memory_copy(db_copy: Path) -> Path:
+    return db_copy.with_name(db_copy.stem + ".brain-memory")
+
+
+def _copy_memory(db_copy: Path) -> None:
+    """The brain's memory files (USER.md, MEMORY.md) go next to the copy, same name, ".brain-memory" folder.
+    A failure here never fails the database backup."""
+    source = Path(DB_PATH).resolve().parent / "brain-memory"
+    if not source.is_dir():
+        return
+    dest = _memory_copy(db_copy)
+    try:
+        shutil.copytree(source, dest, ignore=shutil.ignore_patterns("*.tmp"), dirs_exist_ok=True)
+    except OSError as e:
+        print(f"Brain memory backup failed: {e}")
 
 
 def prune() -> None:
@@ -72,6 +91,7 @@ def prune() -> None:
             old.unlink()
         except OSError:
             pass
+        shutil.rmtree(_memory_copy(old), ignore_errors=True)
 
 
 def status() -> dict:
