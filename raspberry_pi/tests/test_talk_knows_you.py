@@ -71,6 +71,11 @@ class NoHijack(unittest.TestCase):
     NOW = datetime.datetime(2026, 12, 8, 9, 0)
     ITEMS = [{"title": "Gym", "dueDate": "2026-12-08", "dueTime": "17:30"}]
 
+    def setUp(self):
+        p = mock.patch.object(talk_knows, "address", return_value="")    # no name from this machine's memory
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_other_days_left_to_existing_commands(self):
         for t in ("what's next week", "what's coming up this weekend", "how's my day tomorrow",
                   "am i free on friday at 5", "am i free next week"):

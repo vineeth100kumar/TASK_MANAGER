@@ -30,7 +30,7 @@ def address() -> str:
 def _say(body: str) -> str:
     """Put the name in front ("Vineeth, you have ...") or just start the sentence with a capital."""
     a = address()
-    return f"{a}, {body}" if a else body[:1].upper() + body[1:]
+    return f"{a[:1].upper()}{a[1:]}, {body}" if a else body[:1].upper() + body[1:]
 
 
 def _t(hhmm: str) -> str:
