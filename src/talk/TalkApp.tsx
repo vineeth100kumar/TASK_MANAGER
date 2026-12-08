@@ -69,6 +69,7 @@ export function TalkApp() {
   const tapped = (work: (id: number) => Promise<void>) => {
     const id = reqs.current.tap();
     if (id === null) return;
+    window.clearTimeout(autoTimer.current); autoTurn.current = false;   // a tap answers the question: no extra listen from the old reply
     setPanel(p => (p ? { ...p, actions: undefined, undo: undefined } : p));
     setPhase('working');
     work(id).finally(() => { reqs.current.end(id); if (reqs.current.isLatest(id)) setPhase(p => (p === 'working' ? 'result' : p)); });
@@ -92,6 +93,7 @@ export function TalkApp() {
 
   const finish = (id: number, say: string, ok: boolean, tier: Tier, created?: { table: string; id: string }, spoken?: boolean, asked?: TalkAsk) => {
     if (!reqs.current.isLatest(id)) return;
+    window.clearTimeout(autoTimer.current);
     answer(say, ok, ok && created && undoable(tier) ? () => undo(created.table, created.id) : undefined, !!spoken, chipsFor(asked));
     // The chips stay on screen; if the person is silent, nothing more happens.
     if (ok && asked && shouldAutoListen({ ask: asked, enabled: keepRef.current, wasAuto: autoTurn.current, lastKind: lastAutoKind.current })) {
@@ -145,7 +147,8 @@ export function TalkApp() {
   const start = useCallback(async (isAuto = false) => {
     window.clearTimeout(autoTimer.current);
     if (listener.current) return;
-    if (isAuto && phaseRef.current !== 'result') return;   // the person moved on meanwhile
+    if (isAuto && (phaseRef.current !== 'result' || !keepRef.current)) return;   // the person moved on or turned it off meanwhile
+    if (!isAuto) lastAutoKind.current = '';   // a new manual turn: the next question may be listened for again
     if (!window.isSecureContext || !micAvailable()) { if (!isAuto) fail('The microphone needs a secure (https) address. Open the Talk link Sage gave you.'); return; }
     discard.current = false; clipped.current = false;
     autoTurn.current = isAuto; setAuto(isAuto);
