@@ -219,5 +219,11 @@
 {"say": "done with it", "cat": "followup", "after": "w1", "intent": "complete", "tier": "change"},
 {"say": "finish that", "cat": "followup", "after": "w3", "intent": "complete", "tier": "change"},
 {"say": "snooze it", "cat": "followup", "after": "w2", "intent": "snooze", "tier": "change"},
-{"say": "do the same tomorrow", "cat": "followup", "after": "w1", "intent": "move", "tier": "change", "date": "2026-12-10"}
+{"say": "do the same tomorrow", "cat": "followup", "after": "w1", "intent": "move", "tier": "change", "date": "2026-12-10"},
+{"say": "remember that I like my coffee black", "cat": "knows", "intent": "remember", "tier": "change"},
+{"say": "remember I am allergic to nuts", "cat": "knows", "intent": "remember", "tier": "change"},
+{"say": "note that I prefer mornings", "cat": "knows", "intent": "remember", "tier": "change"},
+{"say": "what do you know about me", "cat": "knows", "intent": "know", "tier": "read"},
+{"say": "how's my day", "cat": "knows", "intent": "query", "tier": "read"},
+{"say": "am I free at 5", "cat": "knows", "intent": "query", "tier": "read"}
 ]

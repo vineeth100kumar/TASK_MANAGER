@@ -558,6 +558,18 @@ def understand(text: str, key: str = "default") -> dict:
         if reply:
             return reply
         talk_session.clear_question(key)
+    if talk_session.enabled():                                  # "Talk knows you": templates on the Pi, nothing leaves it
+        import talk_knows
+        fact = talk_knows.remember_fact(text)
+        if fact:
+            id_ = _store({"kind": "remember", "fact": fact})
+            return _result(id_, text, f"Remember: {fact}?", "change", card={"kind": "confirm", "options": []}, command={"intent": "remember"})
+        if talk_knows.is_know(text):
+            return _result(_store({"kind": "say", "say": talk_knows.know_line()}), text, "Checking what I know.", "read", command={"intent": "know"})
+        line = talk_knows.day_answer(text, now, lambda: vc.load_context().items)     # open items only: hidden tasks are left out
+        if line:
+            return _result(_store({"kind": "say", "say": line}), text, "Checking your day.", "read",
+                           command={"intent": "query", "query": "next" if re.search(r"\b(?:next|coming up)\b", text, re.I) else "day"})
     device = voice_assistant.parse_device(text)
     if device and device["intent"] in voice_assistant._CLIENT:
         tier = DEVICE_TIER.get(device["intent"], "change")
@@ -749,6 +761,17 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         with _lock:
             _pending.pop(id_, None)
         return {"ok": True, "say": entry["say"]}
+    if entry["kind"] == "remember":
+        import memory
+        with _lock:
+            _pending.pop(id_, None)
+        ok = await asyncio.to_thread(memory.remember, entry["fact"])
+        return {"ok": ok, "say": "Got it, I'll remember that." if ok else "I can't keep phone numbers, emails or links."}
+    if entry["kind"] == "say":                           # a day or memory answer, worded on the Pi
+        with _lock:
+            _pending.pop(id_, None)
+        hidden = await asyncio.to_thread(_names_hidden, entry["say"])
+        return {"ok": True, "say": entry["say"], "spoken": herald_speak(entry["say"], hidden)}
     if entry["kind"] == "remind_set":                    # the user's "yes" was the confirmation
         import claude_api
         with _lock:
