@@ -13,7 +13,7 @@
 #     /etc/sage/sage.env to turn it on (it is off by default).
 #
 #   - with --llm, extra benchmark models, each only when asked (--model may repeat, or TALK_MODELS="qwen3-1.7b hermes3-3b"):
-#     --model qwen3-1.7b  (Qwen3-1.7B Q4_K_M, Apache 2.0, from Qwen/Qwen3-1.7B-GGUF)
+#     --model qwen3-1.7b  (Qwen3-1.7B Q4_K_M, Apache 2.0, from unsloth/Qwen3-1.7B-GGUF; Qwen's own repo has no Q4_K_M)
 #     --model hermes3-3b  (Hermes 3 Llama 3.2 3B Q4_K_M, Llama 3.2 Community License, from NousResearch)
 #     They are only downloaded to the model folder, for tools/brain_bench.py; Sage does not use them.
 #
@@ -41,7 +41,7 @@ LLM_URL="${SAGE_TALK_LLM_URL:-https://huggingface.co/bartowski/Llama-3.2-1B-Inst
 VENV="$REPO/raspberry_pi/venv"
 # Optional benchmark models: name -> file and URL (resolve/main, unpinned like the Llama one above).
 QWEN_FILE="Qwen3-1.7B-Q4_K_M.gguf"
-QWEN_URL="https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/$QWEN_FILE"
+QWEN_URL="https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/$QWEN_FILE"
 HERMES_FILE="Hermes-3-Llama-3.2-3B.Q4_K_M.gguf"
 HERMES_URL="https://huggingface.co/NousResearch/Hermes-3-Llama-3.2-3B-GGUF/resolve/main/$HERMES_FILE"
 for m in $EXTRA_MODELS; do
