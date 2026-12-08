@@ -256,6 +256,7 @@ _LEAD = r"^(?:(?:um+|uh+|er|so|okay|ok|hey|sage|please|just|now|can you|could yo
 _DELETE_WORDS = re.compile(
     _LEAD + r"(?:(?:delete|remove|erase|wipe|trash|discard|clear|cancel|destroy|nuke|purge|get rid of)\b"
     r"|(?:empty|reset|drop|throw\s+away|throw\s+out)\s+(?:everything|all\b|(?:my|the)\s+(?:inbox|tasks|reminders|events|notes|data)\b))", re.I)
+PERSONAL_SAY = "That sounds personal, so I'll keep it on the Pi."
 BLOCKED_SAY = "I don't delete or cancel things by voice. Do that in Sage."
 
 
@@ -565,6 +566,46 @@ def understand(text: str, key: str = "default") -> dict:
         if reply:
             return reply
         talk_session.clear_question(key)
+    import talk_intent
+    ai, tried = None, False
+    if talk_intent.ai_first_enabled() and not _DELETE_WORDS.match(text):       # delete words never reach the model
+        ai = talk_intent.route(text)
+        import llama_helper
+        tried = llama_helper.status() == "ready"        # the model was asked: don't wait on it a second time
+        if not ai or _rules_first(text, key):                    # follow-ups and "remember"/"what do you know" stay with the rules
+            pass
+        elif ai["route"] == "general":
+            if talk_intent.safe_for_cloud(text):
+                import talk_ask
+                if talk_ask.enabled():
+                    return _result(_store({"kind": "ask", "q": text}), text, "Let me look that up.", "read", command={"intent": "ask"})
+            else:
+                out = _rules(text, key, now, ai, tried)
+                out["say"] = PERSONAL_SAY + " " + out["say"]
+                return out
+        elif ai["route"] == "chat":
+            return _chat_result(text, talk_intent.greeting(text))
+    return _rules(text, key, now, ai, tried)
+
+
+def _rules_first(text: str, key: str) -> bool:
+    """Words the rules own even when the model says general/chat: a follow-up on the last item
+    ("that's done", "make it 7") and Talk-knows lines ("remember that ...", which must stay on the Pi)."""
+    if talk_session.enabled():
+        import talk_knows
+        if talk_knows.remember_fact(text) or talk_knows.is_know(text):
+            return True
+    if not talk_session.get(key):
+        return False
+    words = re.sub(_LEAD, "", text.strip().rstrip(".!?, "), flags=re.I).strip()
+    return any(pat.match(words) for _kind, pat in _FOLLOW)
+
+
+def _rules(text: str, key: str, now, ai: Optional[dict] = None, tried: bool = False) -> dict:
+    """The rules path. `ai` is the AI-first route (None = rules-first, as before)."""
+    import voice_assistant
+    import voice_command as vc
+    route = (ai or {}).get("route")
     if talk_session.enabled():                                  # "Talk knows you": templates on the Pi, nothing leaves it
         import talk_knows
         fact = talk_knows.remember_fact(text)
@@ -597,10 +638,25 @@ def understand(text: str, key: str = "default") -> dict:
     cmd = _follow_up(text, cmd, ctx, now, key)
     import talk_ask
     import talk_intent
-    if (cmd.intent == "add" and talk_ask.is_question(text)) or (cmd.intent in ("add", "query") and talk_ask.is_definition(text)):      # the rules found no Sage command
+    if route == "my_data" and cmd.intent != "query":            # the model says it asks about their data
+        when = ai.get("when") or ""
+        q = vc.understand(f"what's on {when}", now, ctx, use_ai=False) if when else None
+        if q is not None and q.intent == "query":
+            cmd = q
+        else:
+            import talk_knows
+            line = talk_knows.day_answer("how's my day", now, lambda: ctx.items)
+            return _result(_store({"kind": "say", "say": line}), text, "Checking your day.", "read", command={"intent": "query", "query": "day"})
+    elif route == "command" and ai.get("intent") in ("add", "remind", "event", "complete", "move", "snooze") and cmd.engine != "rules+session":
+        new = vc.understand(talk_intent.canonical(ai), now, ctx, use_ai=False)
+        if ai["intent"] == "event" and new.intent == "add" and (new.date or new.time):
+            new.intent = "event"
+        if new.intent == ai["intent"] and new.confidence >= vc.LOW_CONFIDENCE and not (cmd.intent == new.intent and cmd.confidence >= HIGH_CONFIDENCE):
+            new.engine, new.raw, cmd = "llm", text, new
+    if ai is None and ((cmd.intent == "add" and talk_ask.is_question(text)) or (cmd.intent in ("add", "query") and talk_ask.is_definition(text))):      # rules-first: the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})
         return _result(id_, text, "Let me look that up.", "read", command={"intent": "ask"})
-    if talk_intent.unsure(text, cmd):                           # rules unsure: the on-Pi model reads the intent
+    if not tried and talk_intent.unsure(text, cmd):                           # rules unsure: the on-Pi model reads the intent
         got = talk_intent.read(text)
         if got and got["intent"] == "chat":
             return _chat_result(text, None)

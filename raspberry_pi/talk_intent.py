@@ -150,6 +150,99 @@ def read(text: str) -> Optional[dict]:
     return got if got and got["intent"] != "unknown" else None
 
 
+# --- AI-first routing: the model decides command / my_data / general / chat before any rule ---
+
+ROUTES = ("command", "my_data", "general", "chat", "unknown")
+ROUTE_INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "device", "none")
+ROUTE_GRAMMAR = r'''root ::= "{" ws "\"route\":" ws route "," ws "\"intent\":" ws intent "," ws "\"what\":" ws s80 "," ws "\"when\":" ws s40 ws "}"
+ws ::= [ ]?
+route ::= "\"" ("command" | "my_data" | "general" | "chat" | "unknown") "\""
+intent ::= "\"" ("add" | "remind" | "event" | "complete" | "move" | "snooze" | "device" | "none") "\""
+s80 ::= "\"" [^"\\\n]{0,80} "\""
+s40 ::= "\"" [^"\\\n]{0,40} "\""
+'''
+# (line, route, intent, what, when)
+_ROUTE_SHOTS = (
+    ("what is the meaning of a task manager", "general", "none", "", ""),
+    ("what tasks do I have", "my_data", "none", "", ""),
+    ("is there anything on friday", "my_data", "none", "", "friday"),
+    ("explain how reminders work", "general", "none", "", ""),
+    ("I should probably call the bank tomorrow", "command", "remind", "call the bank", "tomorrow"),
+    ("ugh I forgot to buy eggs", "command", "add", "buy eggs", ""),
+    ("how tall is everest", "general", "none", "", ""),
+    ("hey what's up", "chat", "none", "", ""),
+    ("thanks man", "chat", "none", "", ""),
+    ("am I busy tonight", "my_data", "none", "", "tonight"),
+    ("set an alarm for 7", "command", "device", "", ""),
+    ("play some music", "command", "device", "", ""),
+    ("push the gym to tomorrow", "command", "move", "gym", "tomorrow"),
+    ("I finished the report", "command", "complete", "report", ""),
+    ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
+    ("purple monkey dishwasher", "unknown", "none", "", ""),
+)
+
+
+def ai_first_enabled() -> bool:
+    return enabled() and os.environ.get("SAGE_TALK_AI_FIRST", "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _route_prompt(text: str) -> str:
+    shots = "\n".join(f'"{t}" -> {json.dumps({"route": r, "intent": i, "what": w, "when": n})}' for t, r, i, w, n in _ROUTE_SHOTS)
+    return ("<|start_header_id|>user<|end_header_id|>\n\n"
+            "Decide what the person wants, whatever their wording. route is command (they want something saved, changed, "
+            "set or played), my_data (they ask about their own tasks, day or schedule), general (a knowledge question or "
+            "explanation), chat (small talk) or unknown. what and when use ONLY words they said.\n" + shots +
+            f'\n"{" ".join(text.replace(chr(34), chr(39)).split())[:MAX_LINE]}" ->'
+            "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
+
+
+def check_route(text: str, parsed) -> Optional[dict]:
+    """Guard for route(): a dict {route, intent, what, when} or None. A command's words must have been said."""
+    if not isinstance(parsed, dict) or set(parsed) != {"route", "intent", "what", "when"}:
+        return None
+    route, intent, what, when = parsed["route"], parsed["intent"], parsed["what"], parsed["when"]
+    if route not in ROUTES or intent not in ROUTE_INTENTS or not isinstance(what, str) or not isinstance(when, str):
+        return None
+    said = set(_words(text))
+    if route == "command" and intent in ("add", "remind", "event", "complete", "move", "snooze"):
+        got = check(text, {"intent": intent, "what": what, "when": when})
+        return {"route": route, **got} if got else {"route": route, "intent": "none", "what": "", "when": ""}
+    if route == "my_data":
+        return {"route": route, "intent": "none", "what": "", "when": " ".join(when.split()) if _from_text(when, said) else ""}
+    return {"route": route, "intent": intent if route == "command" else "none", "what": "", "when": ""}
+
+
+def route(text: str) -> Optional[dict]:
+    """{route, intent, what, when} from the local model, or None (off, not ready, slow, invalid, unknown).
+    When the model is not ready it is started in the background and the caller uses the rules this turn."""
+    if not ai_first_enabled() or not llama_helper.talk_enabled():
+        return None
+    line = (text or "").strip()
+    if not line or len(line) > MAX_LINE:
+        return None
+    if llama_helper.status() != "ready":
+        llama_helper.warm()
+        return None
+    try:
+        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
+                                "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
+        parsed = json.loads(str((out or {}).get("content") or ""))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    got = check_route(line, parsed)
+    return got if got and got["route"] != "unknown" else None
+
+
+_FIRST_PERSON = re.compile(r"\b(?:my|me|mine|myself|i|i'm|i've|i'd|i'll|we|we're|we've|our|ours|us)\b", re.I)
+_CONTACT = re.compile(r"\d[\d\s().-]{5,}\d|@|https?:|www\.|\.(?:com|net|org|io|co)\b", re.I)
+
+
+def safe_for_cloud(text: str) -> bool:
+    """A general question may go to Groq only when it says nothing about the person (no first person, no phone, email or link)."""
+    line = (text or "").replace("\u2019", "'")
+    return not _FIRST_PERSON.search(line) and not _CONTACT.search(line)
+
+
 def canonical(got: dict) -> str:
     """A plain sentence the normal rules understand, built only from the guarded words."""
     what, when, intent = got["what"], got["when"], got["intent"]
