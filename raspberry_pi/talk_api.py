@@ -597,7 +597,7 @@ def understand(text: str, key: str = "default") -> dict:
     cmd = _follow_up(text, cmd, ctx, now, key)
     import talk_ask
     import talk_intent
-    if cmd.intent == "add" and talk_ask.is_question(text):      # the rules found no Sage command
+    if (cmd.intent == "add" and talk_ask.is_question(text)) or (cmd.intent in ("add", "query") and talk_ask.is_definition(text)):      # the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})
         return _result(id_, text, "Let me look that up.", "read", command={"intent": "ask"})
     if talk_intent.unsure(text, cmd):                           # rules unsure: the on-Pi model reads the intent
