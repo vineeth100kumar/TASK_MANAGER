@@ -102,6 +102,10 @@ class WriterRoutingTests(unittest.TestCase):
         self.assertEqual(client.post("/api/items/nope/done", json={}).status_code, 404)
 
     def test_backup_queue_delete_uses_the_writer(self):
+        conn = sqlite3.connect(db_server.DB_PATH)      # other tests' saves share this DB: start from an empty queue
+        conn.execute("DELETE FROM unsynced_batches")
+        conn.commit()
+        conn.close()
         send(save_op("route-4"))
 
         def queued():
