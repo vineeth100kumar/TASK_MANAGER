@@ -2365,11 +2365,41 @@ posts.on_content_ready = speaker.speaker.on_content_ready
 posts.on_post_due = speaker.speaker.on_post_due
 from desk import desk as desk_wake  # noqa: E402
 desk_wake.on_wake = speaker.speaker.on_wake
+desk_wake.on_ring = speaker.speaker.on_alarm_ring
 
 
 @app.get("/api/speaker")
 async def speaker_state():
     return {"success": True, **(await asyncio.to_thread(speaker.speaker.snapshot))}
+
+
+@app.get("/api/speaker/quiet")
+async def speaker_quiet_state():
+    """Normal, quiet (until when) or sleeping, plus the learned bedtime."""
+    return {"success": True, **speaker.herald_quiet.view(speaker.speaker.now())}
+
+
+@app.post("/api/speaker/quiet")
+async def speaker_quiet(body: Dict[str, Any]):
+    """{mode: quiet|sleep|off, minutes?}: quiet with no minutes is an hour, asked again by push."""
+    mode = str(body.get("mode") or "")
+    if mode not in ("quiet", "sleep", "off"):
+        raise HTTPException(status_code=400, detail="Mode is quiet, sleep or off.")
+    minutes = None
+    if body.get("minutes") is not None:
+        try:
+            minutes = max(1, min(720, int(body["minutes"])))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Minutes should be a number.")
+    await asyncio.to_thread(speaker.speaker.apply_quiet, mode, minutes)
+    return await speaker_quiet_state()
+
+
+@app.post("/api/speaker/quiet/answer")
+async def speaker_quiet_answer(body: Dict[str, Any]):
+    """The "Still keep Herald quiet?" push: yes keeps it another hour, no ends it."""
+    await asyncio.to_thread(speaker.speaker.answer_quiet, bool(body.get("yes")))
+    return await speaker_quiet_state()
 
 
 @app.post("/api/speaker/settings")

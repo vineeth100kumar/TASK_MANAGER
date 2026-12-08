@@ -185,6 +185,8 @@ _ROUTE_SHOTS = (
     ("play some arijit singh", "command", "device", "", ""),
     ("turn the volume down a bit", "command", "device", "", ""),
     ("what song is this", "command", "device", "", ""),
+    ("shh someone's here", "command", "device", "", ""),
+    ("keep quiet for an hour", "command", "device", "", ""),
     ("push the gym to tomorrow", "command", "move", "gym", "tomorrow"),
     ("I finished the report", "command", "complete", "report", ""),
     ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
@@ -294,7 +296,7 @@ def template(kind: str) -> str:
     return {
         "greet": f"Hello{c}. What can I do for you?",
         "morning": f"Good morning{c}. What can I do for you?",
-        "night": f"Good night{c}.",
+        "night": f"Good night{c}. I'll keep quiet.",
         "thanks": "Anytime.",
         "how": f"I'm here and ready{c}.",
         "who": "I'm Sage. I keep your tasks, reminders and day in order.",

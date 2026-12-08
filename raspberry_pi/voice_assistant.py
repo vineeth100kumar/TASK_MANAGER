@@ -28,6 +28,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
+import herald_quiet
+
 log = logging.getLogger("voice_assistant")
 
 SCREENS = {"CLOCK": "the clock", "TASKS": "your tasks", "SPOTIFY": "Spotify", "SYSTEM": "the system screen",
@@ -134,6 +136,9 @@ def parse_device(raw: str) -> Optional[dict]:
     t = normalise(raw)
     if not t:
         return None
+    quiet = herald_quiet.parse(raw)                 # "shh", "quiet for an hour", "good night", "sleep mode on"
+    if quiet:
+        return quiet
     has = lambda p: re.search(p, t) is not None   # noqa: E731
     light = bool(_LIGHT_NOUN.search(t))
 
@@ -292,6 +297,8 @@ Commands (intent: arguments):
 - now_playing: (what song is on)
 - mode: name = work | chill | auto
 - briefing: (give the day's briefing)
+- quiet: Herald stops talking ("shh", "keep quiet"); any of minutes = number, until = "HH:MM" 24-hour, state = off ("you can talk now")
+- sleep: state = on | off ("good night", "I'm going to bed", "sleep mode off")
 - task: anything about tasks, reminders, notes, habits, marking something done, snoozing, or asking what is on today or next
 - alarm_set: time = "HH:MM" 24-hour, days = list of 0-6 (Monday 0) or [], label = short text
 - alarm_cancel | alarm_off | alarm_on: time = "HH:MM" or null, all = true | false
@@ -315,6 +322,8 @@ _ENUMS = {
     ("mode", "name"): {"work", "chill", "auto"},
     ("timer", "action"): {"pause", "resume", "cancel"},
     ("ring", "action"): {"stop", "snooze"},
+    ("quiet", "state"): {"off"},
+    ("sleep", "state"): {"on", "off"},
 }
 
 
@@ -339,7 +348,7 @@ def check_intent(raw: Any) -> Optional[dict]:
             continue
         value = raw.get(field)
         if value is None:
-            if name in ("stopwatch", "music", "mode", "screen", "timer", "ring"):
+            if name in ("stopwatch", "music", "mode", "screen", "timer", "ring", "sleep"):
                 return None
             continue
         value = str(value).upper() if (n, field) in (("screen", "name"), ("lights", "mode")) else str(value).lower()
@@ -368,10 +377,21 @@ def check_intent(raw: Any) -> Optional[dict]:
         if isinstance(raw.get("mute"), bool):
             out["mute"] = raw["mute"]
         return out if len(out) > 1 else None
+    if name == "quiet":
+        if raw.get("minutes") is not None:
+            n = _int_in(raw["minutes"], 1, 720)
+            if n is None:
+                return None
+            out["minutes"] = n
+        if raw.get("until") is not None:
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(raw["until"])):
+                return None
+            out["until"] = str(raw["until"])
+        return out
     if name == "music" and out.get("action") == "play_named":
         query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()[:80]
         return {**out, "query": query} if query else None
-    if name in ("stopwatch", "screen", "music", "mode", "timer", "ring"):
+    if name in ("stopwatch", "screen", "music", "mode", "timer", "ring", "sleep"):
         return out if len(out) > 1 else None
     if name in ("timer_start", "timer_add"):
         n = _int_in(raw.get("seconds"), 1, 86400)
@@ -526,8 +546,13 @@ async def execute(cmd: dict) -> dict:
         life_mode.update_settings({"mode": cmd["name"]})
         return {"say": f"{cmd['name'].capitalize()} mode on", "event": "life-mode"}
 
+    if name in ("quiet", "sleep"):
+        import speaker
+        return {"say": speaker.speaker.quiet_command(cmd)}         # Herald says nothing; the page shows the words
+
     if name == "briefing":
         import speaker
+        herald_quiet.change(herald_quiet.wake, datetime.datetime.now().timestamp())     # "good morning" ends sleep mode
         if not speaker.has_output(speaker.get_settings()):
             return {"say": "There is no speaker set up for the briefing, sir.", "ok": False, "answer": True}
         await speaker.speaker.greet("command")
@@ -605,6 +630,10 @@ async def handle(raw: str, now: datetime.datetime, use_ai: bool = True) -> dict:
     raw = (raw or "").strip()
     if not raw:
         return {"success": True, "handled": False, "say": "I didn't catch anything, sir."}
+    try:
+        herald_quiet.command(now)        # your first command after 05:00 ends sleep mode
+    except Exception as e:
+        log.info("Sleep end on command failed: %s", e)
     cmd = parse_device(raw)
     engine = "rules"
     if cmd is None and looks_like_task(raw, now):

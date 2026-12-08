@@ -97,6 +97,27 @@ export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
       )}
       {s.error && <div className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-500/10 text-xs text-red-700 dark:text-red-300">{s.error.message}</div>}
 
+      {s.quiet && (
+        <div className="px-3 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-black/5 dark:border-white/10 space-y-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Moon size={12} className="text-gray-400" />
+            <span className="font-semibold text-gray-900 dark:text-white">{s.quiet.label}</span>
+            {s.quiet.soft && <span className="text-gray-400">· near your bedtime, only calls</span>}
+            {s.quiet.held > 0 && <span className="text-gray-400">· {s.quiet.held} held</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={smallButton} disabled={busy} onClick={() => attempt(() => sp.setQuiet('quiet', 60))}>Quiet 1h</button>
+            <button className={smallButton} disabled={busy} onClick={() => attempt(() => sp.setQuiet('sleep'))}>Sleep</button>
+            <button className={smallButton} disabled={busy || s.quiet.mode === 'normal'} onClick={() => attempt(() => sp.setQuiet('off'))}>Resume</button>
+          </div>
+          <div className="text-[11px] text-gray-400">
+            {set.learnedBedtime ? `Your bedtime: ${set.learnedBedtime}.` : 'Learning your bedtime: it needs 5 nights of Sleep.'}
+          </div>
+          <Switch on={set.learnBedtime !== false} onChange={on => save({ learnBedtime: on })} label="Learn my bedtime"
+            hint="From 30 minutes before your usual bedtime Herald holds everything but calls, until you sleep or 2 hours later." />
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <Select className={`${field} min-w-[12rem]`} value={set.output || 'auto'} disabled={busy} aria-label="Output"
           onChange={v => save({ output: v as 'auto' | 'usb' | 'bluetooth' })}>
