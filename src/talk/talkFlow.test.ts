@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoice } from '../services/voiceCommands';
-import { clientConfirm, clientTier, Requests, stepFor, undoable } from './talkFlow';
+import { chipsFor, clientConfirm, clientTier, Requests, stepFor, undoable } from './talkFlow';
 
 const now = new Date(2026, 9, 26, 10, 0);
 const tier = (s: string) => clientTier(parseVoice(s, now)!);
@@ -62,5 +62,10 @@ describe('Requests', () => {
     r.end(c);
     expect(r.tap()).not.toBeNull();
     expect(b).toBeLessThan(c);
+  });
+  it('a question Sage asks back becomes chips', () => {
+    expect(chipsFor({ options: ['Yes', 'No'] })).toEqual(['Yes', 'No']);
+    expect(chipsFor({ options: [] })).toBeUndefined();
+    expect(chipsFor(undefined)).toBeUndefined();
   });
 });

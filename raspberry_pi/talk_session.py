@@ -2,7 +2,7 @@
 
 One entry per Talk token (the caller passes a key; "default" with no token), kept in memory
 only and forgotten after 180 s idle. It holds the last item's id, title and intent, never the
-spoken words. SAGE_TALK_CHAT=0 turns it off: get() then always returns None.
+spoken words, and at most one open question Sage asked back ({kind, item_id, options, at}). SAGE_TALK_CHAT=0 turns it off: get() then always returns None.
 """
 import os
 import threading
@@ -20,7 +20,7 @@ def enabled() -> bool:
 
 
 def get(key: str) -> Optional[dict]:
-    """{last_item_id, last_title, last_intent, at} or None (none, expired, or switched off)."""
+    """{last_item_id, last_title, last_intent, at, question?} or None (none, expired, or switched off)."""
     if not enabled():
         return None
     with _lock:
@@ -28,6 +28,8 @@ def get(key: str) -> Optional[dict]:
         if entry and time.time() - entry["at"] > TTL_S:
             del _sessions[key or "default"]
             return None
+        if entry and entry.get("question") and time.time() - entry["question"]["at"] > TTL_S:
+            entry.pop("question")
         return dict(entry) if entry else None
 
 
@@ -47,3 +49,22 @@ def note(key: str, item_id: str, title: str, intent: str) -> None:
 def clear(key: str) -> None:
     with _lock:
         _sessions.pop(key or "default", None)
+
+
+def ask(key: str, kind: str, item_id: str, options: list) -> bool:
+    """Open a question about an item (replacing any other). False when switched off or nothing was noted."""
+    if not enabled():
+        return False
+    with _lock:
+        entry = _sessions.get(key or "default")
+        if not entry:
+            return False
+        entry["question"] = {"kind": kind, "item_id": item_id, "options": list(options), "at": time.time()}
+        return True
+
+
+def clear_question(key: str) -> None:
+    with _lock:
+        entry = _sessions.get(key or "default")
+        if entry:
+            entry.pop("question", None)
