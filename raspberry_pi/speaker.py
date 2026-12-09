@@ -132,6 +132,7 @@ DEFAULTS: Dict[str, Any] = {
     "callEtiquette": True,     # Herald: hold its own lines during a call, then say them as one line
     "windDown": "21:45",       # Herald: an evening line (closed today, first tomorrow) at this time; "" = off
     "lastWindDown": "",        # the day the evening line was last said; not user-set
+    "birthday": "12-09",    # Herald: your birthday as MM-DD; that day the welcome and briefing wish you well ("" = off)
     "callMe": "",           # how the greeting addresses you ("" = no name, "sir" works)
     "voice": "bm_george",
     "speed": 1.0,
@@ -216,6 +217,11 @@ def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
             out["name"] = ""
     if "name" in update:
         out["name"] = str(update.get("name") or "")[:60]
+    if "birthday" in update:
+        bd = str(update.get("birthday") or "").strip()
+        if bd and not re.fullmatch(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", bd):
+            raise ValueError("Birthday must look like 12-09 (month-day).")
+        out["birthday"] = bd
     if "callMe" in update:
         out["callMe"] = re.sub(r"[^\w .'-]", "", str(update.get("callMe") or ""))[:30].strip()
     if "voice" in update:
@@ -358,7 +364,7 @@ def greeting_facts(now: datetime.datetime, due: List[dict], overdue: List[dict],
 def template_wake(f: dict) -> str:
     """The wake-up briefing without AI. Pure."""
     name = f", {f['name']}" if f.get("name") else ", sir"
-    parts = [f"Good morning{name}. It's {f['time']} on {f['weekday']}."]
+    parts = ([f"Happy birthday{name}."] if f.get("birthday") else []) + [f"Good morning{name}. It's {f['time']} on {f['weekday']}."]
     if f.get("tempC") is not None:
         parts.append(f"{f['tempC']} degrees outside" + (f", {f['sky']}." if f.get("sky") else "."))
     n = f["dueCount"]
@@ -378,7 +384,7 @@ def template_greeting(f: dict) -> str:
     """The greeting without AI: short, warm, and always something to say."""
     name = f", {f['name']}" if f.get("name") else ", sir"
     hello = "Welcome home" + name + "." if f["partOfDay"] == "night" else f"Good {f['partOfDay']}{name}. Welcome home."
-    parts = [hello]
+    parts = ([f"Happy birthday{name}."] if f.get("birthday") else []) + [hello]
     weather = ""
     if f.get("tempC") is not None:
         weather = f" and {f['tempC']} degrees" + (f", {f['sky']}" if f.get("sky") else "")
@@ -918,9 +924,28 @@ def brief_due(away_s: float, last_at: float, now: float, hours: float) -> bool:
     return not last_at or now - last_at >= hours * 3600
 
 
+def is_birthday(settings: dict, now: datetime.datetime) -> bool:
+    """Is today the birthday kept in the settings (MM-DD)? Pure."""
+    return bool(settings.get("birthday")) and now.strftime("%m-%d") == settings["birthday"]
+
+
+BIRTHDAY_RULE = """
+
+TODAY IS THEIR BIRTHDAY ("birthday" is true in the facts). Open with a birthday wish in your own dry, \
+warm-underneath Alfred voice: one short, sincere sentence, no exclamation marks, no age, no gushing. \
+Then carry on as instructed below. Do not drop the wish."""
+
+
+def with_birthday(prompt: str) -> str:
+    """The prompt with the birthday rule placed just before its facts. Pure."""
+    marker = "Facts (JSON):"
+    return prompt.replace(marker, BIRTHDAY_RULE.strip() + "\n\n" + marker, 1) if marker in prompt else prompt + BIRTHDAY_RULE
+
+
 def settings_fp(settings: dict) -> str:
     """What about the settings changes how a made line sounds. Pure."""
     keep = [settings.get(k) for k in ("voice", "speed", "volume", "callMe", "witty")]
+    keep.append(is_birthday(settings, datetime.datetime.now()))   # a line made yesterday evening has no wish in it
     return hashlib.sha1(json.dumps(keep, default=str).encode()).hexdigest()[:8]
 
 
@@ -954,9 +979,18 @@ def daily_line(kind: str, day: str, call_me: str = "") -> str:
     return pick.replace("{name}", f", {call_me}" if call_me else "")
 
 
-def fresh_fallback(kind: str, call_me: str = "", recent: Optional[List[str]] = None, pick: Callable[[List[str]], str] = random.choice) -> str:
+BIRTHDAY_LINES = [
+    "Happy birthday{name}. The house is in order, and I took the liberty of not mentioning your age.",
+    "Many happy returns{name}. Another year older, and still the only one I take orders from.",
+    "Happy birthday{name}. Welcome home. Do try to leave the list alone today.",
+]
+
+
+def fresh_fallback(kind: str, call_me: str = "", recent: Optional[List[str]] = None, pick: Callable[[List[str]], str] = random.choice,
+                   birthday: bool = False) -> str:
     """A curated welcome/goodbye line that wasn't said lately. Pure apart from `pick`."""
-    lines = [l.replace("{name}", f", {call_me}" if call_me else "") for l in (DAILY_LINES.get(kind) or [])]
+    lines = BIRTHDAY_LINES if birthday and kind == "welcome" else DAILY_LINES.get(kind) or []
+    lines = [l.replace("{name}", f", {call_me}" if call_me else "") for l in lines]
     fresh = [l for l in lines if l not in (recent or [])] or lines
     return pick(fresh) if fresh else ""
 
@@ -1783,7 +1817,8 @@ class Speaker:
             facts["tempC"] = round(weather["temp_c"])
             facts["sky"] = WEATHER_WORDS.get(weather.get("icon", ""), "")
         if settings["witty"]:
-            line = await self._ai_line(facts, WAKE_PROMPT if wake else GREETING_PROMPT)
+            prompt = WAKE_PROMPT if wake else GREETING_PROMPT
+            line = await self._ai_line(facts, with_birthday(prompt) if facts.get("birthday") else prompt)
             if line:
                 return line
         return template_wake(facts) if wake else template_greeting(facts)
@@ -1806,6 +1841,8 @@ class Speaker:
             pass
         facts = greeting_facts(now, due, overdue, chill, None, [h for h in habits_left if h], settings["callMe"])
         facts["memory"] = self._memory(settings["callMe"])
+        if is_birthday(settings, now):
+            facts["birthday"] = True
         return facts
 
     async def _ai_line(self, facts: dict, prompt: str = GREETING_PROMPT, timeout: float = 8) -> str:
@@ -1854,6 +1891,7 @@ class Speaker:
         call_me = settings.get("callMe", "")
         recent = list(self._recent[kind])
         text = ""
+        birthday = is_birthday(settings, self.now())
         if settings["witty"]:
             now = self.now()
             memory = await asyncio.to_thread(self._memory, call_me)
@@ -1861,11 +1899,15 @@ class Speaker:
                 memory = ""     # said lately: don't repeat the same remark in every welcome
             elif memory:
                 self._memory_at = time.time()
-            text = await self._ai_line({"partOfDay": part_of_day(now.hour), "weekday": now.strftime("%A"), "name": call_me, "avoid": recent,
-                                        "memory": memory}, DAILY_PROMPTS[kind])
+            facts = {"partOfDay": part_of_day(now.hour), "weekday": now.strftime("%A"), "name": call_me, "avoid": recent, "memory": memory}
+            prompt = DAILY_PROMPTS[kind]
+            if birthday and kind == "welcome":
+                facts["birthday"] = True
+                prompt = with_birthday(prompt)
+            text = await self._ai_line(facts, prompt)
             if text in recent:
                 text = ""
-        text = text or fresh_fallback(kind, call_me, recent)
+        text = text or fresh_fallback(kind, call_me, recent, birthday=birthday)
         if text:
             self._recent[kind].append(text)
         return text
