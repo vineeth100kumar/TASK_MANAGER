@@ -129,9 +129,11 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
   const allDone = total > 0 && remaining === 0;
 
   const hour = time.getHours();
-  const greeting = allDone ? 'All done for today' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const birthday = todayIso.slice(5) === '12-09';   // the owner's birthday, 9 December
+  const greeting = birthday ? 'Happy birthday, Vineeth 🎂' : allDone ? 'All done for today' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   const daySummary = (() => {
+    if (birthday) return remaining === 0 ? 'Nothing due today. Sage wishes you a very good year ahead.' : `${remaining} ${remaining === 1 ? 'thing' : 'things'} for today. Sage wishes you a very good year ahead.`;
     if (allDone) return `You finished ${doneToday} ${doneToday === 1 ? 'thing' : 'things'} today. Enjoy the rest of it.`;
     if (remaining === 0) return 'Nothing due today. Pick something from the Inbox when you are ready.';
     if (doneToday > 0) return remaining === 1 ? `${doneToday} done. Just one to go.` : `${doneToday} done, ${remaining} to go.`;
