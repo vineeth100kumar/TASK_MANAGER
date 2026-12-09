@@ -68,6 +68,7 @@ Script directly.
 | `services/db.ts` | IndexedDB tables |
 | `services/syncEngine.ts` | Durable sync queue to the Pi (or Apps Script) |
 | `services/liveStream.ts`, `tabSync.ts` | Pi `/ws` stream; multi-tab leader election |
+| `utils/birthday.ts`, `components/common/BirthdayConfetti.tsx` | 9 Dec only: confetti layer (App), cake on Today, Sidebar accent; `fireConfetti()` |
 | `services/items.ts` | One shape for every work item (`normalizeItem`, `selectItems`, `statusOf`). All views read items through it |
 | `services/types.ts`, `constants.ts` | Types; fixed lists (statuses, priorities) |
 | `services/projectTypes.ts`, `placement.ts`, `lifeMode.ts` | Project types and statuses; every task has a project or area; Work/Chill modes |

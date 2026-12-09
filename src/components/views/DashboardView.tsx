@@ -24,6 +24,7 @@ import { ReminderPrompt } from '../common/ReminderPrompt';
 import { RADAR_ON } from '../../services/radar';
 import { RadarBriefCard } from '../radar/RadarBriefCard';
 import { HiddenWorkLine } from '../common/HiddenWorkLine';
+import { isBirthday, fireConfetti } from '../../utils/birthday';
 import { holidayMap, nextHoliday, holidayLabel, useHolidayPref } from '../../utils/holidays';
 import { ContentChip, openChip } from '../../services/contentCalendar';
 import { GalleryHorizontal, Clapperboard } from 'lucide-react';
@@ -129,8 +130,8 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
   const allDone = total > 0 && remaining === 0;
 
   const hour = time.getHours();
-  const birthday = todayIso.slice(5) === '12-09';   // the owner's birthday, 9 December
-  const greeting = birthday ? 'Happy birthday, Vineeth 🎂' : allDone ? 'All done for today' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const birthday = isBirthday(todayIso);
+  const greeting = birthday ? 'Happy birthday, Vineeth' : allDone ? 'All done for today' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   const daySummary = (() => {
     if (birthday) return remaining === 0 ? 'Nothing due today. Sage wishes you a very good year ahead.' : `${remaining} ${remaining === 1 ? 'thing' : 'things'} for today. Sage wishes you a very good year ahead.`;
@@ -154,6 +155,9 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
             </div>
             <h1 className="text-display text-[26px] md:text-[44px] lg:text-[52px] font-semibold leading-[1.05] pb-1">
               {greeting}
+              {birthday && (
+                <button type="button" onClick={() => fireConfetti(true)} className="ml-2 align-middle hover:scale-110 active:scale-95 transition-transform" aria-label="Celebrate" title="Tap me">🎂</button>
+              )}
             </h1>
             <p className="text-[14.5px] md:text-[15px] text-gray-500 dark:text-gray-400 mt-1 md:mt-1.5">{daySummary}</p>
             {/* India holidays: today's, or the next one within two weeks. A note, not a task. */}

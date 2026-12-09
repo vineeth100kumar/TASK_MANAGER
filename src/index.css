@@ -761,6 +761,31 @@
     animation: burst 900ms 120ms var(--ease-out-expo) forwards;
   }
 
+  /* Birthday confetti: pieces fall from the top and drift. See BirthdayConfetti. */
+  .confetti-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .confetti-layer > i {
+    position: absolute;
+    top: -14px;
+    width: 8px;
+    height: 13px;
+    border-radius: 2px;
+    opacity: 0;
+    animation: confetti-fall var(--fall) var(--delay) cubic-bezier(0.3, 0.6, 0.5, 1) forwards;
+  }
+  @keyframes confetti-fall {
+    0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); }
+    100% { opacity: 0; transform: translate3d(var(--drift), 105vh, 0) rotate(var(--spin)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .confetti-layer { display: none; }
+  }
+
   /* Today's progress ring. */
   .progress-ring circle {
     transition: stroke-dashoffset 700ms var(--ease-out-expo), stroke 300ms;
