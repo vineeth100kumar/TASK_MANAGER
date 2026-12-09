@@ -1272,6 +1272,9 @@ def _fields_for_item(cmd: Command, now: datetime.datetime, kind: str) -> dict:
     return fields
 
 
+_NOUN_LEAD = re.compile(r"^(?:my|our|the|a|an|this|that|his|her|their)\s", re.I)
+
+
 def _remind_at(item: dict, date: Optional[str], time: Optional[str]) -> Optional[str]:
     lead = item.get("reminderLeadMinutes")
     if lead is None or not date:
@@ -1342,9 +1345,14 @@ async def execute(cmd: Command, now: datetime.datetime, ctx: Context) -> dict:
     when = _say_when(item.get("dueDate"), item.get("dueTime"), today)
     repeat = _say_repeat(item.get("repeatRule"))
     verb = {"reminder": "I'll remind you to", "event": "Booked"}.get(kind, "Added")
+    title_say = item["title"]
+    if kind == "reminder" and _NOUN_LEAD.match(title_say):
+        # "my dinner treat" is a thing, not an action: "remind you about your dinner treat".
+        verb = "I'll remind you about"
+        title_say = re.sub(r"^my\b", "your", title_say[0].lower() + title_say[1:], flags=re.I)
     where = f" in {cmd.project_name}" if cmd.project_name else ""
     prio = f", marked {item['priority']}" if cmd.priority in ("high", "urgent") else ""
-    line = f"{verb} {item['title']}" if kind != "reminder" else f"{verb} {item['title']}"
+    line = f"{verb} {title_say}" if kind == "reminder" else f"{verb} {item['title']}"
     tail = " ".join(x for x in (when, repeat) if x)
     out.update(saved=True, item=item, say=f"{line}{where}{(' ' + tail) if tail else ''}{prio}." if kind != "task" or tail or where or prio else f"Added {item['title']} to your inbox." if item.get("isInbox") else f"Added {item['title']}.")
     return out

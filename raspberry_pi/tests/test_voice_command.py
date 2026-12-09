@@ -50,6 +50,13 @@ def read(text, ctx=None):
 # (phrase, expected). Expected keys: intent, title (case-insensitive), date, time, priority, repeat, target_id, query
 ADDS = [
     # --- the time at the start, middle and end ---
+    # words that end in "at"/"on"/"for" must not be cut when a day word follows (Talk: "dinner treat" came out "dinner tre")
+    ("Remind me about my dinner treat at 8.30 pm today.", dict(intent="remind", title="My dinner treat", date="2026-10-26", time="20:30")),
+    ("remind me about my cat tomorrow", dict(intent="remind", title="My cat", date=TOMORROW)),
+    ("remind me to feed the chat bot on friday", dict(intent="remind", title="Feed the chat bot", date=FRI)),
+    ("remind me about the format tomorrow at 5pm", dict(intent="remind", title="Format", date=TOMORROW, time="17:00")),
+    ("remind me to buy a bat today", dict(intent="remind", title="Buy a bat", date="2026-10-26")),
+    ("remind me about my meat order tomorrow", dict(intent="remind", title="My meat order", date=TOMORROW)),
     ("tomorrow 5pm call mom", dict(title="Call mom", date=TOMORROW, time="17:00")),
     ("call mom tomorrow 5pm", dict(title="Call mom", date=TOMORROW, time="17:00")),
     ("call mom 5pm tomorrow", dict(title="Call mom", date=TOMORROW, time="17:00")),
@@ -525,6 +532,12 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(item["reminderLeadMinutes"], 0)
         self.assertEqual(item["remindAt"], f"{item['dueDate']}T{item['dueTime']}")
         self.assertIn("remind you", out["say"])
+
+    def test_reminder_about_a_thing_is_spoken_naturally_and_saved_whole(self):
+        out = self.say("Remind me about my dinner treat at 8.30 pm today.")
+        self.assertEqual(self.rows()[0]["title"], "My dinner treat")
+        self.assertEqual(out["say"].split(" today")[0], "I'll remind you about your dinner treat")
+        self.assertIn("8:30", out["say"])
 
     def test_reminder_with_no_time_goes_to_inbox_not_lost(self):
         out = self.say("remind me to call mom")

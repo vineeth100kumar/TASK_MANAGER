@@ -216,7 +216,7 @@ def parse_quick_add(text: str, now: Optional[datetime.datetime] = None) -> Quick
             work = _strip(work, m)
 
     # --- Dates ---
-    connector = r"(?:(?:by|on|at|for|before|due|this|from|until|starting)\s+)?"
+    connector = r"(?:\b(?:by|on|at|for|before|due|this|from|until|starting)\s+)?"
 
     # ISO: 2026-01-05
     m = re.search(connector + r"(\d{4}-\d{2}-\d{2})\b", work, re.I)
