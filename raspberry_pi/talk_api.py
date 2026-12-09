@@ -42,6 +42,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import access_gate
+import herald_quiet
 import talk_session
 
 HEADER = "x-talk-token"
@@ -249,7 +250,7 @@ TASK_TIER = {"query": "read", "add": "create", "remind": "create", "event": "cre
              "note": "create", "complete": "change", "snooze": "change", "move": "change",
              "delete": "blocked", "remove": "blocked", "cancel": "blocked", "clear": "blocked"}
 DEVICE_TIER = {"stopwatch": "read", "screen": "read", "lights": "read", "music": "read", "volume": "read",
-               "now_playing": "read", "mode": "read", "briefing": "read",
+               "now_playing": "read", "mode": "read", "briefing": "read", "quiet": "read", "sleep": "read",
                "alarm_set": "create", "timer_start": "create", "timer_add": "create", "timer": "read", "ring": "read",
                "alarm_cancel": "change", "alarm_off": "change", "alarm_on": "change"}
 _LEAD = r"^(?:(?:um+|uh+|er|so|okay|ok|hey|sage|please|just|now|can you|could you|would you|will you|i want you to|i need you to|go ahead and|i want to|i wanna|i'd like to|i would like to|i need to|let's|lets|let us)[\s,]+)*"
@@ -554,6 +555,10 @@ def understand(text: str, key: str = "default") -> dict:
     if not text:
         return _result(None, "", "I didn't catch anything.", "read")
     now = _now()
+    try:
+        herald_quiet.command(now)              # your first command after 05:00 ends sleep mode
+    except Exception as e:
+        log.info("Sleep end on command failed: %s", e)
     filled = _fill_reply(text, key)
     if filled:
         text = filled
@@ -768,6 +773,8 @@ def _herald_ready() -> bool:
     import speaker
     phone = speaker.speaker.phone
     settings = speaker.get_settings()
+    if herald_quiet.silent(herald_quiet.load()):
+        return False                    # "keep quiet" and sleep mode: Herald says nothing, the page shows the words
     if speaker.in_quiet(datetime.datetime.now(notifier._tz(notifier.get_prefs())), settings["quietStart"], settings["quietEnd"]):
         return False                    # "command" lines skip quiet hours in the speaker; Talk stays silent in them
     return bool(speaker.has_output(settings) and phone and getattr(phone, "available", False)
@@ -881,6 +888,10 @@ async def commit(id_: str, choice: Optional[int]) -> dict:
         import talk_intent
         with _lock:
             _pending.pop(id_, None)
+        if entry["cat"] == "night":                      # "good night" also turns sleep mode on; Herald stays silent
+            import speaker
+            await asyncio.to_thread(speaker.speaker.apply_quiet, "sleep")
+            return {"ok": True, "say": talk_intent.template("night")}
         _, say = await asyncio.to_thread(talk_intent.reply, entry["q"], entry["cat"])
         return {"ok": True, "say": say, "spoken": herald_speak(say, False)}
     if entry["kind"] == "ask":

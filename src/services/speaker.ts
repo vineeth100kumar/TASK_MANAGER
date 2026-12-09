@@ -15,10 +15,22 @@ export interface SpeakerSettings {
   latency?: LatencyMode;
   output?: 'auto' | 'usb' | 'bluetooth';
   usbCard?: string;
+  learnBedtime?: boolean;
+  learnedBedtime?: string;   // read-only: "23:15 on weeknights, 00:10 on weekends", "" before 5 nights
+}
+
+export interface QuietState {
+  mode: 'normal' | 'quiet' | 'sleep';
+  label: string;     // "Quiet until 1:45", "Sleeping" or "Normal"
+  until: number;     // epoch ms while quiet, else 0
+  soft: boolean;     // the learned bedtime window: only calls speak
+  held: number;      // lines held for the catch-up line
+  learned: string;
 }
 
 export interface SpeakerState {
   settings: SpeakerSettings;
+  quiet?: QuietState;
   tools: { aplay: boolean; bluealsa: boolean; passthrough: boolean; surround?: boolean; voice: boolean };
   voiceProblem: string;
   voices: string[];
@@ -80,5 +92,14 @@ export function useSpeaker() {
     connect: () => run('/connect'),
     disconnect: () => run('/disconnect'),
     setWifi: (on: boolean) => run('/wifi', { on }),
+    setQuiet: async (mode: 'quiet' | 'sleep' | 'off', minutes?: number): Promise<string | null> => {
+      try {
+        const quiet = await call('/quiet', { mode, minutes });
+        setState(prev => (prev ? { ...prev, quiet } : prev));
+        return null;
+      } catch (e: any) {
+        return e?.message || 'The Pi could not do that.';
+      }
+    },
   };
 }
