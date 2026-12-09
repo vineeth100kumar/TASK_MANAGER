@@ -334,7 +334,7 @@ class GreetGapTests(unittest.TestCase):
     def test_welcome_is_new_each_time(self):
         import asyncio
         sp = speaker.Speaker()
-        settings = {**speaker.get_settings(), "witty": False, "callMe": "sir"}
+        settings = {**speaker.get_settings(), "witty": False, "callMe": "sir", "birthday": ""}
         seen = [asyncio.run(sp._fresh("welcome", settings)) for _ in range(len(speaker.DAILY_LINES["welcome"]))]
         self.assertEqual(len(set(seen)), len(seen))      # nothing repeats until the list is used up
 
