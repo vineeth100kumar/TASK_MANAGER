@@ -159,11 +159,12 @@ def read(text: str) -> Optional[dict]:
 
 # --- AI-first routing: the model decides command / my_data / general / chat before any rule ---
 
-ROUTES = ("command", "my_data", "general", "chat", "unknown")
+ROUTES = ("command", "my_data", "general", "chat", "clarify", "unknown")
+ASK_MAX = 80
 ROUTE_INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "device", "none")
-ROUTE_GRAMMAR = r'''root ::= "{" ws "\"route\":" ws route "," ws "\"intent\":" ws intent "," ws "\"what\":" ws s80 "," ws "\"when\":" ws s40 ws "}"
+ROUTE_GRAMMAR = r'''root ::= "{" ws "\"route\":" ws route "," ws "\"intent\":" ws intent "," ws "\"what\":" ws s80 "," ws "\"when\":" ws s40 "," ws "\"ask\":" ws s80 ws "}"
 ws ::= [ ]?
-route ::= "\"" ("command" | "my_data" | "general" | "chat" | "unknown") "\""
+route ::= "\"" ("command" | "my_data" | "general" | "chat" | "clarify" | "unknown") "\""
 intent ::= "\"" ("add" | "remind" | "event" | "complete" | "move" | "snooze" | "device" | "none") "\""
 s80 ::= "\"" [^"\\\n]{0,80} "\""
 s40 ::= "\"" [^"\\\n]{0,40} "\""
@@ -192,6 +193,14 @@ _ROUTE_SHOTS = (
     ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
     ("purple monkey dishwasher", "unknown", "none", "", ""),
 )
+# (line, ask): route clarify, the model is unsure and asks one short question
+_CLARIFY_SHOTS = (
+    ("remind me about the thing", "What should I remind you about?"),
+    ("move it", "Move which task, and to when?"),
+    ("book it for 3", "3 in the morning or afternoon?"),
+    ("call", "Who should I remind you to call?"),
+    ("remind me at 3 to take the pills", "3 in the morning or afternoon?"),
+)
 
 
 def ai_first_enabled() -> bool:
@@ -199,22 +208,27 @@ def ai_first_enabled() -> bool:
 
 
 def _route_prompt(text: str) -> str:
-    shots = "\n".join(f'"{t}" -> {json.dumps({"route": r, "intent": i, "what": w, "when": n})}' for t, r, i, w, n in _ROUTE_SHOTS)
+    shots = "\n".join(f'"{t}" -> {json.dumps({"route": r, "intent": i, "what": w, "when": n, "ask": ""})}' for t, r, i, w, n in _ROUTE_SHOTS)
+    shots += "\n" + "\n".join(f'"{t}" -> {json.dumps({"route": "clarify", "intent": "none", "what": "", "when": "", "ask": a})}' for t, a in _CLARIFY_SHOTS)
     return ("<|start_header_id|>user<|end_header_id|>\n\n"
             "Decide what the person wants, whatever their wording. route is command (they want something saved, changed, "
             "set or played), my_data (they ask about their own tasks, day or schedule), general (a knowledge question or "
-            "explanation), chat (small talk) or unknown. what and when use ONLY words they said.\n" + shots +
+            "explanation), chat (small talk) or unknown. what and when use ONLY words they said. "
+            "If you're unsure what they mean or something seems off, use clarify and ask one short question in ask.\n" + shots +
             f'\n"{" ".join(text.replace(chr(34), chr(39)).split())[:MAX_LINE]}" ->'
             "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
 
 
 def check_route(text: str, parsed) -> Optional[dict]:
     """Guard for route(): a dict {route, intent, what, when} or None. A command's words must have been said."""
-    if not isinstance(parsed, dict) or set(parsed) != {"route", "intent", "what", "when"}:
+    if not isinstance(parsed, dict) or set(parsed) not in ({"route", "intent", "what", "when"}, {"route", "intent", "what", "when", "ask"}):
         return None
-    route, intent, what, when = parsed["route"], parsed["intent"], parsed["what"], parsed["when"]
-    if route not in ROUTES or intent not in ROUTE_INTENTS or not isinstance(what, str) or not isinstance(when, str):
+    route, intent, what, when, ask = parsed["route"], parsed["intent"], parsed["what"], parsed["when"], parsed.get("ask", "")
+    if route not in ROUTES or intent not in ROUTE_INTENTS or not isinstance(what, str) or not isinstance(when, str) or not isinstance(ask, str):
         return None
+    if route == "clarify":      # a short question, or nothing: an odd question is treated as unknown
+        ask = " ".join(ask.split())
+        return {"route": route, "intent": "none", "what": "", "when": "", "ask": ask} if ask.endswith("?") and len(ask) <= ASK_MAX else None
     said = set(_words(text))
     if route == "command" and intent in ("add", "remind", "event", "complete", "move", "snooze"):
         got = check(text, {"intent": intent, "what": what, "when": when})
@@ -241,7 +255,7 @@ def route(text: str) -> Optional[dict]:
         if llama_helper.status() != "ready":
             return None
     try:
-        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
+        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 96, "temperature": 0,
                                 "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
         parsed = json.loads(str((out or {}).get("content") or ""))
     except (TypeError, ValueError, AttributeError):
@@ -340,6 +354,8 @@ def reply(text: str, kind: Optional[str] = None) -> Tuple[bool, str]:
 def prime() -> None:
     """Run the routing prompt once when the server comes up: llama-server keeps the long fixed part
     (cache_prompt), so a real turn only reads the new line and answers inside the time limit."""
+    if not (ai_first_enabled() and llama_helper.talk_enabled()):     # brain-only server: Talk never routes
+        return
     try:
         llama_helper.ask({"prompt": _route_prompt("hello"), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
                           "cache_prompt": True, "stream": False}, timeout=60)

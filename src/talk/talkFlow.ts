@@ -74,6 +74,27 @@ export function listenLimits(auto: boolean, normalMaxMs: number): { endSilenceMs
   return { endSilenceMs: AUTO_SILENCE_MS, maxMs: auto ? AUTO_LISTEN_MS : normalMaxMs };
 }
 
+// When Herald said the reply out loud (the person is home), the page doesn't repeat the words: only a
+// small "Herald said it" shows. Anything that needs a tap (card buttons, chips, Undo) keeps its text.
+export function hideReplyText(o: { spoken?: boolean; ok?: boolean; actions?: boolean; chips?: boolean; undo?: boolean }): boolean {
+  return !!o.spoken && o.ok !== false && !o.actions && !o.chips && !o.undo;
+}
+
+// Opening Talk or tapping the mic while the on-Pi model is still loading: wait for it (rules answer
+// without it, but the model understands far more), then record. Polled every 500 ms, 20 s at most.
+export const MODEL_POLL_MS = 500;
+export const MODEL_WAIT_MAX_MS = 20000;
+export const MODEL_SLOW_NOTE = 'Sage is still waking up, so this answer uses the quick mode.';
+export const MODEL_OFF_NOTE = 'The smart model is not available, so this answer uses the quick mode.';
+
+export function modelWait(llm: string | undefined, enabled: boolean | undefined, elapsedMs: number): { wait: boolean; note?: string } {
+  if (enabled === false || llm === 'ready') return { wait: false };            // disabled: nothing to wait for
+  if (llm === 'loading' || (llm === 'off' && enabled)) {                        // off but enabled: it was just asked to start
+    return elapsedMs >= MODEL_WAIT_MAX_MS ? { wait: false, note: MODEL_SLOW_NOTE } : { wait: true };
+  }
+  return { wait: false, note: MODEL_OFF_NOTE };                                 // missing, failed, low_memory, busy or no answer
+}
+
 // Numbers each request so only the latest one may touch the screen, and lets a
 // button tap start work only once (a second tap while it runs does nothing).
 export class Requests {

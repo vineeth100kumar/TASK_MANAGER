@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoice } from '../services/voiceCommands';
-import { chipsFor, clientConfirm, clientTier, listenDelayMs, listenLimits, parseKeepListening, Requests, shouldAutoListen, stepFor, undoable } from './talkFlow';
+import { hideReplyText, MODEL_WAIT_MAX_MS, modelWait, chipsFor, clientConfirm, clientTier, listenDelayMs, listenLimits, parseKeepListening, Requests, shouldAutoListen, stepFor, undoable } from './talkFlow';
 
 const now = new Date(2026, 9, 26, 10, 0);
 const tier = (s: string) => clientTier(parseVoice(s, now)!);
@@ -91,5 +91,34 @@ describe('Requests', () => {
     expect(parseKeepListening(null)).toBe(true);
     expect(parseKeepListening('on')).toBe(true);
     expect(parseKeepListening('off')).toBe(false);
+  });
+
+  it('a spoken reply hides its text unless something needs a tap', () => {
+    expect(hideReplyText({ spoken: true })).toBe(true);
+    expect(hideReplyText({ spoken: false })).toBe(false);
+    expect(hideReplyText({})).toBe(false);
+    expect(hideReplyText({ spoken: true, actions: true })).toBe(false);
+    expect(hideReplyText({ spoken: true, chips: true })).toBe(false);
+    expect(hideReplyText({ spoken: true, undo: true })).toBe(false);
+    expect(hideReplyText({ spoken: true, ok: false })).toBe(false);
+  });
+  it('waits for a loading model, up to 20 s', () => {
+    expect(modelWait('loading', true, 0)).toEqual({ wait: true });
+    expect(modelWait('off', true, 500)).toEqual({ wait: true });
+    expect(modelWait('loading', true, MODEL_WAIT_MAX_MS - 1).wait).toBe(true);
+    const late = modelWait('loading', true, MODEL_WAIT_MAX_MS);
+    expect(late.wait).toBe(false);
+    expect(late.note).toBeTruthy();
+  });
+  it('records at once when ready or disabled, with a note when the model cannot help', () => {
+    expect(modelWait('ready', true, 0)).toEqual({ wait: false });
+    expect(modelWait('off', false, 0)).toEqual({ wait: false });
+    expect(modelWait('loading', false, 0)).toEqual({ wait: false });
+    for (const s of ['missing', 'failed', 'low_memory', undefined]) {
+      const d = modelWait(s, true, 0);
+      expect(d.wait).toBe(false);
+      expect(d.note).toBeTruthy();
+    }
+    expect(modelWait('off', undefined, 0).wait).toBe(false);
   });
 });

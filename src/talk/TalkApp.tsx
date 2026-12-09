@@ -9,12 +9,12 @@
 // after you stop talking) once Herald has had time to say it; tap to stop. A header switch turns it off.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Loader2, Check, AlertTriangle } from 'lucide-react';
+import { Mic, Loader2, Check, AlertTriangle, Volume2 } from 'lucide-react';
 import { VoiceListener, micAvailable } from '../services/voiceListener';
 import { parseVoice, runVoice, transcribeClip, VoiceCommand } from '../services/voiceCommands';
 import { piBackendUrl } from '../services/piBackend';
 import { commit, OFFLINE, talkVoiceApi, TalkAsk, llmStatus, undo, understand, warm } from './talkApi';
-import { chipsFor, clientConfirm, clientTier, KEEP_LISTENING_KEY, listenDelayMs, listenLimits, parseKeepListening, Requests, shouldAutoListen, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
+import { chipsFor, clientConfirm, clientTier, hideReplyText, KEEP_LISTENING_KEY, listenDelayMs, listenLimits, MODEL_POLL_MS, modelWait, parseKeepListening, Requests, shouldAutoListen, stepFor, Tier, UNDO_MS, undoable } from './talkFlow';
 import { adoptTokenFromAddress, isStandalone, parsePastedToken, saveTalkToken, talkHeaders } from './talkToken';
 
 type Phase = 'idle' | 'listening' | 'working' | 'result' | 'error';
@@ -43,7 +43,9 @@ export function TalkApp() {
   const [pasted, setPasted] = useState('');
   const clipped = useRef(false);        // stopping the mic sent a clip (so the phase is "working", not idle)
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [modelLoading, setModelLoading] = useState(false);   // the on-Pi helper is still loading (only shown when it is)
+  const [waking, setWaking] = useState(false);   // waiting for the on-Pi model before the mic opens
+  const wakingRef = useRef(false);
+  const wakeSeq = useRef(0);            // a newer wait (or the screen going away) cancels this one
   const [keepListening, setKeepListening] = useState(() => { try { return parseKeepListening(localStorage.getItem(KEEP_LISTENING_KEY)); } catch { return true; } });
   const keepRef = useRef(keepListening);
   const autoTurn = useRef(false);       // this round was started by the page after a question
@@ -145,18 +147,45 @@ export function TalkApp() {
     setSpeaking(false);
   }, []);
 
+  // Wake the on-Pi model before the mic opens (rules answer without it, but it understands far more).
+  // False when this wait was cancelled (screen went away); true to go on and record, with a small note
+  // when the model could not be used. Polls every 500 ms, 20 s at most; a disabled model is not waited for.
+  const waitForModel = async (): Promise<boolean> => {
+    const mine = ++wakeSeq.current;
+    const t0 = Date.now();
+    let st: { llm?: string; enabled?: boolean } = {};
+    try { st = await warm(); } catch { /* unreachable: the recording reports it */ }
+    if (mine !== wakeSeq.current) return false;
+    let d = modelWait(st.llm, st.enabled, 0);
+    if (d.wait) { wakingRef.current = true; setWaking(true); }
+    try {
+      while (d.wait) {
+        await new Promise(r => setTimeout(r, MODEL_POLL_MS));
+        if (mine !== wakeSeq.current) return false;
+        try { const r = await llmStatus(); st = { llm: r.llm, enabled: r.enabled ?? st.enabled }; } catch { st = { enabled: st.enabled }; }
+        d = modelWait(st.llm, st.enabled, Date.now() - t0);
+      }
+    } finally { if (mine === wakeSeq.current) { wakingRef.current = false; setWaking(false); } }
+    if (mine !== wakeSeq.current) return false;
+    setMessage(d.note || '');
+    return true;
+  };
+
   const start = useCallback(async (isAuto = false) => {
     window.clearTimeout(autoTimer.current);
     if (listener.current) return;
     if (isAuto && (phaseRef.current !== 'result' || !keepRef.current)) return;   // the person moved on or turned it off meanwhile
     if (!isAuto) lastAutoKind.current = '';   // a new manual turn: the next question may be listened for again
     if (!window.isSecureContext || !micAvailable()) { if (!isAuto) fail('The microphone needs a secure (https) address. Open the Talk link Sage gave you.'); return; }
+    if (wakingRef.current) return;
+    setMessage('');
+    if (isAuto) warm().catch(() => {});  // the model is already up from the first turn; this only keeps it from idling out
+    else if (!await waitForModel()) return;
+    if (listener.current) return;
     discard.current = false; clipped.current = false;
     autoTurn.current = isAuto; setAuto(isAuto);
     const round = ++seq.current;
     reqs.current.begin();                 // a new recording supersedes any request still waiting
-    setMessage('');
-    warm().catch(() => {});              // wake the Pi's model while the person speaks (no-op when it is up)
     if (!isAuto) { setHeard(''); setPanel(null); setEditing(null); }   // an auto turn keeps the question and its chips on screen
     const l = new VoiceListener({
       level: setSpeaking,
@@ -196,22 +225,19 @@ export function TalkApp() {
   const tap = () => {
     window.clearTimeout(autoTimer.current);
     if (phase === 'listening') { stop(); if (!clipped.current) { setAuto(false); setPhase(auto ? 'result' : 'idle'); } }   // stop() sends what was said so far
-    else if (phase !== 'working') start();
+    else if (phase !== 'working' && !wakingRef.current) start();
   };
 
   useEffect(() => {
     let alive = true;
     if (adoptTokenFromAddress().pending) { setPending(true); return () => { alive = false; }; }
-    tokenWorks().then(ok => { if (!alive) return; if (ok) { start(); warm().then(w => { if (!alive) return; setModelLoading(w.llm === 'loading'); if (w.llm === 'loading') pollModel(); }).catch(() => {}); } else { setNeedToken(true); fail(NO_TOKEN); } });
-    const pollModel = (tries = 0) => {   // warm only says "loading" once: ask again until it is up (or 90 s)
-      setTimeout(() => { if (!alive) return; llmStatus().then(r => { if (!alive) return; const loading = r.llm === 'loading'; setModelLoading(loading && tries < 45); if (loading && tries < 45) pollModel(tries + 1); }).catch(() => alive && setModelLoading(false)); }, 2000);
-    };
+    tokenWorks().then(ok => { if (!alive) return; if (ok) start(); else { setNeedToken(true); fail(NO_TOKEN); } });
     const onVisible = () => {
-      if (document.hidden) { discard.current = true; setAuto(false); stop(); setPhase(p => (p === 'listening' ? 'idle' : p)); }   // the mic must not stay on behind a locked screen
+      if (document.hidden) { wakeSeq.current++; wakingRef.current = false; setWaking(false); discard.current = true; setAuto(false); stop(); setPhase(p => (p === 'listening' ? 'idle' : p)); }   // the mic must not stay on behind a locked screen
       else if (!listener.current && phaseRef.current === 'idle') start();   // not from working, error or a missing token
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { alive = false; document.removeEventListener('visibilitychange', onVisible); stop(); };
+    return () => { alive = false; wakeSeq.current++; document.removeEventListener('visibilitychange', onVisible); stop(); };
   }, [start, stop]);
 
   const savePasted = () => {
@@ -240,14 +266,22 @@ export function TalkApp() {
     error: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
   }[phase];
   const Icon = { idle: Mic, listening: Mic, working: Loader2, result: Check, error: AlertTriangle }[phase];
-  const label = { idle: 'Tap to talk', listening: auto ? 'Listening…' : 'Listening', working: 'Working on it', result: 'Tap to talk again', error: 'Tap to try again' }[phase];
+  const label = waking ? 'Waking up Sage…' : { idle: 'Tap to talk', listening: auto ? 'Listening…' : 'Listening', working: 'Working on it', result: 'Tap to talk again', error: 'Tap to try again' }[phase];
 
   return (
     <main onClick={tap} className="min-h-dvh flex flex-col items-center justify-center gap-6 px-6 text-center select-none bg-white dark:bg-[#0a0a0b] text-gray-900 dark:text-gray-100"
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <button aria-label={label} className={`w-48 h-48 rounded-full flex items-center justify-center transition-transform duration-300 ${ring}`}>
-        <Icon size={72} className={phase === 'working' ? 'animate-spin' : ''} />
-      </button>
+      {waking ? (
+        <div className="relative w-48 h-48 flex items-center justify-center" aria-label={label}>
+          <span className="absolute inset-0 rounded-full bg-blue-600/20 animate-ping" />
+          <span className="absolute inset-6 rounded-full bg-blue-600/30 animate-pulse" />
+          <span className="relative w-24 h-24 rounded-full bg-blue-600 text-white flex items-center justify-center animate-pulse"><Mic size={40} /></span>
+        </div>
+      ) : (
+        <button aria-label={label} className={`w-48 h-48 rounded-full flex items-center justify-center transition-transform duration-300 ${ring}`}>
+          <Icon size={72} className={phase === 'working' ? 'animate-spin' : ''} />
+        </button>
+      )}
       <p className="text-sm font-medium text-gray-500 dark:text-gray-400" role="status">{label}</p>
       {heard && editing === null && (
         <p className="text-2xl font-semibold tracking-tight max-w-md" onClick={e => { if (phase === 'result') { e.stopPropagation(); setEditing(heard); } }}>{heard}</p>
@@ -262,8 +296,9 @@ export function TalkApp() {
       )}
       {panel && (
         <div className="max-w-sm w-full flex flex-col items-center gap-3" onClick={e => e.stopPropagation()} role="group" aria-label="Result">
-          <p className={`text-lg ${panel.ok === false ? 'text-red-600 dark:text-red-400' : ''}`}>{panel.say}</p>
-          {panel.spoken && <p className="text-xs text-gray-400" role="status">Herald said it</p>}
+          {!hideReplyText({ spoken: panel.spoken, ok: panel.ok, actions: !!panel.actions?.length, chips: !!panel.chips?.length, undo: !!panel.undo }) &&
+            <p className={`text-lg ${panel.ok === false ? 'text-red-600 dark:text-red-400' : ''}`}>{panel.say}</p>}
+          {panel.spoken && <p className="flex items-center gap-1 text-xs text-gray-400" role="status"><Volume2 size={14} aria-hidden /> Herald said it</p>}
           <div className="flex flex-wrap justify-center gap-2">
             {panel.actions?.map(a => (
               <button key={a.label} onClick={() => a.run()} className={`rounded-lg px-4 py-2 text-sm font-medium ${a.label === 'Cancel' ? 'border border-gray-300 dark:border-white/20' : 'bg-blue-600 text-white'}`}>{a.label}</button>
@@ -290,7 +325,6 @@ export function TalkApp() {
           onChange={e => { setKeepListening(e.target.checked); try { localStorage.setItem(KEEP_LISTENING_KEY, e.target.checked ? 'on' : 'off'); } catch { /* storage unavailable */ } }} />
         Keep listening after a question
       </label>
-      {modelLoading && <p className="text-xs text-gray-400" role="status">Model loading. Answers may show a card for a moment.</p>}
       {message && <p className={`text-sm max-w-xs ${phase === 'error' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>{message}</p>}
     </main>
   );
