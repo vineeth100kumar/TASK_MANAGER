@@ -191,7 +191,7 @@ class BrainContext(unittest.TestCase):
         env = {"SAGE_BRAIN": "1", "SAGE_TALK_LLM": "", "SAGE_DB_PATH": str(d / "t.db"),
                "SAGE_TALK_LLM_MODEL": str(d / "m.gguf"), "SAGE_TALK_LLAMA_SERVER": str(HERE / "fake_llama_server.py"),
                "FAKE_LLAMA_LOG": str(self.log), "SAGE_TALK_LLM_LOAD_S": "20", "SAGE_TALK_MIN_FREE_MB_LLM": "1200"}
-        for p in (mock.patch.dict(os.environ, env), mock.patch.object(llama_helper.local_stt, "free_mb", return_value=3000)):
+        for p in (mock.patch.dict(os.environ, env), mock.patch.object(llama_helper, "on_ready", []), mock.patch.object(llama_helper.local_stt, "free_mb", return_value=3000)):
             p.start()
             self.addCleanup(p.stop)
         llama_helper.reset()

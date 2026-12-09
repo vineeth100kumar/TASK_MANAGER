@@ -19,7 +19,8 @@ Then:
   soundbar isn't connected, or pass-through is off, the Pi drops the phone's
   audio link so the phone's sound doesn't go to a Pi with nothing to play it.
 - Quiet hours: nothing is said between quietStart and quietEnd, except the
-  "Say hello now" test.
+  "Say hello now" test. "Keep quiet", sleep mode and the learned bedtime
+  (herald_quiet.py) silence it the same way, at any time.
 - Leaving: once you've been away leaveAfterMinutes, a soundbar the Pi
   connected is disconnected again, so the TV or another device can have it.
 
@@ -58,6 +59,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import brain
+import herald_quiet
 import brain_notice
 import brain_worth
 import herald_extras
@@ -137,6 +139,7 @@ DEFAULTS: Dict[str, Any] = {
     "masterVolume": 100,    # 5..100, the sound card's own volume: everything the Pi plays (voice, Spotify, chimes)
     "quietStart": "22:30",
     "quietEnd": "07:00",
+    "learnBedtime": True,   # Herald: learn when you go to sleep and go soft (calls only) from 30 minutes before
     "leaveAfterMinutes": 20,  # 0 = never disconnect on leaving
     "lastGreetAt": 0,       # when the welcome-home greeting was last spoken (epoch s); not user-set
     "surround": "off",      # off | music | movie | wide (SURROUND below)
@@ -199,7 +202,7 @@ def get_settings() -> dict:
 def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
     """Merge an update into the settings, refusing values that don't fit. Pure."""
     out = dict(current or DEFAULTS)
-    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes"):
+    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes", "learnBedtime"):
         if key in update:
             out[key] = bool(update[key])
     if not PHONE_SPEAKER_ALLOWED:
@@ -493,6 +496,7 @@ _BANK_RE = re.compile(r"\bbank\b|hdfc|icici|\bsbi\b|\baxis\b|kotak|instaalerts|\
 _SMS_SENDER_ID_RE = re.compile(r"^[A-Z0-9]{4,}-[A-Z0-9]{1,2}$")   # DLT sender ids such as HDFCBK-T, TACBEL-P
 _LINK_RE = re.compile(r"https?://\S+|www\.\S+|\(\s*[\w.-]+\.(?:com|in|me|be|link|app|io)\s*\)", re.I)
 _BIDI_RE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # WhatsApp wraps titles in direction marks
+CALL_KINDS = ("missedcall", "unknowncall", "unknowncallhidden", "call")   # let through a quiet / sleep when the same caller rings twice in 3 minutes
 MESSAGE_KINDS = ("whatsapp", "message", "reel", "video", "location", "link")   # a message, however it is worded
 _DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
@@ -1257,6 +1261,8 @@ class Speaker:
         self._digest_count = 0
         self._battery_warned = ""             # "", "low" or "critical": the last battery warning said
         self._call_task_at: Dict[str, float] = {}
+        self._quiet_mode = "normal"              # the last quiet state the page was told about
+        self._call_seen: Dict[str, float] = {}   # caller -> last call (a second call within 3 minutes gets through a quiet)
         self._stats: Optional[Dict[str, dict]] = None   # who messages you (sender_rank), loaded on first use
         self._stats_saved = 0.0
         self.queue: Optional[asyncio.Queue] = None  # made in run()
@@ -1312,8 +1318,10 @@ class Speaker:
 
     def snapshot(self) -> dict:
         settings = get_settings()
+        now = self.now()
         return {
-            "settings": settings,
+            "settings": {**settings, "learnedBedtime": herald_quiet.learned_label(herald_quiet.load_beds())},
+            "quiet": herald_quiet.view(now),
             "tools": tools(),
             "voiceProblem": voice_problem(),
             "voices": VOICES,
@@ -1329,7 +1337,7 @@ class Speaker:
             "last": self.last,
             "error": self.error if self.error and time.time() - self.error["at"] < 600 else None,
             "wifi": wifi_state(),
-            "quietNow": in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]),
+            "quietNow": in_quiet(now, settings["quietStart"], settings["quietEnd"]),
         }
 
     async def _publish(self, force: bool = False) -> None:
@@ -1599,7 +1607,7 @@ class Speaker:
                 self._hold(job)
                 continue
             try:
-                await self._speak(job["text"], job["kind"], job.get("cache"))
+                await self._speak(job["text"], job["kind"], job.get("cache"), job.get("meta"))
             except Exception as e:
                 self._fail(f"Speaking failed: {e}")
             finally:
@@ -1607,13 +1615,15 @@ class Speaker:
                 self._last_spoke_at = time.time()
                 await self._publish()
 
-    async def _speak(self, text: str, kind: str, cache: Optional[Path] = None) -> None:
+    async def _speak(self, text: str, kind: str, cache: Optional[Path] = None, meta: Optional[dict] = None) -> None:
         settings = get_settings()
         if not has_output(settings) or not text.strip():
             return
-        if kind not in ("test", "command") and in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
-            log.info("Quiet hours; not saying: %s", text[:60])
-            self._note(kind, "silent", "quiet hours")
+        meta = meta or {}
+        # "command" lines skip the clock's quiet hours (you asked), never your own "keep quiet" or sleep.
+        if kind != "test" and self._quiet(settings, meta.get("kind", ""), meta.get("who", ""), vetted=True, clock=kind != "command"):
+            log.info("Quiet; not saying: %s", text[:60])
+            self._note(kind, "silent", "quiet hours or keep quiet")
             return
         problem = voice_problem()
         if problem:
@@ -1895,11 +1905,131 @@ class Speaker:
         self._herald.append({"at": int(time.time() * 1000), "event": event, "action": action, "why": why})
         log.info("Herald: %s -> %s%s", event, action, f" ({why})" if why else "")
 
+    # --- Keep quiet, sleep mode, learned bedtime (herald_quiet.py) ---
+
+    def _quiet(self, settings: dict, kind: str = "", who: str = "", vetted: bool = False, clock: bool = True) -> bool:
+        """True when Herald holds its tongue: the clock's quiet hours, or your own quiet / sleep / the learned
+        soft bedtime. `kind` and `who` of a held line are only counted for the catch-up line, never its words.
+        A call gets through when the same caller rings twice within 3 minutes (`vetted`: already decided)."""
+        now = self.now()
+        if clock and in_quiet(now, settings["quietStart"], settings["quietEnd"]):
+            return True
+        state = herald_quiet.load()
+        call = kind in CALL_KINDS
+        repeat = call and vetted
+        if call and not vetted:
+            key, at = (who or kind).lower(), time.time()
+            repeat = at - self._call_seen.get(key, 0.0) <= herald_quiet.REPEAT_CALL_S
+            self._call_seen = {k: t for k, t in self._call_seen.items() if at - t <= herald_quiet.REPEAT_CALL_S}
+            self._call_seen[key] = at
+        held = herald_quiet.silences(state, bool(settings.get("learnBedtime", True)) and herald_quiet.soft_now(herald_quiet.load_beds(), now), call, repeat)
+        if held and kind and kind != "digest":
+            herald_quiet.change(herald_quiet.hold, kind, who)
+        return held
+
+    def _quiet_changed(self) -> None:
+        if self.loop:
+            asyncio.run_coroutine_threadsafe(self._publish(), self.loop)
+
+    def apply_quiet(self, mode: str, minutes: Optional[int] = None, until: Optional[float] = None) -> str:
+        """quiet / sleep / off, from voice, Talk or the card. Returns the words for the page (Herald says nothing)."""
+        now = self.now()
+        if mode == "sleep":
+            herald_quiet.set_sleep(now)
+            say = "Good night. I'll keep quiet."
+        elif mode == "quiet":
+            herald_quiet.set_quiet(now, minutes, until)
+            say = "I'll keep quiet."
+        else:
+            herald_quiet.set_off(now, "asked")
+            say = "Back to normal."
+        self._note(f"keep quiet: {mode}", "set")
+        self._quiet_changed()
+        return say
+
+    def quiet_command(self, cmd: dict) -> str:
+        """A parsed voice / Talk intent ({intent: quiet|sleep, ...}) done."""
+        if cmd["intent"] == "sleep":
+            return self.apply_quiet("sleep" if cmd.get("state") != "off" else "off")
+        if cmd.get("state") == "off":
+            return self.apply_quiet("off")
+        until = herald_quiet.resolve_until(cmd["until"], bool(cmd.get("loose")), self.now()) if cmd.get("until") else None
+        return self.apply_quiet("quiet", cmd.get("minutes"), until)
+
+    def answer_quiet(self, yes: bool) -> None:
+        """The silent push's answer: yes keeps quiet another hour, no ends it."""
+        herald_quiet.change(herald_quiet.answer, self.now().timestamp(), yes)
+        self._quiet_changed()
+
+    def on_alarm_ring(self) -> None:
+        """desk calls this as a LUMO alarm starts ringing: the night is over."""
+        try:
+            herald_quiet.change(herald_quiet.on_ring, self.now().timestamp())
+        except Exception as e:
+            log.info("Sleep end on alarm failed: %s", e)
+
+    def _quiet_event(self, fn: Callable[[dict, float], dict]) -> None:
+        try:
+            herald_quiet.change(fn, self.now().timestamp())
+        except Exception as e:
+            log.info("Quiet state change failed: %s", e)
+
+    def _ask_still_quiet(self) -> None:
+        """A silent push (replaces itself by tag), never a spoken line."""
+        try:
+            import notifier
+            notifier.send_push({"title": "Still keep Herald quiet?", "body": "Herald stays quiet another hour unless you say no.",
+                                "tag": "herald-quiet", "url": "/", "ttl": 3600, "silent": True, "quiet": True})
+        except Exception as e:
+            log.info("Quiet push failed: %s", e)
+
+    async def quiet_tick(self) -> None:
+        """Every few seconds: a quiet that ran out ends or asks again by push; held lines are counted into one line once quiet is over."""
+        now = self.now()
+        before = herald_quiet.load()
+        if before["mode"] != self._quiet_mode:          # an alarm, your leaving or a command changed it: tell the page
+            self._quiet_mode = before["mode"]
+            await self._publish()
+        if herald_quiet.silent(before):
+            acts: List[str] = []
+
+            def run(state: dict) -> dict:
+                new, act = herald_quiet.step(state, now.timestamp())
+                acts.append(act)
+                return new
+            after = herald_quiet.change(run)
+            if acts and acts[0] == "ask":
+                self._note("keep quiet", "asked", "silent push")
+                await asyncio.to_thread(self._ask_still_quiet)
+            if after != before:
+                await self._publish()
+            return
+        settings = get_settings()
+        if not has_output(settings) or not herald_quiet.catchup_due(before, now.timestamp(), herald_quiet.soft(now)):
+            return
+        await self.deliver_catchup(settings)
+
+    async def deliver_catchup(self, settings: dict) -> None:
+        """One short line for what was held. Not while away, or inside the clock's quiet hours (it waits)."""
+        if not (self.phone and self.phone.available and self.phone.home) or self._quiet(settings):
+            return
+        lines: List[str] = []
+
+        def take(state: dict) -> dict:
+            new, line = herald_quiet.take_catchup(state)
+            lines.append(line)
+            return new
+        herald_quiet.change(take)
+        if lines and lines[0]:
+            self._note("catch-up", "announced")
+            await self.say(lines[0], "catchup")
+
     def on_arrival(self, away_s: float = 0.0) -> None:
         """life_mode calls this (from a worker thread) whenever the phone comes back.
         Away for a long while (briefAfterHours): the day's task briefing (kept
         while your tasks are unchanged). Any other return: today's kept "welcome back"."""
         settings = get_settings()
+        self._quiet_event(herald_quiet.on_arrival)       # leave, then back: a "keep quiet" is over
         event = f"you're back after {int(away_s // 60)} min {int(away_s % 60)} s"
         if not self.loop:
             return self._note(event, "silent", "Sage's speaker isn't running yet")
@@ -1907,7 +2037,7 @@ class Speaker:
             return self._note(event, "silent", "'Welcome me home' is off")
         if not has_output(settings):
             return self._note(event, "silent", "no sound card or soundbar to play on")
-        if in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
+        if self._quiet(settings):
             return self._note(event, "silent", "quiet hours")
         now = time.time()
         if settings.get("recap", True) and away_s >= herald_extras.RECAP_MIN_AWAY_S \
@@ -1944,7 +2074,7 @@ class Speaker:
             return self._note(event, "silent", "you're not home")
         if not has_output(settings):
             return self._note(event, "silent", "no sound card or soundbar to play on")
-        if in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
+        if self._quiet(settings):
             return self._note(event, "silent", "quiet hours")
         now = time.time()
         if now - self._last_welcome_at < HERALD_GAP_S:
@@ -1968,14 +2098,14 @@ class Speaker:
         asyncio.run_coroutine_threadsafe(announce(), self.loop)
         return True
 
-    def _may_announce(self, event: str, settings: dict) -> bool:
+    def _may_announce(self, event: str, settings: dict, kind: str = "", who: str = "") -> bool:
         if not self.loop:
             self._note(event, "silent", "Sage's speaker isn't running yet"); return False
         if not getattr(self.phone, "home", False):
             self._note(event, "silent", "you're not home"); return False
         if not has_output(settings):
             self._note(event, "silent", "no sound card or soundbar to play on"); return False
-        if in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
+        if self._quiet(settings, kind, who):
             self._note(event, "silent", "quiet hours"); return False
         return True
 
@@ -2057,7 +2187,7 @@ class Speaker:
             asyncio.run_coroutine_threadsafe(self._plan_aware(sender, message, settings), self.loop)
         if settings.get("announceRegularsOnly") and not regular:
             return self._note(event, "silent", "not someone who messages you often")
-        if not self._may_announce(event, settings):
+        if not self._may_announce(event, settings, announce_kind, sender):
             return
         if not entry.get("important"):
             return self._queue_digest(sender or "someone", announce_kind, event)
@@ -2118,7 +2248,12 @@ class Speaker:
         waiting, count = self._digest, self._digest_count
         self._digest, self._digest_count = {}, 0
         settings = get_settings()
-        if not waiting or not self._may_announce("message digest", settings):
+        if not waiting:
+            return
+        if not self._may_announce("message digest", settings):
+            if herald_quiet.silent(herald_quiet.load()):
+                for who, kind in waiting.items():      # held by your own quiet: counted for the catch-up line
+                    herald_quiet.change(herald_quiet.hold, kind, who)
             return
         if count == 1:
             (who, kind), = waiting.items()
@@ -2138,7 +2273,7 @@ class Speaker:
             return
         await asyncio.to_thread(plan_watch.save, drafts)
         event = f"plan from {sender}"
-        if self._may_announce(event, settings):
+        if self._may_announce(event, settings, "plan", sender):
             self._note(event, "announced", "draft waiting in Sage")
             await self.say(new["say"], "notice")
         else:
@@ -2148,7 +2283,7 @@ class Speaker:
         """A call from a number you haven't saved: said once, the last digits read one by one."""
         digits = spoken_digits(number)
         event = "unknown call"
-        if not self._may_announce(event, settings):
+        if not self._may_announce(event, settings, "unknowncall" if digits else "unknowncallhidden", number):
             return
         self._note(event, "announced")
         announce = "unknowncall" if digits else "unknowncallhidden"
@@ -2164,7 +2299,13 @@ class Speaker:
         now = time.time()
         if not settings.get("callBackTasks", True):
             return
-        if not call_tasks.should_make_task(name, self._call_task_at.get(name.lower(), 0.0), now):
+        last = self._call_task_at.get(name.lower(), 0.0)
+        if not call_tasks.should_make_task(name, last, now):
+            if name and now - last <= herald_quiet.REPEAT_CALL_S and herald_quiet.silent(herald_quiet.load()):
+                # Rang again within 3 minutes while you keep quiet: no second task, but the call may get through.
+                if self._may_announce(f"missed call from {name}", settings, "missedcall", name):
+                    asyncio.run_coroutine_threadsafe(self._notice("missedcall", {"what": "missed call", "from": name}, settings), self.loop)
+                return
             return self._note(f"missed call from {name or 'someone'}", "silent", "no task: unknown caller or one made lately")
         self._call_task_at = {k: t for k, t in self._call_task_at.items() if now - t < 4 * call_tasks.CALL_TASK_GAP_S}
         self._call_task_at[name.lower()] = now
@@ -2181,7 +2322,7 @@ class Speaker:
         if self.emit:
             await self.emit(item_actions.change_event(rev, item["id"], call_tasks.SOURCE))
         event = f"missed call from {name}"
-        if self._may_announce(event, settings):
+        if self._may_announce(event, settings, "missedcall", name):
             self._note(event, "announced", "task made")
             await self._notice("missedcall", {"what": "missed call", "from": name}, settings)
         else:
@@ -2251,6 +2392,7 @@ class Speaker:
     def on_leave(self) -> None:
         """life_mode calls this when the phone has left: today's cached goodbye."""
         settings = get_settings()
+        self._quiet_event(herald_quiet.on_leave)         # sleep ends; a "keep quiet" ends when you are back
         event = "you left"
         if not self.loop:
             return self._note(event, "silent", "Sage's speaker isn't running yet")
@@ -2261,7 +2403,7 @@ class Speaker:
             return self._note(event, "silent", "your phone's battery was nearly empty, so it may just have died")
         if not has_output(settings):
             return self._note(event, "silent", "no sound card or soundbar to play on")
-        if in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
+        if self._quiet(settings):
             return self._note(event, "silent", "quiet hours")
         now = time.time()
         if now - self._last_goodbye_at < HERALD_GAP_S:
@@ -2491,7 +2633,7 @@ class Speaker:
                                      RECAP_PROMPT, settings)
         if not line:
             return self._note("recap", "silent", "nothing to report")
-        if in_quiet(self.now(), settings["quietStart"], settings["quietEnd"]):
+        if self._quiet(settings):
             return self._note("recap", "silent", "quiet hours")
         self._note("recap", "announced")
         await self.say(line, "recap")
@@ -2553,7 +2695,7 @@ class Speaker:
             return
         if not (self.phone and self.phone.available and self.phone.home):
             return
-        if self.speaking or self.holding() or in_quiet(now, settings["quietStart"], settings["quietEnd"]):
+        if self.speaking or self.holding() or self._quiet(settings):
             return
         await asyncio.to_thread(_store_setting, "lastWindDown", today)
         if time.time() - max(self._last_welcome_at, self._last_recap_at) < WIND_QUIET_S:
@@ -2576,6 +2718,7 @@ class Speaker:
         if self.loop and has_output(settings) and home:
             async def brief() -> None:
                 await self.say(await self.greeting(wake=True), "wake")
+                await self.deliver_catchup(settings)      # what the night held, right after the morning briefing
             asyncio.ensure_future(brief())
 
     async def on_content_ready(self, facts: dict) -> None:
@@ -2627,6 +2770,7 @@ class Speaker:
         while True:
             try:
                 await self.wifi_guard()
+                await self.quiet_tick()
                 if has_output(get_settings()):
                     await self.tick()
                     if self._call_until and time.time() >= self._call_until:

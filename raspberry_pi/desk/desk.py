@@ -57,6 +57,8 @@ SOURCE = "desk"
 # Set by db_server: called (from the event loop) when an alarm marked "Wake me up"
 # is stopped by a person, so Sage can say good morning and read the day.
 on_wake: Optional[Callable[[], None]] = None
+# Set by db_server: called when an alarm starts ringing (it ends Herald's sleep mode).
+on_ring: Optional[Callable[[], None]] = None
 WEATHER_EVERY = 30 * 60
 REFRESH_EVERY = 60
 REMINDER_SNOOZE_MINUTES = 60
@@ -467,6 +469,11 @@ class Desk:
                 return
             log.info("Alarm ringing: %02d:%02d %s", alarm.h, alarm.m, alarm.title)
             self.ringing_since = now.timestamp()
+            if on_ring is not None:
+                try:
+                    on_ring()
+                except Exception as e:
+                    log.warning("Ring hook failed: %s", e)
             await self.controller.clear_card()
             await self.link.send(self.ring_command())
             await self.announce()

@@ -13,13 +13,17 @@ self.addEventListener('push', (event) => {
     { action: 'done', title: '✓ Done' },
     { action: 'snooze', title: '💤 Snooze' },
     { action: 'tomorrow', title: '→ Tomorrow' },
+  ] : data.quiet ? [
+    { action: 'quiet-yes', title: 'Keep quiet' },
+    { action: 'quiet-no', title: 'Talk again' },
   ] : [];
   event.waitUntil(
     self.registration.showNotification(data.title || 'Sage', {
       body: data.body || '',
       tag: data.tag || undefined,
       // Same tag replaces the older banner; renotify makes the update buzz again.
-      renotify: !!data.tag,
+      renotify: !!data.tag && !data.silent,
+      silent: !!data.silent,
       timestamp: Date.now(),
       icon: '/icon-192.png',
       badge: '/icon-192.png',
@@ -33,6 +37,17 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const { url, itemId } = event.notification.data || {};
   const action = event.action;
+
+  // "Still keep Herald quiet?" (raspberry_pi/herald_quiet.py): the buttons answer it, no window opens.
+  if (action === 'quiet-yes' || action === 'quiet-no') {
+    event.waitUntil(fetch('/api/speaker/quiet/answer', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ yes: action === 'quiet-yes' }),
+    }).catch(() => {}));
+    return;
+  }
 
   if (action && itemId) {
     event.waitUntil((async () => {
