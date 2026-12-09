@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { parseLocalDate, getTodayString } from '../../utils/dateUtils';
+import { isBirthday } from '../../utils/birthday';
 import { HabitHistory } from '../habits/HabitViews';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RADAR_ON } from '../../services/radar';
@@ -341,6 +342,7 @@ export function Sidebar({
           <div className="px-6 pt-6 pb-4 flex items-center relative">
             <img src="/logo-light.png" alt="Sage" className="h-9 w-auto block dark:hidden select-none" draggable={false} />
             <img src="/logo-dark.png" alt="Sage" className="h-9 w-auto hidden dark:block select-none" draggable={false} />
+            {isBirthday(getTodayString()) && <span className="ml-2 text-lg select-none" title="Happy birthday">🎂</span>}
             <button onClick={() => setIsSidebarOpen(false)} className="absolute right-4 md:hidden p-2 text-gray-500 rounded-lg hover:bg-black/5 dark:hover:bg-white/5" aria-label="Close sidebar">
               <X size={20} />
             </button>

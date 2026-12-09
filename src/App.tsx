@@ -12,6 +12,9 @@ import { notificationService } from './services/notificationService';
 import { refreshSubscription } from './services/pushNotifications';
 import { loadLifeMode, getLifeMode, lifeModeError, setLifeMode, useLifeMode } from './services/lifeMode';
 import { countDoneToday, doneMessage, haptic } from './utils/progress';
+import { BirthdayConfetti } from './components/common/BirthdayConfetti';
+import { fireConfetti, isBirthday } from './utils/birthday';
+import { getTodayString } from './utils/dateUtils';
 
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -402,7 +405,7 @@ function MainApp() {
       await api.workItems.transitionStatus(item.id, newStatus, item.version, stage);
       
       // Provide Universal 8-Second Undo on State Changes
-      if (newStatus === 'done') haptic(12);
+      if (newStatus === 'done') { haptic(12); if (isBirthday(getTodayString())) fireConfetti(); }
       showToast(
         newStatus === 'done' ? doneMessage(countDoneToday()) : `Moved to ${statuses.find(x => x.id === stage)?.label || newStatus}`, 
         'success',
@@ -522,6 +525,7 @@ function MainApp() {
 
       <main data-context={viewFilter} data-mode={lifeMode} className={`flex-1 flex flex-col h-full overflow-hidden relative transition-[background-color,padding] duration-500 ${selectedItemId ? 'xl:pr-[600px]' : ''} ${lifeContext === 'personal' ? 'bg-[#fffdfa] dark:bg-[#0c0906]' : 'bg-[#ffffff] dark:bg-[#0a0a0b]'}`}>
         <div className="app-ambient" aria-hidden />
+        <BirthdayConfetti />
         <Header 
           isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen}
           activeView={activeView} activeWorkspace={activeWorkspace}
