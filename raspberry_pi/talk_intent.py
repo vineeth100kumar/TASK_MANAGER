@@ -352,6 +352,8 @@ def reply(text: str, kind: Optional[str] = None) -> Tuple[bool, str]:
 def prime() -> None:
     """Run the routing prompt once when the server comes up: llama-server keeps the long fixed part
     (cache_prompt), so a real turn only reads the new line and answers inside the time limit."""
+    if not (ai_first_enabled() and llama_helper.talk_enabled()):     # brain-only server: Talk never routes
+        return
     try:
         llama_helper.ask({"prompt": _route_prompt("hello"), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
                           "cache_prompt": True, "stream": False}, timeout=60)
