@@ -23,6 +23,12 @@ fail=0
 "$VENV/bin/pip" install -q --index-url https://pypi.org/simple ptts \
   || echo "The optional Phonon voice package (ptts) didn't install; Kokoro voices still work."
 
+# Optional goonj Indian English voice (voice: goonj:priya): Kokoro fine-tuned on Indian English. Needs the
+# `kokoro` package and torch (a big download), so it too never blocks the rest. Its model (~330 MB) is fetched
+# from Hugging Face the first time a reel uses it.
+"$VENV/bin/pip" install -q --index-url https://pypi.org/simple kokoro huggingface_hub \
+  || echo "The optional goonj voice packages (kokoro, torch) didn't install; the other voices still work."
+
 mkdir -p "$DIR"
 for f in kokoro-v1.0.onnx voices-v1.0.bin; do
   if [ -s "$DIR/$f" ]; then
