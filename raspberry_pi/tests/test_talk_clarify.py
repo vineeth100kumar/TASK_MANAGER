@@ -36,6 +36,15 @@ class Guard(unittest.TestCase):
     def test_old_four_key_answer_still_valid(self):
         self.assertEqual(talk_intent.check_route("hi", {"route": "chat", "intent": "none", "what": "", "when": ""})["route"], "chat")
 
+    def test_room_for_the_longest_answer(self):
+        # what 80 + when 40 + the ask key: 70 tokens could cut the JSON off mid-string
+        with mock.patch.object(talk_intent, "ai_first_enabled", return_value=True), \
+             mock.patch.object(talk_intent.llama_helper, "talk_enabled", return_value=True), \
+             mock.patch.object(talk_intent.llama_helper, "status", return_value="ready"), \
+             mock.patch.object(talk_intent.llama_helper, "ask", return_value=out(route="chat")) as ask:
+            talk_intent.route("hi there")
+        self.assertGreaterEqual(ask.call_args[0][0]["n_predict"], 90)
+
     def test_prompt_and_grammar(self):
         self.assertIn('\\"ask\\"', talk_intent.ROUTE_GRAMMAR)
         self.assertIn("clarify", talk_intent.ROUTE_GRAMMAR)

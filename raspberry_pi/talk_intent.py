@@ -253,7 +253,7 @@ def route(text: str) -> Optional[dict]:
         if llama_helper.status() != "ready":
             return None
     try:
-        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
+        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 96, "temperature": 0,
                                 "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
         parsed = json.loads(str((out or {}).get("content") or ""))
     except (TypeError, ValueError, AttributeError):
