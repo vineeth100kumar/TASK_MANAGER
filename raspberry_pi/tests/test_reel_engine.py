@@ -706,6 +706,14 @@ class MotionTests(unittest.TestCase):
         self.assertIn("5 lakh rupees", out)
         self.assertIn("2 crore rupees", out)
 
+    def test_goonj_voices_are_checked(self):
+        from autocontent.reel import voice
+        self.assertIsNone(voice.check_voice("goonj:priya"))
+        self.assertIsNone(voice.check_voice("goonj:Aman"))
+        self.assertIn("goonj voice", voice.check_voice("goonj:nobody"))
+        self.assertTrue(voice.is_goonj("goonj:dev"))
+        self.assertFalse(voice.is_goonj("af_heart"))
+
     def test_a_rupee_cue_finds_the_number_the_voice_said(self):
         from autocontent.reel.align import norm
         self.assertEqual(norm("₹6,000"), norm("6,000"))

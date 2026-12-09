@@ -32,6 +32,12 @@ PHONON_PREFIX = "phonon:"
 PHONON_VOICES = ["Zoey", "Juniper", "Everly", "Harper", "Hadley", "Delia", "Easton", "Micah", "Trevor", "Russell",
                  "Preston", "Miles", "Maeve", "Freya", "Pippa", "Elodie-Rose", "Imogen", "Lottie", "Bryony",
                  "Alfie", "Hugh", "Edwin", "Spencer", "Toby", "Teddy"]
+# goonj-1-82M (Kokoro-82M fine-tuned for Indian English, Apache-2.0), an optional voice: `voice: goonj:priya`.
+# Needs the `kokoro` package (torch); its model and voice packs (~330 MB) are fetched from Hugging Face on first use
+# and loaded only while a reel that asks for it is being made, then freed.
+GOONJ_PREFIX = "goonj:"
+GOONJ_REPO = "BH-Builds/goonj-1-82M"
+GOONJ_VOICES = ["aman", "ananya", "arjun", "dev", "divya", "kabir", "nisha", "priya", "sameer", "tara"]
 GAP = 0.38            # seconds of quiet between one slide's narration and the next
 
 
@@ -86,8 +92,20 @@ def phonon_name(name: str) -> str:
     return str(name).strip()[len(PHONON_PREFIX):].strip()
 
 
+def is_goonj(name: str) -> bool:
+    return str(name or "").strip().lower().startswith(GOONJ_PREFIX)
+
+
+def goonj_name(name: str) -> str:
+    return str(name).strip()[len(GOONJ_PREFIX):].strip().lower()
+
+
 def check_voice(name: str) -> Optional[str]:
     """A plain message when the voice (or any voice in a blend) isn't one Kokoro has; None when fine."""
+    if is_goonj(name):
+        if goonj_name(name) in GOONJ_VOICES:
+            return None
+        return f"'{name}' isn't a goonj voice I know. Use goonj: plus one of {', '.join(GOONJ_VOICES)}."
     if is_phonon(name):
         if phonon_name(name).lower() in (v.lower() for v in PHONON_VOICES):
             return None
@@ -334,8 +352,48 @@ def _synthesize_phonon(text: str, voice: str, speed: float):
     return samples
 
 
+_goonj = None
+
+
+def _goonj_engine():
+    """(KPipeline, {voice: path}) for the Indian English fine-tune; the model is read once per reel."""
+    global _goonj
+    if _goonj is None:
+        from huggingface_hub import hf_hub_download
+        from kokoro import KModel, KPipeline
+        config = hf_hub_download(GOONJ_REPO, "config.json")
+        weights = hf_hub_download(GOONJ_REPO, "kokoro_hindi_final.pth")
+        _goonj = (KPipeline(lang_code="a", model=KModel(config=config, model=weights)), {})
+    return _goonj
+
+
+def free_goonj() -> None:
+    """Let go of goonj's memory once the reel is spoken."""
+    global _goonj
+    _goonj = None
+    import gc
+    gc.collect()
+
+
+def _synthesize_goonj(text: str, voice: str, speed: float):
+    import numpy as np
+    from huggingface_hub import hf_hub_download
+    pipe, packs = _goonj_engine()
+    name = goonj_name(voice)
+    if name not in packs:
+        packs[name] = hf_hub_download(GOONJ_REPO, f"voices/en_{name}.pt")
+    parts = [r.audio.numpy() for r in pipe(text, voice=packs[name], speed=max(0.5, min(2.0, speed))) if r.audio is not None]
+    samples = np.concatenate(parts).astype("float32") if parts else silence(0.2)
+    n = int(len(samples) * SAMPLE_RATE / 24000)    # goonj speaks at 24 kHz
+    if n != len(samples):
+        samples = np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)), samples).astype("float32")
+    return samples
+
+
 def synthesize(text: str, voice: str, speed: float):
     """Speech for the text (already made speakable) as float samples at SAMPLE_RATE."""
+    if is_goonj(voice):
+        return _synthesize_goonj(text, voice, speed)
     if is_phonon(voice):
         return _synthesize_phonon(text, voice, speed)
     first = parse_blend(voice)[0][0]
@@ -359,6 +417,7 @@ def render_tts(scenes: List[Scene], voice: str, speed: float, work: Path,
         return _render_tts(scenes, voice, speed, work, say, engine, pauses, polish, loudness, pronounce)
     finally:
         free_phonon()
+        free_goonj()
 
 
 def _render_tts(scenes, voice, speed, work, say, engine, pauses, polish, loudness, pronounce) -> Track:

@@ -582,7 +582,7 @@ themes and pictures) plus these lines. Most lines have other spellings; the chec
 | Line | Where | What it does | Also written as |
 |------|-------|--------------|-----------------|
 | `autocontent: reel` | header | **Required.** Without it the file is read as a post. | `reels`, `video` |
-| `voice:` | header | A Kokoro voice, a blend, a Phonon voice (`phonon:Zoey`), or `mine` for your own recording. | `voiceover:` |
+| `voice:` | header | A Kokoro voice, a blend, a Phonon voice (`phonon:Zoey`), an Indian English goonj voice (`goonj:priya`; aman, ananya, arjun, dev, divya, kabir, nisha, priya, sameer, tara), or `mine` for your own recording. | `voiceover:` |
 | `voice:` blend | header | `af_heart*0.7 + af_bella*0.3`, `af_heart 70% + af_bella 30%` or `af_heart, af_bella` (equal). Kokoro only. | |
 | `speed:` | header | 0.6 to 1.4; 1.0 normal. | |
 | `pace:` | header | `auto` (default): the first slide speaks as a hook (1.08×), `stat` and `cta` slides with emphasis (0.92×), `quote` slides calm (0.95×), unless a slide names its own `tone:` or `speed:`. `steady`: one pace throughout. | |
