@@ -595,7 +595,7 @@ def understand(text: str, key: str = "default") -> dict:
                 out = _result(None, text, ai["ask"], "read")
                 out["ask"] = {"kind": "clarify", "say": ai["ask"], "options": []}
                 return out
-        if not ai or _rules_first(text, key):                    # follow-ups and "remember"/"what do you know" stay with the rules
+        if not ai or _rules_first(text, key) or (ai["route"] in ("general", "chat") and _is_device(text)):   # a Sage device command never goes to Groq
             pass
         elif ai["route"] == "general":
             if talk_intent.safe_for_cloud(text):
@@ -609,6 +609,11 @@ def understand(text: str, key: str = "default") -> dict:
         elif ai["route"] == "chat":
             return _chat_result(text, talk_intent.greeting(text))
     return _rules(text, key, now, ai, tried)
+
+
+def _is_device(text: str) -> bool:
+    import voice_assistant
+    return bool(voice_assistant.parse_device(text))
 
 
 def _rules_first(text: str, key: str) -> bool:
