@@ -543,6 +543,9 @@ def _fill_reply(text: str, key: str) -> Optional[str]:
     return FILL[q["kind"][5:]][1] + text
 
 
+CLARIFY_ROUNDS = 2      # the model may ask this many follow-up questions about one line
+
+
 def understand(text: str, key: str = "default") -> dict:
     """Rules only. Nothing is changed here; the command waits for /commit."""
     import voice_assistant
@@ -561,6 +564,14 @@ def understand(text: str, key: str = "default") -> dict:
         out["ask"] = {"kind": "fill_" + kind, "say": say, "options": []}
         return out
     session = talk_session.get(key)
+    rounds = 0
+    q = (session or {}).get("question")
+    if q and q["kind"] == "clarify":                          # the answer to "3 AM or 3 PM?": say both together and route again
+        talk_session.clear_question(key)
+        session = talk_session.get(key)
+        if not _DELETE_WORDS.match(text):
+            rounds = q.get("round", 1)
+            text = f"{q['text']} \u2014 {text}"[:300]
     if session and session.get("question"):                  # Sage asked back: an answer is handled, anything else runs normally
         reply = _answer(text, session["question"], now, key)
         if reply:
@@ -572,6 +583,13 @@ def understand(text: str, key: str = "default") -> dict:
         ai = talk_intent.route(text)
         import llama_helper
         tried = llama_helper.status() == "ready"        # the model was asked: don't wait on it a second time
+        if ai and ai["route"] == "clarify":
+            if rounds >= CLARIFY_ROUNDS or not talk_session.ask(key, "clarify", "", [], create=True, text=text, round=rounds + 1):
+                ai = None                                        # asked twice already (or no session): the rules decide
+            else:
+                out = _result(None, text, ai["ask"], "read")
+                out["ask"] = {"kind": "clarify", "say": ai["ask"], "options": []}
+                return out
         if not ai or _rules_first(text, key):                    # follow-ups and "remember"/"what do you know" stay with the rules
             pass
         elif ai["route"] == "general":
