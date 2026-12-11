@@ -70,6 +70,15 @@ class Phrasing(unittest.TestCase):
                      ("play some jazz", "jazz"), ("Play the weeknd", "the weeknd")):
             self.assertEqual(va.parse_device(t), {"intent": "music", "action": "play_named", "query": q}, t)
 
+    def test_my_playlist_phrasing_searches_only_my_playlists(self):
+        for t, q in (("play my playlist patience", "patience"), ("play patience from my playlist", "patience"),
+                     ("play my patience playlist", "patience"), ("put on gym mix in my playlists", "gym mix")):
+            self.assertEqual(va.parse_device(t), {"intent": "music", "action": "play_named", "query": q, "own": True}, t)
+
+    def test_liked_songs(self):
+        for t in ("play my liked songs", "play liked songs", "play my favourites", "put on my saved songs", "play my likes"):
+            self.assertEqual(va.parse_device(t), {"intent": "music", "action": "play_liked"}, t)
+
     def test_resume_kept(self):
         for t in ("play", "play music", "play some music", "resume"):
             self.assertEqual(va.parse_device(t), {"intent": "music", "action": "play"}, t)
@@ -99,33 +108,73 @@ class Pick(unittest.TestCase):
         self.assertIsNone(sw.pick_playlist("coldplay", MINE))
 
 
-def play(query, mine=None, user=True, ready=True):
+def play(query, mine=None, found=None, user=True, app=True, ready=True):
     conn = SimpleNamespace(ready=ready, is_active=True, _send=mock.AsyncMock(), play_uri=mock.AsyncMock())
     settings = {"webClientId": "id12345678", "webClientSecret": "secret12345", "webRefresh": "r" if user else ""}
     with mock.patch.object(spotify, "connect", conn), mock.patch.object(spotify, "get_settings", return_value=settings), \
          mock.patch.object(sw, "_user_token", return_value="u" if user else ""), \
-         mock.patch.object(sw, "my_playlists", return_value=mine or []):
+         mock.patch.object(sw, "_app_token", return_value="a" if app else ""), \
+         mock.patch.object(sw, "my_playlists", return_value=mine or []), \
+         mock.patch.object(sw, "search_first", return_value=found) as search:
         r = asyncio.run(va.execute({"intent": "music", "action": "play_named", "query": query}))
-    return r, conn
+    return r, conn, search
 
 
 class PlayNamed(unittest.TestCase):
-    def test_plays_your_own_playlist(self):
-        r, conn = play("gym mix", MINE)
+    def test_own_playlist_first(self):
+        r, conn, search = play("gym mix", MINE, {"name": "X", "uri": "spotify:playlist:s"})
         self.assertEqual(r["say"], "Playing Gym Mix!")
         conn.play_uri.assert_awaited_once_with("spotify:playlist:mine1")
+        search.assert_not_called()
 
-    def test_a_name_that_is_not_your_playlist_is_not_searched_on_spotify(self):
-        r, conn = play("lofi beats", MINE)
+    def test_search_first_playlist_when_not_mine(self):
+        r, conn, _ = play("lofi beats", MINE, {"name": "Lofi Beats", "uri": "spotify:playlist:s1"})
+        self.assertEqual(r["say"], "Playing Lofi Beats")
+        conn.play_uri.assert_awaited_once_with("spotify:playlist:s1")
+
+    def test_search_without_library(self):
+        r, conn, _ = play("jazz", user=False, found={"name": "Jazz", "uri": "spotify:playlist:j"})
+        self.assertEqual(r["say"], "Playing Jazz")
+
+    def test_not_configured(self):
+        r, conn, _ = play("jazz", user=False, app=False)
+        self.assertEqual(r["say"], "I need Spotify search set up in Settings > Bluetooth > Spotify.")
+        conn.play_uri.assert_not_awaited()
+
+    def test_nothing_found(self):
+        r, _, _ = play("zzzz", MINE, None)
+        self.assertFalse(r["ok"])
+
+
+class PlayOwnAndLiked(unittest.TestCase):
+    def own(self, query, mine, user=True):
+        conn = SimpleNamespace(ready=True, is_active=True, _send=mock.AsyncMock(), play_uri=mock.AsyncMock())
+        with mock.patch.object(spotify, "connect", conn), mock.patch.object(spotify, "get_settings", return_value={}), \
+             mock.patch.object(sw, "_user_token", return_value="u" if user else ""), \
+             mock.patch.object(sw, "my_playlists", return_value=mine), mock.patch.object(sw, "search_first") as search:
+            r = asyncio.run(va.execute({"intent": "music", "action": "play_named", "query": query, "own": True}))
+        return r, conn, search
+
+    def test_own_playlist_plays_and_never_searches(self):
+        r, conn, search = self.own("gym mix", MINE)
+        self.assertEqual(r["say"], "Playing Gym Mix!")
+        search.assert_not_called()
+
+    def test_own_playlist_missing_says_so(self):
+        r, conn, search = self.own("lofi beats", MINE)
         self.assertFalse(r["ok"])
         self.assertEqual(r["say"], "I didn't find a playlist called lofi beats in your playlists.")
         conn.play_uri.assert_not_awaited()
+        search.assert_not_called()
+        self.assertIn("Connect your Spotify library", self.own("x", MINE, user=False)[0]["say"])
 
-    def test_library_not_connected(self):
-        r, conn = play("jazz", user=False)
-        self.assertFalse(r["ok"])
-        self.assertIn("Connect your Spotify library", r["say"])
-        conn.play_uri.assert_not_awaited()
+    def test_liked_songs_play(self):
+        conn = SimpleNamespace(ready=True, is_active=True, _send=mock.AsyncMock(), play_uri=mock.AsyncMock())
+        with mock.patch.object(spotify, "connect", conn), mock.patch.object(spotify, "get_settings", return_value={}), \
+             mock.patch.object(sw, "_user_token", return_value="u"), mock.patch.object(sw, "_get", return_value={"id": "vk"}):
+            r = asyncio.run(va.execute({"intent": "music", "action": "play_liked"}))
+        self.assertEqual(r["say"], "Playing your liked songs")
+        conn.play_uri.assert_awaited_once_with("spotify:user:vk:collection")
 
 
 class WhatsPlaying(unittest.TestCase):

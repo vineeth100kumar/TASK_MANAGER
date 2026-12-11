@@ -106,7 +106,7 @@ export function SpotifyCard() {
         <div className="p-4 rounded-xl bg-white dark:bg-white/5 border border-black/10 dark:border-white/10 space-y-2">
           <div className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-white"><Music2 size={14} />Play by name (voice)</div>
           <p className="text-xs text-gray-500">
-            So “play Gym Mix” works, Sage plays the playlist with that name from your own playlists (and tells you if there isn't one). Make a free app at the Spotify developer dashboard, add this redirect address to it, and paste its client id and secret here.
+            So “play Arijit Singh” works, Sage looks in your playlists first, then searches Spotify. Make a free app at the Spotify developer dashboard, add this redirect address to it, and paste its client id and secret here.
           </p>
           <code className="block text-[11px] break-all text-gray-500">{sp.webRedirect()}</code>
           <a className={`${smallButton} w-fit`} href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer"><ExternalLink size={13} />Spotify developer dashboard</a>
@@ -119,7 +119,7 @@ export function SpotifyCard() {
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button className={smallButton} disabled={busy || !set.webClientId} onClick={() => attempt(() => sp.webLogin())}>{set.webConnected ? 'Reconnect library' : 'Connect library'}</button>
             {set.webConnected && <button className={smallButton} disabled={busy} onClick={() => attempt(() => sp.webDisconnect(), 'Disconnected')}>Disconnect</button>}
-            <span className="text-[11px] text-gray-400">{set.webConnected ? 'Library connected: “play …” looks in your playlists.' : set.webClientId && set.hasWebSecret ? 'Connect your library to play your own playlists by name.' : 'Not set up'}</span>
+            <span className="text-[11px] text-gray-400">{set.webConnected ? 'Library connected: your playlists come first.' : set.webClientId && set.hasWebSecret ? 'Search is ready. Connect your library to play your own playlists by name.' : 'Not set up'}</span>
           </div>
         </div>
       )}

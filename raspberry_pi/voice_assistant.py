@@ -223,6 +223,14 @@ def parse_device(raw: str) -> Optional[dict]:
         return intent("music", action="play")
     if has(r"^play$") or has(r"^play (?:the )?(?:music|song|spotify|it|something|again|some music|my music)$") or has(r"^(?:start|put on|listen to) (?:the )?(?:music|spotify|some music)$"):
         return intent("music", action="play")
+    if re.match(r"^(?:play|put on|start playing|listen to) (?:all )?(?:my )?(?:liked|favou?rite|favou?rites|saved)(?: songs?| tracks?| music)?(?: on spotify)?$", t) \
+            or re.match(r"^(?:play|put on|start playing|listen to) my (?:likes|liked)(?: on spotify)?$", t):
+        return intent("music", action="play_liked")
+    own = (re.match(r"^(?:play|put on|start playing|listen to) my (?:spotify )?playlists? (?:called |named )?(.+?)(?: on spotify)?$", t)
+           or re.match(r"^(?:play|put on|start playing|listen to) (.+?) (?:from|in|off|on) my (?:spotify )?playlists?$", t)
+           or re.match(r"^(?:play|put on|start playing|listen to) my (.+?) playlist$", t))
+    if own and 0 < len(own.group(1)) <= 80:             # "play my playlist X": only your own playlists are searched
+        return intent("music", action="play_named", query=own.group(1), own=True)
     m = re.match(r"^(?:play|put on|start playing|listen to) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)   # not bare "start": "start the timer"
     if m and m.group(1) in ("music", "song", "spotify", "it", "something", "my music"):
         return intent("music", action="play")
@@ -496,7 +504,9 @@ async def execute(cmd: dict) -> dict:
         import spotify
         action = cmd["action"]
         if action == "play_named":
-            return await _play_named(cmd.get("query", ""))
+            return await _play_named(cmd.get("query", ""), bool(cmd.get("own")))
+        if action == "play_liked":
+            return await _play_liked()
         try:
             if action in ("shuffle_on", "shuffle_off"):
                 await spotify.connect.shuffle(action == "shuffle_on")
@@ -561,11 +571,12 @@ async def execute(cmd: dict) -> dict:
     return {"say": "I didn't follow that, sir.", "ok": False}
 
 
-async def _play_named(query: str) -> dict:
-    """"Play <name>": your own playlists first, then all of Spotify (spotify_web.py). Played by Soloist."""
+async def _play_named(query: str, own: bool = False) -> dict:
+    """"Play <name>": your own playlists first, then all of Spotify; "play my playlist <name>" only your own (spotify_web.py).
+    Played by Soloist."""
     import spotify
     import spotify_web
-    hit, problem = await asyncio.to_thread(spotify_web.find, query)
+    hit, problem = await asyncio.to_thread(spotify_web.find, query, own)
     if not hit:
         return {"say": problem, "ok": False, "answer": True}
     if not spotify.connect.ready:
@@ -578,6 +589,25 @@ async def _play_named(query: str) -> dict:
     except RuntimeError as e:
         return {"say": f"The music isn't ready, sir: {e}", "ok": False, "answer": True}
     return {"say": f"Playing {hit['name']}"}
+
+
+async def _play_liked() -> dict:
+    """"Play my liked songs": the signed-in user's Liked Songs collection, played by Soloist."""
+    import spotify
+    import spotify_web
+    uri, problem = await asyncio.to_thread(spotify_web.liked_uri)
+    if not uri:
+        return {"say": problem, "ok": False, "answer": True}
+    if not spotify.connect.ready:
+        return {"say": "Spotify isn't running on Sage yet, sir.", "ok": False, "answer": True}
+    try:
+        if not spotify.connect.is_active:
+            await spotify.connect._send({"type": "command", "command": "activate"})
+            await asyncio.sleep(1.0)
+        await spotify.connect.play_uri(uri)
+    except RuntimeError as e:
+        return {"say": f"The music isn't ready, sir: {e}", "ok": False, "answer": True}
+    return {"say": "Playing your liked songs"}
 
 
 async def _volume(cmd: dict) -> dict:

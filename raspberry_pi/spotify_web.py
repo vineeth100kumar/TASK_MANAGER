@@ -1,9 +1,9 @@
-"""Spotify Web API for "play <name>": the user's own playlists only (never a search of all Spotify).
+"""Spotify Web API for "play <name>": the user's own playlists, and search of all Spotify.
 
 Soloist (spotify.py) plays a uri but has no library or search, so this module asks Spotify's Web API.
 It needs a Spotify developer app (client id + secret, kept in the Spotify settings). "Connect library" signs
 in with Authorization Code + PKCE (scope playlist-read-private, playlist-read-collaborative) and keeps only the
-refresh token in the settings. Without that sign-in, "play <name>" says so.
+refresh token in the settings. Without that sign-in, search works with a client-credentials token.
 Tokens are never logged. Blocking calls: run them with asyncio.to_thread.
 """
 
@@ -30,6 +30,7 @@ TOKEN = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1"
 SCOPE = "playlist-read-private playlist-read-collaborative"
 CALLBACK = "/api/spotify/web/callback"
+NOT_SET_UP = "I need Spotify search set up in Settings > Bluetooth > Spotify."
 NOT_SIGNED_IN = "Connect your Spotify library first, in Settings > Bluetooth > Spotify."
 FUZZY = 0.8
 STATE_TTL = 600.0
@@ -148,6 +149,20 @@ def _user_token(s: dict) -> str:
     return _cache["user"][0]
 
 
+def _app_token(s: dict) -> str:
+    tok, until = _cache["app"]
+    if tok and time.time() < until:
+        return tok
+    if not configured(s):
+        return ""
+    try:
+        out = _post_token({"grant_type": "client_credentials"}, basic=(s["webClientId"], s["webClientSecret"]))
+    except RuntimeError:
+        return ""
+    _cache["app"] = (out.get("access_token", ""), time.time() + int(out.get("expires_in", 3600)) - 60)
+    return _cache["app"][0]
+
+
 def _get(path: str, token: str, params: Optional[dict] = None) -> dict:
     url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
@@ -169,10 +184,40 @@ def my_playlists(token: str) -> List[dict]:
     return out
 
 
-def find(query: str) -> Tuple[Optional[dict], str]:
-    """(match, problem). "Play <name>" looks in the user's own playlists only, never the rest of Spotify."""
+def search_first(query: str, token: str) -> Optional[dict]:
+    """The first playlist for the words; else an artist, album or track."""
+    for kind in ("playlist", "artist", "album", "track"):
+        data = _get("/search", token, {"q": query, "type": kind, "limit": 5})
+        for it in ((data.get(kind + "s") or {}).get("items") or []):
+            if it and it.get("uri") and it.get("name"):
+                return {"name": it["name"], "uri": it["uri"]}
+    return None
+
+
+def find(query: str, own: bool = False) -> Tuple[Optional[dict], str]:
+    """(match, problem). The user's own playlists first, then all of Spotify; with own, only the playlists."""
+    s = spotify.get_settings()
+    user = _user_token(s)
+    if own:
+        if not user:
+            return None, NOT_SIGNED_IN
+        hit = pick_playlist(query, my_playlists(user))
+        return (hit, "") if hit else (None, f"I didn't find a playlist called {query} in your playlists.")
+    token = user or _app_token(s)
+    if not token:
+        return None, NOT_SET_UP
+    if user:
+        hit = pick_playlist(query, my_playlists(user))
+        if hit:
+            return hit, ""
+    hit = search_first(query, token)
+    return (hit, "") if hit else (None, f"I couldn't find {query} on Spotify.")
+
+
+def liked_uri() -> Tuple[str, str]:
+    """(uri, problem) of the signed-in user's Liked Songs."""
     user = _user_token(spotify.get_settings())
     if not user:
-        return None, NOT_SIGNED_IN
-    hit = pick_playlist(query, my_playlists(user))
-    return (hit, "") if hit else (None, f"I didn't find a playlist called {query} in your playlists.")
+        return "", NOT_SIGNED_IN
+    me = _get("/me", user)
+    return (f"spotify:user:{me['id']}:collection", "") if me.get("id") else ("", "I couldn't read your Spotify account.")
