@@ -31,6 +31,7 @@ API = "https://api.spotify.com/v1"
 SCOPE = "playlist-read-private playlist-read-collaborative"
 CALLBACK = "/api/spotify/web/callback"
 NOT_SET_UP = "I need Spotify search set up in Settings > Bluetooth > Spotify."
+NOT_SIGNED_IN = "Connect your Spotify library first, in Settings > Bluetooth > Spotify."
 FUZZY = 0.8
 STATE_TTL = 600.0
 
@@ -193,10 +194,15 @@ def search_first(query: str, token: str) -> Optional[dict]:
     return None
 
 
-def find(query: str) -> Tuple[Optional[dict], str]:
-    """(match, problem). The user's own playlists first, then all of Spotify."""
+def find(query: str, own: bool = False) -> Tuple[Optional[dict], str]:
+    """(match, problem). The user's own playlists first, then all of Spotify; with own, only the playlists."""
     s = spotify.get_settings()
     user = _user_token(s)
+    if own:
+        if not user:
+            return None, NOT_SIGNED_IN
+        hit = pick_playlist(query, my_playlists(user))
+        return (hit, "") if hit else (None, f"I didn't find a playlist called {query} in your playlists.")
     token = user or _app_token(s)
     if not token:
         return None, NOT_SET_UP
@@ -206,3 +212,12 @@ def find(query: str) -> Tuple[Optional[dict], str]:
             return hit, ""
     hit = search_first(query, token)
     return (hit, "") if hit else (None, f"I couldn't find {query} on Spotify.")
+
+
+def liked_uri() -> Tuple[str, str]:
+    """(uri, problem) of the signed-in user's Liked Songs."""
+    user = _user_token(spotify.get_settings())
+    if not user:
+        return "", NOT_SIGNED_IN
+    me = _get("/me", user)
+    return (f"spotify:user:{me['id']}:collection", "") if me.get("id") else ("", "I couldn't read your Spotify account.")
