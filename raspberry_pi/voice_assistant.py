@@ -221,9 +221,9 @@ def parse_device(raw: str) -> Optional[dict]:
         return intent("music", action="pause")
     if has(r"\b(?:resume|continue|unpause|keep playing|carry on)\b") and (music_noun or has(r"^(?:resume|continue|unpause)$")):
         return intent("music", action="play")
-    if has(r"^play$") or has(r"^play (?:the )?(?:music|song|spotify|it|something|again|some music|my music)$") or has(r"^(?:start|put on) (?:the )?(?:music|spotify|some music)$"):
+    if has(r"^play$") or has(r"^play (?:the )?(?:music|song|spotify|it|something|again|some music|my music)$") or has(r"^(?:start|put on|listen to) (?:the )?(?:music|spotify|some music)$"):
         return intent("music", action="play")
-    m = re.match(r"^(?:play|put on|start playing) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)   # not bare "start": "start the timer"
+    m = re.match(r"^(?:play|put on|start playing|listen to) (?:some |the song |the playlist |the album )?(.+?)(?: on spotify)?$", t)   # not bare "start": "start the timer"
     if m and m.group(1) in ("music", "song", "spotify", "it", "something", "my music"):
         return intent("music", action="play")
     if m and m.group(1) not in ("some", "the", "my") and len(m.group(1)) <= 80:

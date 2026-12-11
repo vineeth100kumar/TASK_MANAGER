@@ -71,6 +71,12 @@ class AiFirst(more.Base):
         self.assertEqual(post.call_args.kwargs["json"]["messages"][1]["content"], "how tall is everest")
         self.assertNotIn("Secret", str(post.call_args))
 
+    def test_music_never_goes_to_groq(self):
+        for line in ("I want to listen to music", "play some music"):
+            with route("general"):
+                u = self.understand(line)
+            self.assertEqual(u["command"]["intent"], "music", line)
+
     def test_privacy_guard(self):
         for line in ("what is my bank balance", "explain how I should invest", "what is 555 123 4567", "who is bob@x.com", "what is www.example.com"):
             with route("general"), mock.patch("talk_ask.answer") as ans:
