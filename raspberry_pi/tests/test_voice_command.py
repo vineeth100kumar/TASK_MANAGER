@@ -462,6 +462,37 @@ class AiLayer(unittest.TestCase):
         self.assertIn("ai_unavailable", cmd.notes)
 
 
+class LocalFallback(unittest.TestCase):
+    """Cloud AI down: the Pi's own model (Talk's reader) reads the line, the rules turn its words into dates."""
+
+    def test_local_model_rescues_a_line_when_the_cloud_ai_is_down(self):
+        got = {"intent": "remind", "what": "gym", "when": "tomorrow 6 am"}
+        with mock.patch("talk_intent.read", return_value=got):
+            cmd = vc.understand("kal subah 6 baje gym jaana hai", NOW, context(), use_ai=True, ask=FakeAI(RuntimeError("down")))
+        self.assertEqual((cmd.engine, cmd.intent, cmd.date, cmd.time), ("local", "remind", TOMORROW, "06:00"))
+
+    def test_local_model_silent_keeps_the_rules(self):
+        with mock.patch("talk_intent.read", return_value=None):
+            cmd = vc.understand("kal subah 6 baje gym jaana hai", NOW, context(), use_ai=True, ask=FakeAI(RuntimeError("down")))
+        self.assertEqual(cmd.engine, "rules")
+        self.assertIn("ai_unavailable", cmd.notes)
+
+
+class ReadRequest(unittest.TestCase):
+    def test_every_shape_a_shortcut_can_send(self):
+        r = vc.read_request
+        self.assertEqual(r(b'{"text": "buy milk", "source": "siri"}', "application/json", {})["text"], "buy milk")
+        self.assertEqual(r(b'{"Text": "buy milk"}', "application/json", {})["text"], "buy milk")
+        self.assertEqual(r(b'{"text": ["buy milk", "tomorrow"]}', "application/json", {})["text"], "buy milk tomorrow")
+        self.assertEqual(r(b"text=buy+milk&source=siri", "application/x-www-form-urlencoded", {})["text"], "buy milk")
+        self.assertEqual(r(b"buy milk", "text/plain", {})["text"], "buy milk")
+        self.assertEqual(r(b'"buy milk"', "application/json", {})["text"], "buy milk")
+        self.assertEqual(r(b"", "", {"text": "buy milk"})["text"], "buy milk")
+        self.assertEqual(r(b"{not json", "application/json", {})["text"], "{not json")
+        self.assertEqual(r(b"", "", {})["text"], "")
+        self.assertTrue(r(b'{"text": "x", "dryRun": true}', "application/json", {})["dryRun"])
+
+
 # --- Running it for real: /api/voice against a scratch database ---
 
 OWNER = {}
@@ -608,6 +639,30 @@ class EndToEnd(unittest.TestCase):
         out = self.say("kal subah 6 baje gym jaana hai")  # the stub now raises
         self.assertEqual(out["engine"], "rules")
         self.assertEqual(len(self.rows()), 2)
+
+    def test_other_body_shapes_and_plain_text_reply(self):
+        res = client.post("/api/voice?format=text", content="tomorrow 5pm call mom", headers={"content-type": "text/plain"})
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.headers["content-type"].startswith("text/plain"))
+        self.assertIn("call mom", res.text.lower())
+        res = client.post("/api/voice", data={"text": "buy milk", "source": "siri"})   # a form, not JSON
+        self.assertTrue(res.json()["saved"])
+        res = client.post("/api/voice", json={})                                       # nothing dictated
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["say"])
+
+    def test_failures_are_spoken_not_silent(self):
+        with mock.patch.object(vc, "handle", side_effect=RuntimeError("boom")):
+            out = client.post("/api/voice", json={"text": "x"})
+        self.assertEqual(out.status_code, 200)
+        self.assertFalse(out.json()["success"])
+        self.assertIn("problem", out.json()["say"])
+
+    def test_wrong_key_is_spoken(self):
+        with mock.patch.object(db_server, "API_SECRET", "right"):
+            out = client.post("/api/voice", json={"text": "x"}, headers={"authorization": "Bearer wrong"})
+        self.assertEqual(out.status_code, 401)
+        self.assertIn("key", out.json()["say"])
 
     def test_status_route(self):
         res = client.get("/api/voice")

@@ -466,7 +466,7 @@ export function CaptureGuide({ publicUrl }: { publicUrl?: string | null }) {
             <CopyField label="What Sage receives" value={body} multiline />
           </Step>
           <Step n={sendsKey ? 7 : 6} title={<>Add <Ui>Get Dictionary Value</Ui>. Set it to get the value for <Ui>say</Ui> in <Ui>Contents of URL</Ui>.</>}>
-            <Note>That is the sentence Sage sends back, like “Added Call mom tomorrow at 5 pm.”</Note>
+            <Note>That is the sentence Sage sends back, like “Added Call mom tomorrow at 5 pm.” Shorter way: end the URL with <Ui>?format=text</Ui> and Sage answers with just that sentence, so you can skip this step and give <Ui>Contents of URL</Ui> straight to <Ui>Speak Text</Ui>. If something is wrong with the key, Siri will say so out loud.</Note>
           </Step>
           <Step n={sendsKey ? 8 : 7} title={<>Add <Ui>Speak Text</Ui> and give it the <Ui>Dictionary Value</Ui>. Tap <Ui>Done</Ui>.</>}>
             <Note>Prefer to read it? Use <Ui>Show Result</Ui> instead, or add both.</Note>
