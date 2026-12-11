@@ -54,6 +54,11 @@ class TestDates(unittest.TestCase):
         r = parse_quick_add("Call mom today", NOW)
         self.assertEqual(r.date, TODAY)
 
+    def test_spoken_year(self):
+        for text in ("Concert on 14 March, 2027", "Concert on 14 March 2028", "Concert on March 14, 2028"):
+            r = parse_quick_add(text, NOW)
+            self.assertEqual((r.title, r.date), ("Concert", "20" + text[-2:] + "-03-14"), text)
+
     def test_tomorrow(self):
         r = parse_quick_add("Dentist tomorrow", NOW)
         self.assertEqual(r.date, "2026-10-04")

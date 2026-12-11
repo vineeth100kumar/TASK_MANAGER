@@ -2,6 +2,7 @@
 
     cd raspberry_pi && SAGE_TALK_LLM=1 venv/bin/python tools/talk_llm_bench.py
     SAGE_TALK_LLM_MODEL=/path/model.gguf venv/bin/python tools/talk_llm_bench.py
+    ... tools/talk_llm_bench.py --route      # Talk's understanding: kind, title, when for each save line
 
 Uses the same helper and questions as Talk (llama_helper, talk_gate) and the labelled set in
 tests/data/talk_gate_cases.json. "unsure" means the answer's probability was under 0.8.
@@ -70,5 +71,26 @@ def main():
     llama_helper.stop()
 
 
+def route_bench():
+    """Each save line of the Talk eval set through talk_intent.route(): kind, title, when and time taken."""
+    import talk_intent
+    cases = [c for c in json.load(open(os.path.join(os.path.dirname(__file__), "talk_eval_cases.json")))
+             if c["cat"] in ("add", "remind", "event", "statement") and "title" in c]
+    if llama_helper.start() != "ready":
+        sys.exit("Not ready; run deploy/install_talk.sh --llm, and check free memory.")
+    talk_intent.prime()
+    right, times = 0, []
+    for c in cases:
+        t = time.time()
+        got = talk_intent.route(c["say"]) or {}
+        times.append(time.time() - t)
+        ok = got.get("intent") == c["intent"] and got.get("what", "").lower().strip() == c["title"]
+        right += ok
+        print(f"{'ok ' if ok else 'BAD'} {times[-1]:5.2f}s {got.get('intent', '-'):8} title={got.get('what', '')!r} when={got.get('when', '')!r} want={c['title']!r} {c['say'][:50]!r}")
+    times.sort()
+    print(f"{right}/{len(cases)} kind+title exact; median {times[len(times) // 2]:.2f}s, slowest {times[-1]:.2f}s (limit {talk_intent.ROUTE_TIMEOUT_S}s)")
+    llama_helper.stop()
+
+
 if __name__ == "__main__":
-    main()
+    route_bench() if "--route" in sys.argv else main()

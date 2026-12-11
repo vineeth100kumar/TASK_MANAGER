@@ -17,8 +17,10 @@ import time
 from typing import Optional, Tuple
 
 import llama_helper
+import logstore
 
 TIMEOUT_S = 2.5
+ROUTE_TIMEOUT_S = 5.0     # all of route()'s questions together: the model understands every line, so it gets room (the logs show each time)
 WAIT_FOR_LOAD_S = 8.0     # a model still loading (the Talk page wakes it on each mic tap) gets this long
 MAX_LINE = 200
 INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "query", "chat", "unknown")
@@ -162,38 +164,45 @@ def read(text: str) -> Optional[dict]:
 ROUTES = ("command", "my_data", "general", "chat", "clarify", "unknown")
 ASK_MAX = 80
 ROUTE_INTENTS = ("add", "remind", "event", "complete", "move", "snooze", "device", "none")
-ROUTE_GRAMMAR = r'''root ::= "{" ws "\"route\":" ws route "," ws "\"intent\":" ws intent "," ws "\"what\":" ws s80 "," ws "\"when\":" ws s40 "," ws "\"ask\":" ws s80 ws "}"
-ws ::= [ ]?
-route ::= "\"" ("command" | "my_data" | "general" | "chat" | "clarify" | "unknown") "\""
-intent ::= "\"" ("add" | "remind" | "event" | "complete" | "move" | "snooze" | "device" | "none") "\""
-s80 ::= "\"" [^"\\\n]{0,80} "\""
-s40 ::= "\"" [^"\\\n]{0,40} "\""
-'''
-# (line, route, intent, what, when)
+# The model answers small questions about the line, one at a time: what kind of thing it is, then its title,
+# then its day and time (and a short question back when it can't tell). The code checks each answer and saves.
+# All questions share one prompt up to the line, so llama-server reads that part once (cache_prompt) and each
+# question costs only its own few words plus a few-word answer.
+KINDS = {"task": ("command", "add"), "reminder": ("command", "remind"), "event": ("command", "event"),
+         "done": ("command", "complete"), "move": ("command", "move"), "snooze": ("command", "snooze"),
+         "device": ("command", "device"), "my_data": ("my_data", "none"), "general": ("general", "none"),
+         "chat": ("chat", "none"), "unclear": ("clarify", "none"), "unknown": ("unknown", "none")}
+QUESTIONS = {"kind": "What kind is it?", "title": "What is its title?", "when": "When?", "ask": "What should I ask them?"}
+_GRAMMARS = {"kind": "root ::= " + " | ".join(f'"{k}"' for k in KINDS), "title": "root ::= [^\\n]{1,80}",
+             "when": "root ::= [^\\n]{0,40}", "ask": "root ::= [^\\n]{1,80}"}
+_N_PREDICT = {"kind": 4, "title": 24, "when": 14, "ask": 24}
+# (line, kind, title, when)
 _ROUTE_SHOTS = (
-    ("what is the meaning of a task manager", "general", "none", "", ""),
-    ("what tasks do I have", "my_data", "none", "", ""),
-    ("is there anything on friday", "my_data", "none", "", "friday"),
-    ("explain how reminders work", "general", "none", "", ""),
-    ("I should probably call the bank tomorrow", "command", "remind", "call the bank", "tomorrow"),
-    ("ugh I forgot to buy eggs", "command", "add", "buy eggs", ""),
-    ("how tall is everest", "general", "none", "", ""),
-    ("hey what's up", "chat", "none", "", ""),
-    ("thanks man", "chat", "none", "", ""),
-    ("am I busy tonight", "my_data", "none", "", "tonight"),
-    ("set an alarm for 7", "command", "device", "", ""),
-    ("play some music", "command", "device", "", ""),
-    ("play some arijit singh", "command", "device", "", ""),
-    ("turn the volume down a bit", "command", "device", "", ""),
-    ("what song is this", "command", "device", "", ""),
-    ("shh someone's here", "command", "device", "", ""),
-    ("keep quiet for an hour", "command", "device", "", ""),
-    ("push the gym to tomorrow", "command", "move", "gym", "tomorrow"),
-    ("I finished the report", "command", "complete", "report", ""),
-    ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
-    ("purple monkey dishwasher", "unknown", "none", "", ""),
+    ("what is the meaning of a task manager", "general", "", ""),
+    ("what tasks do I have", "my_data", "", ""),
+    ("is there anything on friday", "my_data", "", "friday"),
+    ("explain how reminders work", "general", "", ""),
+    ("I should probably call the bank tomorrow", "reminder", "call the bank", "tomorrow"),
+    ("ugh I forgot to buy eggs", "task", "buy eggs", ""),
+    ("how tall is everest", "general", "", ""),
+    ("hey what's up", "chat", "", ""),
+    ("thanks man", "chat", "", ""),
+    ("am I busy tonight", "my_data", "", "tonight"),
+    ("set an alarm for 7", "device", "", ""),
+    ("play some arijit singh", "device", "", ""),
+    ("turn the volume down a bit", "device", "", ""),
+    ("shh someone's here", "device", "", ""),
+    ("push the gym to tomorrow", "move", "gym", "tomorrow"),
+    ("I finished the report", "done", "report", ""),
+    ("put dentist on friday 4pm", "event", "dentist", "friday 4pm"),
+    ("remind me that I have a concert on 14th of March", "reminder", "concert", "14th of March"),
+    ("we've got a team dinner on saturday", "event", "team dinner", "saturday"),
+    ("don't let me forget the electricity bill is due on the 20th", "reminder", "electricity bill due", "on the 20th"),
+    ("I've got a flight to delhi on 20th december", "task", "flight to delhi", "20th december"),
+    ("remind me to turn off the lights in 20 minutes", "reminder", "turn off the lights", "in 20 minutes"),
+    ("purple monkey dishwasher", "unknown", "", ""),
 )
-# (line, ask): route clarify, the model is unsure and asks one short question
+# (line, ask): kind unclear, the model asks one short question back
 _CLARIFY_SHOTS = (
     ("remind me about the thing", "What should I remind you about?"),
     ("move it", "Move which task, and to when?"),
@@ -207,15 +216,21 @@ def ai_first_enabled() -> bool:
     return enabled() and os.environ.get("SAGE_TALK_AI_FIRST", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
-def _route_prompt(text: str) -> str:
-    shots = "\n".join(f'"{t}" -> {json.dumps({"route": r, "intent": i, "what": w, "when": n, "ask": ""})}' for t, r, i, w, n in _ROUTE_SHOTS)
-    shots += "\n" + "\n".join(f'"{t}" -> {json.dumps({"route": "clarify", "intent": "none", "what": "", "when": "", "ask": a})}' for t, a in _CLARIFY_SHOTS)
+def _route_prompt(text: str, question: str = "kind") -> str:
+    shots = "\n".join(f'"{t}" -> kind: {k}' + (f"; title: {w}" if w else "") + (f"; when: {n}" if n else "") for t, k, w, n in _ROUTE_SHOTS)
+    shots += "\n" + "\n".join(f'"{t}" -> kind: unclear; ask: {a}' for t, a in _CLARIFY_SHOTS)
+    line = " ".join(text.replace(chr(34), chr(39)).split())[:MAX_LINE]
     return ("<|start_header_id|>user<|end_header_id|>\n\n"
-            "Decide what the person wants, whatever their wording. route is command (they want something saved, changed, "
-            "set or played), my_data (they ask about their own tasks, day or schedule), general (a knowledge question or "
-            "explanation), chat (small talk) or unknown. what and when use ONLY words they said. "
-            "If you're unsure what they mean or something seems off, use clarify and ask one short question in ask.\n" + shots +
-            f'\n"{" ".join(text.replace(chr(34), chr(39)).split())[:MAX_LINE]}" ->'
+            "Read what the person said and answer one question about it.\n"
+            "kind: task (something to do), reminder (they want to be reminded), event (something at a set day or time), "
+            "done (they finished one of their tasks), move (change a task's day or time), snooze (put a task off a little), "
+            "device (alarm, timer, music, volume, lights, quiet), my_data (they ask about their own tasks, day or schedule), "
+            "general (a knowledge question), chat (small talk), unclear (you can't tell what they mean) or unknown.\n"
+            "title: the thing itself, short, in their words, without filler like I have, that, there's, remind me or the day.\n"
+            "when: the day and time words they said, or nothing.\n"
+            "ask: for unclear, one short question back.\n" + shots +
+            f'\n\nThey said: "{line}"\n'
+            f"{QUESTIONS[question]}"
             "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n")
 
 
@@ -238,6 +253,41 @@ def check_route(text: str, parsed) -> Optional[dict]:
     return {"route": route, "intent": intent if route == "command" else "none", "what": "", "when": ""}
 
 
+def _ask_one(line: str, question: str, deadline: float) -> Optional[str]:
+    """One question about the line; None when there is no time left or no answer."""
+    left = deadline - time.monotonic()
+    if left <= 0.05:
+        return None
+    out = llama_helper.ask({"prompt": _route_prompt(line, question), "grammar": _GRAMMARS[question],
+                            "n_predict": _N_PREDICT[question], "temperature": 0, "cache_prompt": True, "stream": False}, timeout=left)
+    content = (out or {}).get("content") if isinstance(out, dict) else None
+    if content is None:
+        return None
+    answer = re.sub(rf"^{question}\s*:\s*", "", " ".join(str(content).split()), flags=re.I)   # "title: concert" -> "concert"
+    return "" if answer.lower().strip(".") in _NOTHING else answer
+
+
+_NOTHING = {"nothing", "none", "no", "n/a", "-"}
+
+
+def _questions(line: str, deadline: float) -> Optional[dict]:
+    """Ask kind, then what that kind needs. {route, intent, what, when, ask} or None when an answer is missing."""
+    kind = _ask_one(line, "kind", deadline)
+    if kind not in KINDS:
+        return None
+    route_, intent = KINDS[kind]
+    got = {"route": route_, "intent": intent, "what": "", "when": "", "ask": ""}
+    needs = {"add": ("title", "when"), "remind": ("title", "when"), "event": ("title", "when"), "move": ("title", "when"),
+             "complete": ("title",), "snooze": ("title",)}.get(intent, ())
+    needs += ("when",) if route_ == "my_data" else ("ask",) if route_ == "clarify" else ()
+    for q in needs:
+        answer = _ask_one(line, q, deadline)
+        if answer is None:
+            return None
+        got["what" if q == "title" else q] = answer
+    return got
+
+
 def route(text: str) -> Optional[dict]:
     """{route, intent, what, when} from the local model, or None (off, not ready, slow, invalid, unknown).
     When the model is not ready it is started in the background and the caller uses the rules this turn."""
@@ -253,14 +303,19 @@ def route(text: str) -> Optional[dict]:
             time.sleep(0.25)
             waited += 0.25
         if llama_helper.status() != "ready":
+            logstore.info("talk-model", f"not ready ({llama_helper.status()}), the rules decide")
             return None
-    try:
-        out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 96, "temperature": 0,
-                                "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
-        parsed = json.loads(str((out or {}).get("content") or ""))
-    except (TypeError, ValueError, AttributeError):
-        return None
-    got = check_route(line, parsed)
+    t0 = time.monotonic()
+    answers = _questions(line, t0 + ROUTE_TIMEOUT_S)
+    got = check_route(line, answers)
+    ms = int((time.monotonic() - t0) * 1000)
+    # No words of the line are logged (it may name a hidden task): only what the model decided and how fast.
+    if answers is None:
+        logstore.warn("talk-model", f"no full answer in {ms} ms (limit {ROUTE_TIMEOUT_S} s), the rules decide")
+    elif not got:
+        logstore.info("talk-model", f"answer failed the guard in {ms} ms, the rules decide")
+    else:
+        logstore.info("talk-model", f"route={got['route']} intent={got['intent']} what={len(got['what'].split())} words in {ms} ms")
     return got if got and got["route"] != "unknown" else None
 
 
@@ -357,7 +412,7 @@ def prime() -> None:
     if not (ai_first_enabled() and llama_helper.talk_enabled()):     # brain-only server: Talk never routes
         return
     try:
-        llama_helper.ask({"prompt": _route_prompt("hello"), "grammar": ROUTE_GRAMMAR, "n_predict": 70, "temperature": 0,
+        llama_helper.ask({"prompt": _route_prompt("hello"), "grammar": _GRAMMARS["kind"], "n_predict": 4, "temperature": 0,
                           "cache_prompt": True, "stream": False}, timeout=60)
     except Exception:
         pass

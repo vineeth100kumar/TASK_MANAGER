@@ -604,6 +604,12 @@ _ADD_LEAD = re.compile(
     r"(?:i\s+(?:need|have|want|gotta|got|ought|must|should)\s+to|i\s+should|i\s+must|i\s+gotta|need\s+to|have\s+to|has\s+to|gotta|got\s+to|don'?t\s+forget\s+to|remember\s+to|"
     r"i\s+will|i'll|i\s+am\s+going\s+to|i'm\s+going\s+to|lemme|let\s+me)\s+|"
     r"(?:add|put)\s+)", re.I)
+# A thing said as a statement ("that I have a concert", "there's a parcel coming", "the bill is due"):
+# the title is the thing, without the "I have" / "there's" around it.
+_STATEMENT_LEAD = re.compile(
+    r"^(?:that\s+)?(?:(?:(?:i|we)(?:\s+have|'ve)?\s+got|(?:i|we)\s+have(?!\s+to\b)|i've|we've|there\s+(?:is|are)|there's)\s+"
+    r"(?:(?:a|an|the|some)\s+)?)?", re.I)
+_STATEMENT_TAIL = re.compile(r"\s+(?:is|are|was|were)(?:\s+(?:due|happening|scheduled))?$", re.I)
 _EVENT_WORDS = re.compile(r"\b(?:meeting|meet|appointment|appt|interview|lunch|dinner|breakfast|coffee|call with|catch ?up|standup|stand-up|sync|class|session|flight|doctor|dentist)\b", re.I)
 
 
@@ -854,6 +860,9 @@ def understand_rules(raw: str, now: datetime.datetime, ctx: Context) -> Command:
     if re.search(r"\bhai\b$", title, re.I):
         title = tidy_title(re.sub(r"\bhai\b$", "", title, flags=re.I))
     title = tidy_title(re.sub(r"\s+(?:to|on|in|into)\s+(?:my\s+|the\s+)?(?:list|inbox|tasks?|to-?do(?:\s+list)?|sage)$", "", title, flags=re.I)) or title
+    title = tidy_title(_STATEMENT_LEAD.sub("", title, count=1)) or title
+    if cmd.date or cmd.time:                     # "the bill is [due on the 20th]": the day was cut, its "is" stays behind
+        title = tidy_title(_STATEMENT_TAIL.sub("", title)) or title
     cmd.title = title
 
     if reminder_cue:

@@ -231,5 +231,17 @@
 {"say": "am I free at 5", "cat": "knows", "intent": "query", "tier": "read"},
 {"say": "hello", "cat": "knows", "intent": "chat", "tier": "read"},
 {"say": "thanks", "cat": "knows", "intent": "chat", "tier": "read"},
-{"say": "how are you", "cat": "knows", "intent": "chat", "tier": "read"}
+{"say": "how are you", "cat": "knows", "intent": "chat", "tier": "read"},
+{"say": "Remind me that I have Martin Garak's concert on 14th of March, 2027.", "cat": "statement", "intent": "remind", "tier": "create", "title": "martin garak's concert", "date": "2027-03-14"},
+{"say": "remind me that the car service is on 2nd January 2027", "cat": "statement", "intent": "remind", "tier": "create", "title": "car service", "date": "2027-01-02"},
+{"say": "remind me that my passport expires on 5 June 2028", "cat": "statement", "intent": "remind", "tier": "create", "title": "my passport expires", "date": "2028-06-05"},
+{"say": "remind me about the concert on march 14 2027", "cat": "statement", "intent": "remind", "tier": "create", "title": "concert", "date": "2027-03-14"},
+{"say": "don't let me forget that the electricity bill is due on the 20th", "cat": "statement", "intent": "remind", "tier": "create", "title": "electricity bill", "date": "2026-12-20"},
+{"say": "remind me I've got a meeting with Raj next Tuesday at 3pm", "cat": "statement", "intent": "remind", "tier": "create", "title": "meeting with raj", "date": "2026-12-15", "time": "15:00"},
+{"say": "remind me we have a team dinner on Saturday", "cat": "statement", "intent": "remind", "tier": "create", "title": "team dinner", "date": "2026-12-12"},
+{"say": "remind me that Priya's birthday is on 3rd June", "cat": "statement", "intent": "remind", "tier": "create", "title": "priya's birthday", "date": "2027-06-03"},
+{"say": "remind me there's a parcel coming on Friday", "cat": "statement", "intent": "remind", "tier": "create", "title": "parcel coming", "date": "2026-12-11"},
+{"say": "I have a dentist appointment tomorrow at 5", "cat": "statement", "intent": "event", "tier": "create", "title": "dentist appointment", "date": "2026-12-10", "time": "17:00"},
+{"say": "I've got a flight to Delhi on 20th December", "cat": "statement", "intent": "add", "tier": "create", "title": "flight to delhi", "date": "2026-12-20"},
+{"say": "we have a family lunch on Sunday", "cat": "statement", "intent": "event", "tier": "create", "title": "family lunch", "date": "2026-12-13"}
 ]

@@ -46,6 +46,14 @@ def _month_index(word: str) -> int:
     return -1
 
 
+def _on_day(today: datetime.date, mi: int, day_num: int, year: Optional[str]) -> datetime.date:
+    """That day in the year said, else its next time from today."""
+    if year:
+        return datetime.date(int(year), mi + 1, day_num)
+    d = today.replace(month=mi + 1, day=day_num)
+    return d.replace(year=d.year + 1) if d < today else d
+
+
 def _strip(text: str, match: re.Match) -> str:
     start = match.start()
     end = match.end()
@@ -285,29 +293,26 @@ def parse_quick_add(text: str, now: Optional[datetime.datetime] = None) -> Quick
     # "oct 15", "15 october", "12/25"
     if not result.date:
         month_re = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-        m = re.search(connector + month_re + r"\s+(\d{1,2})\b", work, re.I)
+        year_re = r"(?:,?\s+(20\d\d)\b)?"      # "14 March 2027", "March 14, 2027"
+        m = re.search(connector + month_re + r"\s+(\d{1,2})\b" + year_re, work, re.I)
         if m:
             mi = _month_index(m.group(1))
             day_num = int(m.group(2))
             if 0 <= mi and 1 <= day_num <= 31:
                 try:
-                    d = today.replace(month=mi + 1, day=day_num)
-                    if d < today:
-                        d = d.replace(year=d.year + 1)
+                    d = _on_day(today, mi, day_num, m.group(3))
                     result.date = d.isoformat()
                 except ValueError:
                     pass
                 work = _strip(work, m)
         if not result.date:
-            m = re.search(connector + r"\b(\d{1,2})\s+" + month_re, work, re.I)
+            m = re.search(connector + r"\b(\d{1,2})\s+" + month_re + year_re, work, re.I)
             if m:
                 day_num = int(m.group(1))
                 mi = _month_index(m.group(2))
                 if 0 <= mi and 1 <= day_num <= 31:
                     try:
-                        d = today.replace(month=mi + 1, day=day_num)
-                        if d < today:
-                            d = d.replace(year=d.year + 1)
+                        d = _on_day(today, mi, day_num, m.group(3))
                         result.date = d.isoformat()
                     except ValueError:
                         pass
