@@ -1153,6 +1153,26 @@ def needs_ai(cmd: Command) -> bool:
     return cmd.confidence < ASK_AI_BELOW or cmd.foreign
 
 
+def _local_reading(raw: str, now: datetime.datetime, ctx: Context, cmd: Command) -> Optional[Command]:
+    """The cloud AI is missing or down: the on-Pi model (Talk's guarded reader) reads the line, and the
+    rules turn its words into a date and time. None when it has no usable answer."""
+    try:
+        import talk_intent
+        got = talk_intent.read(raw)
+    except Exception as e:
+        print(f"Voice: local reading skipped: {e}")
+        return None
+    if not got or got["intent"] in ("chat", "unknown"):
+        return None
+    new = understand_rules(talk_intent.canonical(got), now, ctx)
+    if got["intent"] == "event" and new.intent == "add" and (new.date or new.time):
+        new.intent = "event"
+    if new.intent != got["intent"] or new.confidence < LOW_CONFIDENCE:
+        return None
+    new.engine, new.raw = "local", raw
+    return new
+
+
 def understand(raw: str, now: datetime.datetime, ctx: Context, use_ai: bool = True,
                ask=None) -> Command:
     """Rules first, then the AI when needed. Never raises: the rules' answer stands."""
@@ -1163,14 +1183,51 @@ def understand(raw: str, now: datetime.datetime, ctx: Context, use_ai: bool = Tr
     try:
         text, engine = ask(LLM_PROMPT, _llm_context(now, ctx, cmd) + f"\n\nMessage: {raw}")
         llm = clean_llm(text, cmd, now, ctx)
-    except Exception as e:  # AI down, timed out, or gave nonsense: keep the rules' answer
+    except Exception as e:  # AI down, timed out, or gave nonsense: try the Pi's own model, else keep the rules' answer
         print(f"Voice: AI step skipped: {e}")
+        local = _local_reading(raw, now, ctx, cmd)
+        if local:
+            return local
         cmd.notes.append("ai_unavailable")
         return cmd
     if not llm:
+        local = _local_reading(raw, now, ctx, cmd)
+        if local:
+            return local
         cmd.notes.append("ai_unreadable")
         return cmd
     return merge_llm(cmd, llm, engine)
+
+
+def read_request(body: bytes, content_type: str, query: Dict[str, str]) -> Dict[str, Any]:
+    """What the Siri shortcut sent, however it was built: JSON {text}, a form, a bare sentence or ?text=.
+    Dictate Text can give a list of lines, and a mis-set shortcut often sends the wrong shape, so be forgiving.
+    Returns {text, dryRun}."""
+    data: Any = None
+    raw = (body or b"").decode("utf-8", "replace").strip()
+    ctype = (content_type or "").lower()
+    if raw:
+        if "json" in ctype or raw[:1] in "{[\"":
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                data = raw
+        elif "x-www-form-urlencoded" in ctype:
+            from urllib.parse import parse_qs
+            data = {k: v[0] for k, v in parse_qs(raw).items()}
+        else:
+            data = raw
+    if isinstance(data, dict):
+        data = {str(k).lower(): v for k, v in data.items()}
+        text = next((data[k] for k in ("text", "dictatedtext", "dictated text", "input", "message", "q") if data.get(k) not in (None, "")), "")
+    else:
+        text = data
+    if not text:
+        text = query.get("text") or query.get("q") or ""
+    if isinstance(text, list):
+        text = " ".join(str(t) for t in text if t)
+    dry = (data.get("dryrun") if isinstance(data, dict) else None) or query.get("dryRun")
+    return {"text": " ".join(str(text).split())[:1000], "dryRun": str(dry).lower() in ("1", "true", "yes")}
 
 
 # ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 from urllib.parse import parse_qs, quote
@@ -177,7 +177,10 @@ async def require_api_key(request, call_next):
         if path.startswith("/api/registry") and key_matches(request.cookies.get("sage_events_key", "")):
             return await call_next(request)
         if not key_matches(request_key(request)) and not claude_may(request) and not talk_api.may(request):
-            return JSONResponse({"success": False, "error": "Missing or wrong Sage API key"}, status_code=401)
+            body = {"success": False, "error": "Missing or wrong Sage API key"}
+            if path == "/api/voice":      # the Siri shortcut speaks `say`, so a wrong key is heard instead of silent
+                body["say"] = "Sage didn't accept the key. Check the Authorization header in the shortcut."
+            return JSONResponse(body, status_code=401)
     return await call_next(request)
 
 
@@ -1364,28 +1367,28 @@ async def quick_add_endpoint(req: QuickAddRequest):
 # --- One Siri shortcut for everything (see voice_command.py) ---
 import voice_command
 
-class VoiceRequest(BaseModel):
-    text: str
-    source: str = "siri"
-    dryRun: bool = False
-
-
 @app.get("/api/voice")
 def voice_status():
     return {"success": True, "ai": voice_command.ai_available(), "engine": chat_capture.engine()}
 
 
 @app.post("/api/voice")
-async def voice_endpoint(req: VoiceRequest):
-    """Whatever was said or typed: understand it, do it, answer in a sentence Siri can speak."""
+async def voice_endpoint(request: Request):
+    """Whatever was said or typed: understand it, do it, answer in a sentence Siri can speak.
+    The body may be JSON, a form or a bare sentence; ?format=text answers with just the sentence.
+    Every outcome, a failure too, comes back as 200 with a sentence to speak."""
+    req = voice_command.read_request(await request.body(), request.headers.get("content-type", ""), dict(request.query_params))
     now = datetime.datetime.now(notifier._tz(notifier.get_prefs()))
     try:
-        return await voice_command.handle(req.text, now, dry_run=req.dryRun)
+        result = await voice_command.handle(req["text"], now, dry_run=req["dryRun"])
     except claude_api.ApiError as e:
-        return {"success": False, "say": f"Sage couldn't save that: {e}", "error": str(e)}
+        result = {"success": False, "say": f"Sage couldn't save that: {e}", "error": str(e)}
     except Exception as e:
         print(f"Voice command failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Couldn't handle that: {e}")
+        result = {"success": False, "say": "Sage hit a problem with that one. Try again in a moment.", "error": str(e)}
+    if request.query_params.get("format") == "text":
+        return PlainTextResponse(result.get("say") or "")
+    return result
 
 
 # --- Notification quick-actions ---
