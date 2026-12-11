@@ -1366,6 +1366,7 @@ async def quick_add_endpoint(req: QuickAddRequest):
 
 # --- One Siri shortcut for everything (see voice_command.py) ---
 import voice_command
+import voice_siri
 
 @app.get("/api/voice")
 def voice_status():
@@ -1380,7 +1381,7 @@ async def voice_endpoint(request: Request):
     req = voice_command.read_request(await request.body(), request.headers.get("content-type", ""), dict(request.query_params))
     now = datetime.datetime.now(notifier._tz(notifier.get_prefs()))
     try:
-        result = await voice_command.handle(req["text"], now, dry_run=req["dryRun"])
+        result = await voice_siri.handle(req["text"], now, req["dryRun"], _siri_client, _talk_after_device)
     except claude_api.ApiError as e:
         result = {"success": False, "say": f"Sage couldn't save that: {e}", "error": str(e)}
     except Exception as e:
@@ -2858,6 +2859,53 @@ async def _talk_after_device(result: dict) -> None:
 
 
 talk_api.after_device = _talk_after_device
+
+
+async def _siri_client(cmd: dict) -> str:
+    """The clock's alarm and timer commands, run here for the Siri shortcut (the web app and Talk run them in the page)."""
+    name = cmd["intent"]
+    try:
+        if name == "alarm_set":
+            res = await desk_alarm_create({"time": cmd["time"], "days": cmd["days"], "label": cmd["label"] or "Alarm", "enabled": True})
+            return f"Alarm set for {talk_api._clock12(res['alarm']['time'])}."
+        if name in ("alarm_cancel", "alarm_off", "alarm_on"):
+            alarms = (await desk_alarms())["alarms"]
+            want = cmd.get("time")
+            hit = [a for a in alarms if not want or a["time"] == want]
+            if want and not hit:                       # "the 7 alarm" with no am/pm: either side of the day
+                h, m = (int(x) for x in want.split(":"))
+                hit = [a for a in alarms if int(a["time"][3:5]) == m and int(a["time"][:2]) % 12 == h % 12]
+            if not hit:
+                return f"I couldn't find an alarm at {talk_api._clock12(want)}." if want else "You have no alarms."
+            if not want and not cmd.get("all") and len(hit) > 1:
+                return 'Which alarm? Say the time, like "cancel the 7 AM alarm".'
+            for a in hit:
+                if name == "alarm_cancel":
+                    await desk_alarm_delete(a["id"])
+                else:
+                    await desk_alarm_update(a["id"], {"enabled": name == "alarm_on"})
+            what = talk_api._clock12(hit[0]["time"]) + " alarm" if len(hit) == 1 else f"{len(hit)} alarms"
+            return f"Cancelled the {what}." if name == "alarm_cancel" else f"The {what} {'is' if len(hit) == 1 else 'are'} {'on' if name == 'alarm_on' else 'off'}."
+        if name == "ring":
+            if not (_desk_running().status(desk.ENABLED).get("state") or {}).get("ringing"):
+                return "Nothing is ringing."
+            await desk_ringing(DeskAction(action=cmd["action"]))
+            return "Snoozed." if cmd["action"] == "snooze" else "Stopped."
+        if name == "alarm_list":
+            alarms = (await desk_alarms())["alarms"]
+            if not alarms:
+                return "You have no alarms."
+            names = ", ".join(talk_api._clock12(a["time"]) + ("" if a.get("enabled", True) else " (off)") for a in alarms[:5])
+            return f"You have {len(alarms)} alarm{'s' if len(alarms) > 1 else ''}: {names}."
+        if name in ("timer_start", "timer_add"):
+            await desk_timer(DeskAction(action="start" if name == "timer_start" else "add", seconds=cmd["seconds"]))
+            return f"Timer set for {talk_api.span_words(cmd['seconds'])}." if name == "timer_start" else f"Added {talk_api.span_words(cmd['seconds'])}."
+        await desk_timer(DeskAction(action=cmd["action"]))
+        return {"cancel": "Timer cancelled.", "pause": "Timer paused."}.get(cmd["action"], "Timer running.")
+    except HTTPException as e:
+        return str(e.detail)
+    except Exception as e:
+        return f"The clock didn't answer: {e}"
 
 
 @app.post("/api/desk/stopwatch")
