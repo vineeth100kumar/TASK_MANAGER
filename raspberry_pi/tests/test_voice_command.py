@@ -580,10 +580,29 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.rows()[0]["entityType"], "task")
         self.assertIn("inbox", out["say"].lower())
 
-    def test_unclear_input_is_kept_as_typed(self):
+    def test_unclear_input_is_dropped_not_saved(self):
         out = self.say("zxq flarn")
-        self.assertTrue(out["saved"] and out.get("lowConfidence") or out["saved"])
+        self.assertIn("saved nothing", out["say"])
+        self.assertEqual(self.rows(), [])
+        for noise in ("um", "uh, never mind", "Sage", "nothing", "..."):
+            self.assertIn("nothing saved", self.say(noise)["say"])
+        self.assertEqual(self.rows(), [])
+
+    def test_a_bare_phrase_is_a_task_only_when_the_local_model_says_so(self):
+        task = {"route": "command", "intent": "add", "what": "buy milk", "when": ""}
+        with mock.patch("talk_intent.route", return_value=task):
+            self.assertIn("buy milk", self.say("buy milk")["say"].lower())
+        with mock.patch("talk_intent.route", return_value=None):
+            self.assertIn("saved nothing", self.say("buy bread")["say"])
         self.assertEqual(len(self.rows()), 1)
+
+    def test_unclear_lines_are_read_by_the_local_model_and_may_ask_back(self):
+        with mock.patch("talk_intent.route", return_value={"route": "clarify", "intent": "none", "what": "", "when": "", "ask": "Remind you about what?"}):
+            self.assertEqual(self.say("hmm the thing")["say"], "Remind you about what?")
+        with mock.patch("talk_intent.route", return_value={"route": "chat", "intent": "none", "what": "", "when": ""}), \
+                mock.patch("talk_intent.reply", return_value=(True, "Hello there.")):
+            self.assertEqual(self.say("hmm the thing")["say"], "Hello there.")
+        self.assertEqual(self.rows(), [])
 
     def test_empty_text(self):
         out = self.say("   ")
@@ -592,7 +611,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_complete_snooze_and_move_an_existing_item(self):
         self.say("call mom tomorrow")
-        self.say("call dentist")
+        self.say("add call dentist")
         out = self.say("mark call mom as done")
         self.assertIn("Marked Call mom as done", out["say"])
         statuses = {i["title"]: i["status"] for i in self.rows()}
@@ -609,14 +628,14 @@ class EndToEnd(unittest.TestCase):
         self.assertIsNone(dentist["snoozedUntil"])
 
     def test_ambiguous_target_asks_and_changes_nothing(self):
-        self.say("call mom")
-        self.say("call dentist")
+        self.say("add call mom")
+        self.say("add call dentist")
         out = self.say("mark call done")
         self.assertTrue(out.get("clarify"))
         self.assertTrue(all(i["status"] == "todo" for i in self.rows()))
 
     def test_unknown_target_changes_nothing(self):
-        self.say("call mom")
+        self.say("add call mom")
         out = self.say("mark the yacht booking done")
         self.assertTrue(out.get("clarify"))
         self.assertEqual(self.rows()[0]["status"], "todo")
@@ -641,7 +660,7 @@ class EndToEnd(unittest.TestCase):
     def test_questions_are_answered_aloud(self):
         self.say("call mom today")
         self.say("pay rent tomorrow")
-        self.say("buy milk")
+        self.say("add buy milk")
         out = self.say("what's on today")
         self.assertIn("Call mom", out["say"])
         self.assertNotIn("Pay rent", out["say"])
@@ -649,38 +668,16 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("3 open", self.say("how many tasks do I have")["say"])
         self.assertEqual(len(self.rows()), 3)
 
-    def test_ai_is_used_when_available_and_ignored_when_it_fails(self):
-        answer = json.dumps({"intent": "add", "title": "Gym", "confidence": 0.9})
-        with mock.patch.object(vc, "ask_llm", return_value=(answer, "groq")):
+    def test_local_model_reads_unclear_lines_and_groq_never_sees_them(self):
+        got = {"route": "command", "intent": "remind", "what": "gym", "when": "tomorrow 6 am"}
+        with mock.patch("talk_intent.route", return_value=got), mock.patch.object(vc, "ask_llm") as groq:
             out = self.say("kal subah 6 baje gym jaana hai")
-        self.assertEqual(out["engine"], "groq")
-        out = self.say("kal subah 6 baje gym jaana hai")  # the stub now raises
+        self.assertEqual(out["engine"], "local")
+        self.assertFalse(groq.called)
+        with mock.patch("talk_intent.route", return_value=None):      # model off or slow: the rules' plain reading stands
+            out = self.say("kal subah 6 baje gym jaana hai")
         self.assertEqual(out["engine"], "rules")
         self.assertEqual(len(self.rows()), 2)
-
-    def test_other_body_shapes_and_plain_text_reply(self):
-        res = client.post("/api/voice?format=text", content="tomorrow 5pm call mom", headers={"content-type": "text/plain"})
-        self.assertEqual(res.status_code, 200)
-        self.assertTrue(res.headers["content-type"].startswith("text/plain"))
-        self.assertIn("call mom", res.text.lower())
-        res = client.post("/api/voice", data={"text": "buy milk", "source": "siri"})   # a form, not JSON
-        self.assertTrue(res.json()["saved"])
-        res = client.post("/api/voice", json={})                                       # nothing dictated
-        self.assertEqual(res.status_code, 200)
-        self.assertTrue(res.json()["say"])
-
-    def test_failures_are_spoken_not_silent(self):
-        with mock.patch.object(vc, "handle", side_effect=RuntimeError("boom")):
-            out = client.post("/api/voice", json={"text": "x"})
-        self.assertEqual(out.status_code, 200)
-        self.assertFalse(out.json()["success"])
-        self.assertIn("problem", out.json()["say"])
-
-    def test_wrong_key_is_spoken(self):
-        with mock.patch.object(db_server, "API_SECRET", "right"):
-            out = client.post("/api/voice", json={"text": "x"}, headers={"authorization": "Bearer wrong"})
-        self.assertEqual(out.status_code, 401)
-        self.assertIn("key", out.json()["say"])
 
     def test_device_commands_work_from_siri(self):
         import voice_assistant

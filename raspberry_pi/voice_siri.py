@@ -2,19 +2,33 @@
 
 Talk's own building blocks run first, in Talk's order and with no model call: what Sage knows about
 you, your day, greetings, device commands (volume, music, lights, Work/Chill, the clock's alarms and
-timers), and general questions. Anything else is a task or note and goes to voice_command (rules, then
-Groq or the on-Pi model), which saves an unclear line to the Inbox as typed, so nothing is lost.
+timers), and general questions. Then tasks, reminders and events: clear lines are read by the rules,
+unclear ones by the on-Pi model (private lines never go to Groq, only general questions do). A line
+nothing understands is dropped with a spoken "saved nothing", never saved to the Inbox as typed.
 A shortcut has no screen to confirm on, so a command that Talk would confirm is run at once;
 deleting by voice stays blocked.
 """
 import asyncio
 import datetime
+import re
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 import talk_api
 import voice_assistant
 import voice_clock
 import voice_command as vc
+
+
+SAVE_WITHOUT_MODEL = 0.6      # with the model off or slow, a line with a cue the rules half-trust is still saved; less is dropped
+NOT_SURE = "I didn't get that, so I saved nothing."
+_FILLER = re.compile(r"\b(?:hey|ok|okay|sage|um+|uh+|hm+|mm+|oh|ah|so|well|yes|yeah|yep|no|nope|nothing|nevermind|never mind|forget it|"
+                     r"forget that|cancel that|oops|sorry|thanks|thank you|test|testing|hello|hi)\b", re.I)
+
+
+def _nothing(text: str) -> bool:
+    """Only noise, filler or a take-back ("um", "nevermind", just the name): there is nothing to do or save."""
+    left = _FILLER.sub(" ", text or "")
+    return not re.findall(r"[^\W\d_]{2,}|\d", left)
 
 
 async def _device(cmd: dict, run_client, after_device) -> str:
@@ -38,6 +52,10 @@ async def handle(text: str, now: datetime.datetime, dry_run: bool,
     def spoken(say: str, **more) -> Dict[str, Any]:
         return {"success": True, "say": say, "engine": "talk", **more}
 
+    if not text.strip():
+        return {"success": False, "say": "I didn't catch anything.", "clarify": True}
+    if _nothing(text) and not talk_intent.greeting(text):
+        return {"success": True, "say": "Okay, nothing saved.", "engine": "talk"}
     if talk_session.enabled():                         # "Talk knows you": it stays on the Pi
         fact = talk_knows.remember_fact(text)
         if fact:
@@ -71,15 +89,64 @@ async def handle(text: str, now: datetime.datetime, dry_run: bool,
     rules = await asyncio.to_thread(vc.understand_rules, text, now, ctx)
     asking = talk_ask.is_question(text) or talk_ask.is_definition(text)
     if rules.intent in ("add", "query") and asking and talk_ask.enabled() and not dry_run:
-        if talk_intent.safe_for_cloud(text):           # a question about the person never leaves the Pi
-            ok, say = await asyncio.to_thread(talk_ask.answer, text)
-            return spoken(say, success=ok)
-        return spoken(talk_api.PERSONAL_SAY)
-    if rules.confidence < vc.LOW_CONFIDENCE and not dry_run:      # no task found: maybe a device command in other words
+        return await _question(text)
+
+    async def run(cmd) -> Dict[str, Any]:
+        cmd.raw = cmd.raw or text
+        if dry_run:
+            return spoken(f"Understood as {cmd.intent}: {cmd.title or cmd.target or cmd.query or ''}".strip(), understood=cmd.public(), dryRun=True)
+        done = await vc.execute(cmd, now, ctx)
+        return {"success": True, "understood": cmd.public(), "engine": cmd.engine, **{k: v for k, v in done.items() if k != "record"}}
+
+    makes = rules.intent in ("add", "remind", "event", "note", "habit")
+    # A cue: an add/remind word or a day, time or repeat. Without one, "buy milk" and "zxq flarn" look alike to the rules.
+    cue = bool(talk_intent._ADDISH.search(text) or rules.date or rules.time or rules.in_minutes or rules.repeat or rules.intent != "add")
+    if not makes or (rules.confidence >= vc.ASK_AI_BELOW and cue):    # sure, or it changes/asks about what exists (which asks back when unsure)
+        return await run(rules)
+    if dry_run:
+        return spoken("Not sure what that is; nothing would be saved.", dryRun=True)
+    # The rules are not sure. The on-Pi model decides what it is (private lines never go to Groq);
+    # a line that is not a command is answered or dropped, and never saved to the Inbox as typed.
+    ai = await asyncio.to_thread(talk_intent.route, text)
+    if not ai:
+        if cue and rules.confidence >= SAVE_WITHOUT_MODEL:
+            return await run(rules)              # the model is off or slow: a line with a cue still counts
+        return spoken(NOT_SURE)
+    route = ai["route"]
+    if route == "command" and ai["intent"] in ("add", "remind", "event", "complete", "move", "snooze"):
+        new = await asyncio.to_thread(vc.understand_rules, talk_intent.canonical(ai), now, ctx)
+        if ai["intent"] == "event" and new.intent == "add" and (new.date or new.time):
+            new.intent = "event"
+        if new.intent == ai["intent"] and new.confidence >= vc.LOW_CONFIDENCE:
+            new.engine, new.raw = "local", text
+            return await run(new)
+        return spoken(NOT_SURE)
+    if route == "command" and ai["intent"] == "device":      # a device command in other words (not private): Groq may read it
         guess = await voice_assistant.ask_groq(text)
         if guess and guess["intent"] not in ("none", "task"):
             try:
                 return spoken(await _device(guess, run_client, after_device), understood=guess, engine="ai")
             except Exception as e:
                 return {"success": False, "say": f"That didn't work: {e}", "error": str(e)}
-    return await vc.handle(text, now, dry_run=dry_run, ctx=ctx)
+        return spoken(NOT_SURE)
+    if route == "my_data":
+        when = ai.get("when") or ""
+        q = await asyncio.to_thread(vc.understand_rules, f"what's on {when}" if when else "what's on today", now, ctx)
+        return await run(q) if q.intent == "query" else spoken(NOT_SURE)
+    if route == "general":
+        return await _question(text)
+    if route == "chat":
+        return spoken((await asyncio.to_thread(talk_intent.reply, text, None))[1])
+    if route == "clarify":
+        return spoken(ai["ask"])                 # Siri cannot take an answer back, but it can say what was unclear
+    return spoken(NOT_SURE)
+
+
+async def _question(text: str) -> Dict[str, Any]:
+    """A general question: Groq sees only the line, and only when it says nothing about the person."""
+    import talk_ask
+    import talk_intent
+    if not talk_intent.safe_for_cloud(text):
+        return {"success": True, "say": talk_api.PERSONAL_SAY, "engine": "talk"}
+    ok, say = await asyncio.to_thread(talk_ask.answer, text)
+    return {"success": ok, "say": say, "engine": "talk"}

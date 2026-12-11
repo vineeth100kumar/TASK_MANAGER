@@ -425,10 +425,9 @@ export function CaptureGuide({ publicUrl }: { publicUrl?: string | null }) {
         <Note>
           One Siri shortcut does everything. Say it however you like, with the day and time at the start, middle or end, in slang or a mix of languages.
           Your Pi works out what you meant, does it, and Siri says back what happened.
-          {voice && (voice.ai
-            ? ' When a sentence is hard it asks the AI, and without the AI it still reads the usual ways of saying things.'
-            : ' No AI is set up, so it reads the usual ways of saying things. Add a Groq key under Server & Reset to help with unusual phrasing and mixed languages.')}
-          {' '}If it isn't sure, it saves what you said to your Inbox so nothing is lost.
+          {' '}Plain commands are read by rules, and unclear ones by the AI on your Pi, so private lines never leave it.
+          {voice && voice.ai && ' General questions like "what is an astronaut" go to Groq.'}
+          {' '}If Sage can't tell what you meant, or you say nothing, it saves nothing and says so. Start with "add" or "remind me" to be sure.
         </Note>
         <CopyField label="Your Sage address" value={base} />
         {!publicUrl && (
