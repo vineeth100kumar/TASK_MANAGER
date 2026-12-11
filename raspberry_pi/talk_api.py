@@ -238,6 +238,7 @@ def status():
 PENDING_S = 120          # how long an understood command waits for its commit
 UNDO_S = 60              # how long after Talk made a record it may be undone
 HIGH_CONFIDENCE = 0.9    # rules this sure are never asked and never overridden by the model
+MODEL_SAVES = ("add", "remind", "event")
 MAX_PENDING = 50
 MAX_CREATED = 200
 _pending: Dict[str, dict] = {}                 # id -> {at, kind, cmd, ctx, now, say, card}
@@ -645,7 +646,8 @@ def _rules(text: str, key: str, now, ai: Optional[dict] = None, tried: bool = Fa
     chit = talk_intent.greeting(text)                             # "hello", "thanks", "how are you": no model needed
     if chit:
         return _chat_result(text, chit)
-    device = voice_assistant.parse_device(text)
+    model_save = route == "command" and ai.get("intent") in MODEL_SAVES       # "remind me to turn off the lights" is a reminder
+    device = None if model_save else voice_assistant.parse_device(text)
     if device and device["intent"] in voice_assistant._CLIENT:
         tier = DEVICE_TIER.get(device["intent"], "change")
         return _result(None, text, "The app will do that.", tier, client=voice_assistant.client_command(device))
@@ -671,10 +673,13 @@ def _rules(text: str, key: str, now, ai: Optional[dict] = None, tried: bool = Fa
             line = talk_knows.day_answer("how's my day", now, lambda: ctx.items)
             return _result(_store({"kind": "say", "say": line}), text, "Checking your day.", "read", command={"intent": "query", "query": "day"})
     elif route == "command" and ai.get("intent") in ("add", "remind", "event", "complete", "move", "snooze") and cmd.engine != "rules+session":
+        # The model understood the line: its intent and title win. The rules only turn its `when` words into a date.
         new = vc.understand(talk_intent.canonical(ai), now, ctx, use_ai=False)
-        if ai["intent"] == "event" and new.intent == "add" and (new.date or new.time):
-            new.intent = "event"
-        if new.intent == ai["intent"] and new.confidence >= vc.LOW_CONFIDENCE and not (cmd.intent == new.intent and cmd.confidence >= HIGH_CONFIDENCE):
+        if model_save and new.intent in MODEL_SAVES:
+            new.intent = ai["intent"] if ai["intent"] != "event" or new.date or new.time else "add"
+            if not (new.date or new.time or new.in_minutes or new.repeat):   # the model left the day out: keep the one the rules heard
+                new.date, new.time, new.in_minutes, new.repeat, new.bare_hour = cmd.date, cmd.time, cmd.in_minutes, cmd.repeat, cmd.bare_hour
+        if new.intent == ai["intent"] and new.confidence >= vc.LOW_CONFIDENCE:
             new.engine, new.raw, cmd = "llm", text, new
     if ai is None and ((cmd.intent == "add" and talk_ask.is_question(text)) or (cmd.intent in ("add", "query") and talk_ask.is_definition(text))):      # rules-first: the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})

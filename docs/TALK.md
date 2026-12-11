@@ -48,7 +48,7 @@ Set in `/etc/sage/sage.env`, then `sudo systemctl restart sage`.
 - Groq gets text only, and only for a general question ("what is an astronaut"): the question line, 200
   characters at most. Never audio, tasks, notes, reminders or anything you saved. A line that mentions your
   own things (my, tasks, today, ...) is never a question for Groq.
-- Commands are read by rules on the Pi, with no AI. Hidden items are never matched or spoken.
+- With the on-Pi model on (`SAGE_TALK_LLM`), it reads each line first by small questions, one at a time: what kind it is, then its title, then its day and time. The code checks every answer (title words must be words you said), turns the day words into a date and saves. The rules only step in when the model is off, too slow (5 s in all) or gives an answer the check refuses. Nothing goes to a cloud AI. Each model call is logged as `talk-model` (kind, how long, never your words): read them with sage_logs. Hidden items are never matched or spoken.
 - Herald speaks answers verbatim and stays silent if the words contain a hidden item's title.
 - Limits on Talk clips: 20 seconds in the app, 30 seconds and 1 MB refused by the Pi, 20 clips a minute.
 
