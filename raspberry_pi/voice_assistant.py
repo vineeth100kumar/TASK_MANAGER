@@ -98,7 +98,7 @@ def fix_words(text: str) -> str:
         if w in _VOCAB_SET or len(w) < 4 or w.isdigit() or ":" in w:
             out.append(w)
             continue
-        near = difflib.get_close_matches(w, VOCAB, n=1, cutoff=0.85)
+        near = difflib.get_close_matches(w, [v for v in VOCAB if v[0] == w[0]], n=1, cutoff=0.85)   # same first letter: "flight" is not "light"
         out.append(near[0] if near else w)
     return " ".join(out)
 

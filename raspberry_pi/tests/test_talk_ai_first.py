@@ -153,6 +153,25 @@ class AiFirst(more.Base):
         self.assertNotEqual((u.get("command") or {}).get("intent"), "ask")
         ans.assert_not_called()
 
+    def test_statement_reminder_gets_a_clean_title(self):
+        # The model's `what` may keep "I have"; the rules clean it the same way as a line read without the model.
+        line = "Remind me that I have Martin Garak's concert on 14th of March, 2027."
+        for what in ("Martin Garak's concert", "I have Martin Garak's concert"):
+            with self.subTest(what), route("command", "remind", what, "14th of March 2027"):
+                u = self.understand(line)
+            self.assertEqual((u["command"]["title"], u["command"]["date"]), ("Martin Garak's concert", "2027-03-14"))
+
+    def test_model_outcome_is_logged_without_the_words(self):
+        import talk_intent
+        with route("command", "remind", "Secret plan", "tomorrow"), mock.patch.object(talk_intent.logstore, "info") as info:
+            self.understand("remind me about the Secret plan tomorrow")
+        line = " ".join(str(c.args) for c in info.call_args_list if c.args[0] == "talk-model")
+        self.assertIn("route=command intent=remind", line)
+        self.assertNotIn("Secret", line)
+        with mock.patch("llama_helper.ask", return_value=None), mock.patch.object(talk_intent.logstore, "warn") as warn:
+            self.understand("remind me to call mom tomorrow")
+        self.assertIn("no answer", str(warn.call_args))
+
 
 if __name__ == "__main__":
     unittest.main()

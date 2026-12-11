@@ -17,6 +17,7 @@ import time
 from typing import Optional, Tuple
 
 import llama_helper
+import logstore
 
 TIMEOUT_S = 2.5
 WAIT_FOR_LOAD_S = 8.0     # a model still loading (the Talk page wakes it on each mic tap) gets this long
@@ -191,6 +192,8 @@ _ROUTE_SHOTS = (
     ("push the gym to tomorrow", "command", "move", "gym", "tomorrow"),
     ("I finished the report", "command", "complete", "report", ""),
     ("put dentist on friday 4pm", "command", "event", "dentist", "friday 4pm"),
+    ("remind me that I have a concert on 14th of March", "command", "remind", "concert", "14th of March"),
+    ("we've got a team dinner on saturday", "command", "event", "team dinner", "saturday"),
     ("purple monkey dishwasher", "unknown", "none", "", ""),
 )
 # (line, ask): route clarify, the model is unsure and asks one short question
@@ -253,14 +256,25 @@ def route(text: str) -> Optional[dict]:
             time.sleep(0.25)
             waited += 0.25
         if llama_helper.status() != "ready":
+            logstore.info("talk-model", f"not ready ({llama_helper.status()}), the rules decide")
             return None
+    t0 = time.monotonic()
+    out = None
     try:
         out = llama_helper.ask({"prompt": _route_prompt(line), "grammar": ROUTE_GRAMMAR, "n_predict": 96, "temperature": 0,
                                 "cache_prompt": True, "stream": False}, timeout=TIMEOUT_S)
         parsed = json.loads(str((out or {}).get("content") or ""))
     except (TypeError, ValueError, AttributeError):
-        return None
+        parsed = None
     got = check_route(line, parsed)
+    ms = int((time.monotonic() - t0) * 1000)
+    # No words of the line are logged (it may name a hidden task): only what the model decided and how fast.
+    if out is None:
+        logstore.warn("talk-model", f"no answer in {ms} ms (limit {TIMEOUT_S} s), the rules decide")
+    elif not got:
+        logstore.info("talk-model", f"answer failed the guard in {ms} ms, the rules decide")
+    else:
+        logstore.info("talk-model", f"route={got['route']} intent={got['intent']} what={len(got['what'].split())} words in {ms} ms")
     return got if got and got["route"] != "unknown" else None
 
 
