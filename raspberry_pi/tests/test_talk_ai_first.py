@@ -222,6 +222,12 @@ class AiFirst(more.Base):
         self.assertEqual(u["command"]["title"], "Rent")
 
 
+    def test_event_with_no_day_keeps_the_model_title(self):
+        with route("command", "event", "team dinner", ""):
+            u = self.understand("so we've got this team dinner thing")
+        self.assertEqual((u["command"]["intent"], u["command"]["title"]), ("add", "Team dinner"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

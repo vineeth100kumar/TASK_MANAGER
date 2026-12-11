@@ -237,7 +237,7 @@ def status():
 
 PENDING_S = 120          # how long an understood command waits for its commit
 UNDO_S = 60              # how long after Talk made a record it may be undone
-HIGH_CONFIDENCE = 0.9    # rules this sure are never asked and never overridden by the model
+HIGH_CONFIDENCE = 0.9    # rules this sure are never asked the yes/no, pick-one or am/pm questions
 MODEL_SAVES = ("add", "remind", "event")
 MAX_PENDING = 50
 MAX_CREATED = 200
@@ -675,11 +675,12 @@ def _rules(text: str, key: str, now, ai: Optional[dict] = None, tried: bool = Fa
     elif route == "command" and ai.get("intent") in ("add", "remind", "event", "complete", "move", "snooze") and cmd.engine != "rules+session":
         # The model understood the line: its intent and title win. The rules only turn its `when` words into a date.
         new = vc.understand(talk_intent.canonical(ai), now, ctx, use_ai=False)
+        want = ai["intent"]
         if model_save and new.intent in MODEL_SAVES:
-            new.intent = ai["intent"] if ai["intent"] != "event" or new.date or new.time else "add"
             if not (new.date or new.time or new.in_minutes or new.repeat):   # the model left the day out: keep the one the rules heard
                 new.date, new.time, new.in_minutes, new.repeat, new.bare_hour = cmd.date, cmd.time, cmd.in_minutes, cmd.repeat, cmd.bare_hour
-        if new.intent == ai["intent"] and new.confidence >= vc.LOW_CONFIDENCE:
+            want = new.intent = want if want != "event" or new.date or new.time else "add"     # an event needs a day or time
+        if new.intent == want and new.confidence >= vc.LOW_CONFIDENCE:
             new.engine, new.raw, cmd = "llm", text, new
     if ai is None and ((cmd.intent == "add" and talk_ask.is_question(text)) or (cmd.intent in ("add", "query") and talk_ask.is_definition(text))):      # rules-first: the rules found no Sage command
         id_ = _store({"kind": "ask", "q": text})
