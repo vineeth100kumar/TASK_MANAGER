@@ -478,6 +478,24 @@ class LocalFallback(unittest.TestCase):
         self.assertIn("ai_unavailable", cmd.notes)
 
 
+class ClockWords(unittest.TestCase):
+    def test_alarms_timers_and_ringing(self):
+        import voice_clock
+        p = lambda t: voice_clock.parse(t, datetime.datetime(2026, 12, 11, 10, 0))
+        self.assertEqual(p("set an alarm for 7:30 a.m."), {"intent": "alarm_set", "time": "07:30", "days": [], "label": ""})
+        self.assertEqual(p("wake me up at seven thirty am")["time"], "07:30")
+        self.assertEqual(p("wake me up at 7")["time"], "07:00")
+        self.assertEqual(p("alarm at 6 every weekday")["days"], [0, 1, 2, 3, 4])
+        self.assertEqual(p("cancel the 7 am alarm"), {"intent": "alarm_cancel", "time": "07:00", "all": False})
+        self.assertEqual(p("set a timer for ten minutes"), {"intent": "timer_start", "seconds": 600})
+        self.assertEqual(p("add five minutes to the timer"), {"intent": "timer_add", "seconds": 300})
+        self.assertEqual(p("cancel the timer"), {"intent": "timer", "action": "cancel"})
+        self.assertEqual(p("snooze"), {"intent": "ring", "action": "snooze"})
+        self.assertEqual(p("what alarms do i have"), {"intent": "alarm_list"})
+        self.assertIsNone(p("buy milk tomorrow"))
+        self.assertIsNone(p("snooze the gym task"))
+
+
 class ReadRequest(unittest.TestCase):
     def test_every_shape_a_shortcut_can_send(self):
         r = vc.read_request
@@ -663,6 +681,37 @@ class EndToEnd(unittest.TestCase):
             out = client.post("/api/voice", json={"text": "x"}, headers={"authorization": "Bearer wrong"})
         self.assertEqual(out.status_code, 401)
         self.assertIn("key", out.json()["say"])
+
+    def test_device_commands_work_from_siri(self):
+        import voice_assistant
+        with mock.patch.object(voice_assistant, "execute", mock.AsyncMock(return_value={"say": "Volume at 40 percent"})) as run:
+            out = self.say("turn the volume down a bit")
+        self.assertTrue(run.called)
+        self.assertEqual(out["say"], "Volume at 40 percent")
+        self.assertEqual(self.rows(), [])                       # a device command is not saved as a task
+
+    def test_alarms_and_timers_run_on_the_pi(self):
+        made = mock.AsyncMock(return_value={"success": True, "alarm": {"time": "07:30"}})
+        with mock.patch.object(db_server, "desk_alarm_create", made):
+            out = self.say("wake me up at 7:30 am")
+        self.assertEqual(out["say"], "Alarm set for 7:30 AM.")
+        self.assertEqual(made.call_args.args[0]["time"], "07:30")
+        timer = mock.AsyncMock(return_value={"success": True})
+        with mock.patch.object(db_server, "desk_timer", timer):
+            out = self.say("set a timer for 10 minutes")
+        self.assertIn("Timer set", out["say"])
+        self.assertEqual(timer.call_args.args[0].seconds, 600)
+
+    def test_deleting_by_voice_stays_blocked(self):
+        self.say("add buy milk")
+        out = self.say("delete everything")
+        self.assertIn("don't delete", out["say"])
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_greeting_and_day_questions_are_answered(self):
+        self.assertTrue(self.say("good morning sage")["say"])
+        self.say("tomorrow 5pm call mom")
+        self.assertTrue(self.say("what's on today")["say"])
 
     def test_status_route(self):
         res = client.get("/api/voice")

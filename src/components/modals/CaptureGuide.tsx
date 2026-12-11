@@ -371,7 +371,10 @@ const SAY_EXAMPLES: Array<[string, string[]]> = [
   ['Start a habit', ['Start a habit meditation 5 times a week']],
   ['Save a note', ['Note: the wifi password is in the drawer']],
   ['Finish or move one', ['Mark call mom as done', 'Snooze the dentist for 2 hours', 'Move call mom to Friday 3pm']],
-  ['Ask', ["What's on today", 'Anything overdue', 'How many tasks do I have']],
+  ['Ask', ["What's on today", 'Anything overdue', 'How many tasks do I have', 'How tall is Everest']],
+  ['Alarms and timers', ['Wake me up at 7 tomorrow', 'Set a timer for 10 minutes', 'Cancel the 7 AM alarm', 'What alarms do I have']],
+  ['Volume and music', ['Turn the volume down a bit', 'Mute', 'Play some Arijit Singh', "What's playing"]],
+  ['The room', ['Lights to blue', 'Chill mode', 'Good night', 'Give me my briefing']],
 ];
 
 export function CaptureGuide({ publicUrl }: { publicUrl?: string | null }) {
