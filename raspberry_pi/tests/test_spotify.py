@@ -67,6 +67,9 @@ class CommandTests(unittest.TestCase):
         self.assertIn("--latency-msec=200", cmd)
         self.assertIn("--buffer-time=500000", cmd)
         self.assertNotIn("chrt", cmd)
+        wired = spotify.bridge_cmd("sage-spotify", "sage_surround_usb:CARD=Device")
+        self.assertIn("--latency-msec=40", wired)
+        self.assertIn("--buffer-time=120000", wired)
         rt = spotify.bridge_cmd("sage-spotify", "x", 30)
         self.assertEqual(rt.count("chrt -f 30 "), 2)
 
