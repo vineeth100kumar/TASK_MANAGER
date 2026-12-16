@@ -186,6 +186,14 @@ SOLOIST_NICE = int(os.getenv("SAGE_SOLOIST_NICE", "-10"))
 BRIDGE_PAREC_MS = 200
 BRIDGE_BUFFER_US = 500000
 BRIDGE_PERIOD_US = 50000
+# A wired USB card has no Bluetooth hiccups to ride out, so its buffers are
+# short: every command from the Spotify app (song, volume) is heard only after
+# the audio already queued ahead of it has played.
+WIRED_PAREC_MS = 40
+WIRED_BUFFER_US = 120000
+WIRED_PERIOD_US = 20000
+# Soloist's own output buffer into the sink (PulseAudio clients honour this).
+SOLOIST_PULSE_LATENCY_MS = "50"
 
 
 def rt_allowed(prio: int = BRIDGE_RT) -> bool:
@@ -202,10 +210,14 @@ def rt_allowed(prio: int = BRIDGE_RT) -> bool:
 def bridge_cmd(node: str, alsa_device: str, rt: int = 0) -> str:
     """Shell pipeline: record the sink's monitor, play it on the soundbar. Pure."""
     pre = f"chrt -f {int(rt)} " if rt > 0 else ""
+    wired = "bluealsa" not in alsa_device
+    parec_ms = WIRED_PAREC_MS if wired else BRIDGE_PAREC_MS
+    buf_us = WIRED_BUFFER_US if wired else BRIDGE_BUFFER_US
+    period_us = WIRED_PERIOD_US if wired else BRIDGE_PERIOD_US
     return (f"exec {pre}parec -d {shlex.quote(node + '.monitor')} --format=s16le --rate=44100 --channels=2"
-            f" --latency-msec={BRIDGE_PAREC_MS}"
+            f" --latency-msec={parec_ms}"
             f" | exec {pre}aplay -q -D {shlex.quote(alsa_device)} -t raw -f S16_LE -r 44100 -c 2"
-            f" --buffer-time={BRIDGE_BUFFER_US} --period-time={BRIDGE_PERIOD_US}")
+            f" --buffer-time={buf_us} --period-time={period_us}")
 
 
 def _raise_priority() -> None:
@@ -468,7 +480,8 @@ class SpotifyConnect:
         self.build_expired = False
         try:
             self.proc = await asyncio.create_subprocess_exec(
-                *soloist_cmd(settings, PW_NODE if use_node else ""), env=audio_env(),
+                *soloist_cmd(settings, PW_NODE if use_node else ""),
+                env={**audio_env(), "PULSE_LATENCY_MSEC": SOLOIST_PULSE_LATENCY_MS},
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True,
                 preexec_fn=_raise_priority)
         except OSError as e:
