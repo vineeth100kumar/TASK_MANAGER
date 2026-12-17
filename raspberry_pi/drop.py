@@ -679,6 +679,11 @@ def sweep(now: Optional[float] = None) -> int:
             # A folder younger than a minute may be a drop still being written.
             if folder.is_dir() and folder.name not in live and now - folder.stat().st_mtime > 60:
                 shutil.rmtree(folder, ignore_errors=True)
+    root = _parts_root()
+    if root.is_dir():
+        for folder in root.iterdir():
+            if now - folder.stat().st_mtime > PART_STALE_SECONDS:
+                shutil.rmtree(folder, ignore_errors=True)
     return len(expired)
 
 
@@ -1077,7 +1082,12 @@ async def drops_create(request: Request):
     length = request.headers.get("content-length")
     if not length or not length.isdigit():
         return JSONResponse({"success": False, "error": "Upload size unknown."}, status_code=411)
-    if int(length) > MAX_BYTES + 2 * 1024 * 1024:
+    return await _save_upload(request, int(length))
+
+
+async def _save_upload(request: Request, length: int):
+    """Reads the multipart body of `request` and makes the drop from it."""
+    if length > MAX_BYTES + 2 * 1024 * 1024:
         return JSONResponse({"success": False, "error": f"That's more than {MAX_MB} MB."}, status_code=413)
     started = time.monotonic()
     try:
@@ -1105,9 +1115,89 @@ async def drops_create(request: Request):
     base = await asyncio.to_thread(base_url)
     total = time.monotonic() - started
     # Receiving is the network (body arrives while it's parsed); the rest is the Pi saving it.
-    logstore.info("drop", f"upload {int(length) / 1048576:.1f} MB, {len(files)} files: received in {received:.1f}s "
-                          f"({int(length) / 1024 / max(received, 0.001):.0f} KB/s), saved in {total - received:.1f}s")
+    logstore.info("drop", f"upload {length / 1048576:.1f} MB, {len(files)} files: received in {received:.1f}s "
+                          f"({length / 1024 / max(received, 0.001):.0f} KB/s), saved in {total - received:.1f}s")
     return {"success": True, "drop": drop, "base": base.get("url"), "warnings": drop.pop("warnings", [])}
+
+
+
+
+# A slow link (the public relay) caps each connection, not the line. So the app
+# can send one upload as several pieces side by side; the Pi stitches them back
+# into the same multipart body and handles it like a normal upload.
+PART_MAX = 8 * 1024 * 1024
+PART_STALE_SECONDS = 3600
+
+
+def _parts_root() -> Path:
+    return DROP_DIR.parent / "drop-parts"
+
+
+def _parts_folder(uid: str) -> Optional[Path]:
+    return _parts_root() / uid if _safe_slug(uid) and len(uid) >= 8 else None
+
+
+@router.post("/api/drop-parts/{uid}")
+async def drops_part(uid: str, request: Request, n: int = -1):
+    """One numbered piece (raw bytes) of an upload, streamed to disk."""
+    folder = _parts_folder(uid)
+    length = request.headers.get("content-length", "")
+    if folder is None or not 0 <= n < MAX_FILES * 4 or not length.isdigit():
+        return JSONResponse({"success": False, "error": "Bad upload piece."}, status_code=400)
+    if int(length) > PART_MAX:
+        return JSONResponse({"success": False, "error": "That piece is too big."}, status_code=413)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{n}.{secrets.token_hex(4)}"
+    written = 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                written += len(chunk)
+                if written > PART_MAX:
+                    return JSONResponse({"success": False, "error": "That piece is too big."}, status_code=413)
+                await asyncio.to_thread(f.write, chunk)
+        os.replace(tmp, folder / f"{n}.part")
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"success": True}
+
+
+@router.post("/api/drop-parts/{uid}/finish")
+async def drops_parts_finish(uid: str, request: Request, count: int = 0, type: str = ""):
+    """Joins the `count` pieces and makes the drop, as if they came as one body."""
+    folder = _parts_folder(uid)
+    if folder is None or count < 1 or count > MAX_FILES * 4 or not type.startswith("multipart/form-data"):
+        return JSONResponse({"success": False, "error": "Bad upload."}, status_code=400)
+    whole = folder / "whole"
+
+    def join() -> int:
+        with open(whole, "wb") as out:
+            for i in range(count):
+                with open(folder / f"{i}.part", "rb") as part:
+                    shutil.copyfileobj(part, out, 1024 * 1024)
+        return whole.stat().st_size
+
+    started = time.monotonic()
+    try:
+        size = await asyncio.to_thread(join)
+    except OSError:
+        shutil.rmtree(folder, ignore_errors=True)
+        return JSONResponse({"success": False, "error": "A piece of the upload never arrived."}, status_code=400)
+    headers = [(k, v) for k, v in request.scope["headers"] if k not in (b"content-type", b"content-length")]
+    headers += [(b"content-type", type.encode()), (b"content-length", str(size).encode())]
+    handle = open(whole, "rb")
+
+    async def receive():
+        data = await asyncio.to_thread(handle.read, 65536)
+        return {"type": "http.request", "body": data, "more_body": bool(data)}
+
+    try:
+        res = await _save_upload(Request({**request.scope, "headers": headers}, receive), size)
+        logstore.info("drop", f"upload joined from {count} pieces, {size / 1048576:.1f} MB, in {time.monotonic() - started:.1f}s")
+        return res
+    finally:
+        handle.close()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @router.post("/api/drops/{slug}/extend")
