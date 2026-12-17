@@ -353,6 +353,23 @@ class DropTests(unittest.TestCase):
         self.assertFalse((drop._parts_root() / "test-upload-2").exists())
         self.assertEqual(client.post("/api/drop-parts/../x?n=0", content=b"x").status_code, 404)
 
+    # --- Home network only ---
+
+    def test_only_home_network_addresses_reach_sage_directly(self):
+        def req(host):
+            return mock.Mock(client=mock.Mock(host=host))
+        for home in ("127.0.0.1", "::1", "192.168.1.20", "10.0.0.5", "172.16.3.4", "169.254.1.1", "::ffff:192.168.1.9"):
+            self.assertFalse(db_server.outside_home(req(home)), home)
+        for far in ("8.8.8.8", "100.64.0.9", "2001:4860:4860::8888"):
+            self.assertTrue(db_server.outside_home(req(far)), far)
+
+    def test_the_drop_list_names_the_home_address_only_when_sage_listens_there(self):
+        with mock.patch.dict(os.environ, {"SAGE_BIND": "127.0.0.1"}):
+            self.assertIsNone(drop.lan_url())
+        with mock.patch.dict(os.environ, {"SAGE_BIND": "0.0.0.0"}):
+            url = drop.lan_url()
+        self.assertTrue(url is None or url.startswith("http://") and url.endswith(":8000"))
+
     # --- Permanent links ---
 
     def test_a_site_link_can_be_made_permanent_and_temporary_again(self):

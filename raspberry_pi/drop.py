@@ -59,6 +59,7 @@ import mimetypes
 import os
 import secrets
 import shutil
+import socket
 import sqlite3
 import stat
 import time
@@ -1025,12 +1026,25 @@ class ToggleRequest(BaseModel):
     on: bool
 
 
+def lan_url() -> Optional[str]:
+    """Where a device on the home network reaches Sage directly, or None when
+    Sage is set to answer on this Pi only."""
+    if os.getenv("SAGE_BIND", "127.0.0.1") in ("127.0.0.1", "localhost", "::1"):
+        return None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))   # picks the home-network interface; sends nothing
+            return f"http://{s.getsockname()[0]}:8000"
+    except OSError:
+        return None
+
+
 @router.get("/api/drops")
 async def drops_list():
     base = await asyncio.to_thread(base_url)
     return {"success": True, "drops": list_drops(), "base": base.get("url"), "baseKind": base.get("kind"),
             "maxMb": MAX_MB, "maxHours": MAX_HOURS, "clipMaxHours": CLIP_MAX_HOURS, "clipMaxKb": MAX_CLIP_BYTES // 1024,
-            "clipImagesMb": CLIP_IMAGES_MB, "clipMaxImages": MAX_CLIP_IMAGES}
+            "clipImagesMb": CLIP_IMAGES_MB, "clipMaxImages": MAX_CLIP_IMAGES, "lan": lan_url()}
 
 
 @router.post("/api/drops/clip")

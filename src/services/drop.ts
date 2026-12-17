@@ -35,6 +35,7 @@ export interface DropList {
   clipMaxKb: number;
   clipImagesMb: number;  // images per clip, in total
   clipMaxImages: number;
+  lan: string | null;    // the Pi's home-network address, when Sage answers there
 }
 
 export interface Storage {
