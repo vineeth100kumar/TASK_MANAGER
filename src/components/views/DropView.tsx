@@ -26,6 +26,7 @@ export function DropView() {
   const { showToast } = useToast();
   const [drops, setDrops] = useState<Drop[] | null>(null);
   const [base, setBase] = useState<string | null>(null);
+  const [lan, setLan] = useState<string | null>(null);
   const [maxMb, setMaxMb] = useState(50);
   const [error, setError] = useState('');
   const [hours, setHoursState] = useState<number>(() => {
@@ -60,6 +61,7 @@ export function DropView() {
       const data = await dropApi.list();
       setDrops(data.drops);
       setBase(data.base);
+      setLan(data.lan);
       setMaxMb(data.maxMb);
       if (data.clipImagesMb) setClipLimits({ mb: data.clipImagesMb, count: data.clipMaxImages || 500 });
       setError('');
@@ -347,6 +349,13 @@ export function DropView() {
               <span className="text-blue-600 dark:text-blue-400 font-semibold underline-offset-2 hover:underline">browse to upload</span>
               , or paste HTML.
             </p>
+            {lan && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname) && (
+              <p className="text-[12.5px] text-gray-500 mt-1.5" onClick={e => e.stopPropagation()}>
+                At home? Open Sage at{' '}
+                <a href={lan} className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">{lan}</a>
+                {' '}for much faster uploads.
+              </p>
+            )}
           </div>
           <button type="button" onClick={e => { e.stopPropagation(); if (!busy) folderInput.current?.click(); }}
             className="mt-1 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12.5px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition">

@@ -355,8 +355,8 @@ part_check() {
 
 summary() {
   echo
-  echo "Sage listens on this Pi only (127.0.0.1:8000). Reach it through your tunnel or Tailscale link."
-  echo "To also open it on the home network, add SAGE_BIND=0.0.0.0 to $ENV_FILE and restart sage."
+  echo "Sage answers on this Pi's home-network address too (port 8000), and from outside only through your tunnel or Tailscale link."
+  echo "To limit it to this Pi, set SAGE_BIND=127.0.0.1 in $ENV_FILE and restart sage."
   echo
   echo "Done. Enter this key in the web app under Settings > Server & Reset:"
   echo "    sudo grep API_SECRET $ENV_FILE"
