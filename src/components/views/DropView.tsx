@@ -26,7 +26,6 @@ export function DropView() {
   const { showToast } = useToast();
   const [drops, setDrops] = useState<Drop[] | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  const [lan, setLan] = useState<string | null>(null);
   const [maxMb, setMaxMb] = useState(50);
   const [error, setError] = useState('');
   const [hours, setHoursState] = useState<number>(() => {
@@ -61,7 +60,6 @@ export function DropView() {
       const data = await dropApi.list();
       setDrops(data.drops);
       setBase(data.base);
-      setLan(data.lan);
       setMaxMb(data.maxMb);
       if (data.clipImagesMb) setClipLimits({ mb: data.clipImagesMb, count: data.clipMaxImages || 500 });
       setError('');
@@ -98,15 +96,12 @@ export function DropView() {
     setBusy(label);
     const size = sizeText(total);
     setStatus({ stage: 'reading', text: `Reading ${files.length} file${files.length === 1 ? '' : 's'} (${size})`, percent: 0 });
-    const began = Date.now();
     try {
       const { drop, base: b, warnings: warned } = await dropApi.create(files, hours, '', 'upload', (sent, all) => {
         const percent = Math.round((sent / all) * 100);
-        const done = total * sent / all, secs = (Date.now() - began) / 1000;
-        const speed = secs > 2 && done > 0 ? ` at ${sizeText(Math.round(done / secs))}/s, about ${Math.max(1, Math.ceil(secs * (total - done) / done / 60))} min left` : '';
         setStatus(percent >= 100
           ? { stage: 'saving', text: 'Uploaded. The Pi is saving your files and making the link…', percent: 100 }
-          : { stage: 'uploading', text: `Uploading ${label}: ${sizeText(Math.round(total * sent / all))} of ${size}${speed}`, percent });
+          : { stage: 'uploading', text: `Uploading ${label}: ${sizeText(Math.round(total * sent / all))} of ${size}`, percent });
       });
       setBase(b);
       setFresh(drop);
@@ -349,13 +344,6 @@ export function DropView() {
               <span className="text-blue-600 dark:text-blue-400 font-semibold underline-offset-2 hover:underline">browse to upload</span>
               , or paste HTML.
             </p>
-            {lan && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname) && (
-              <p className="text-[12.5px] text-gray-500 mt-1.5" onClick={e => e.stopPropagation()}>
-                At home? Open Sage at{' '}
-                <a href={lan} className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">{lan}</a>
-                {' '}for much faster uploads.
-              </p>
-            )}
           </div>
           <button type="button" onClick={e => { e.stopPropagation(); if (!busy) folderInput.current?.click(); }}
             className="mt-1 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12.5px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition">
