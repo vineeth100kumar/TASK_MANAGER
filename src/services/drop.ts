@@ -35,7 +35,6 @@ export interface DropList {
   clipMaxKb: number;
   clipImagesMb: number;  // images per clip, in total
   clipMaxImages: number;
-  lan: string | null;    // the Pi's home-network address, when Sage answers there
 }
 
 export interface Storage {
@@ -91,43 +90,6 @@ function upload<T>(path: string, body: FormData | Blob, onProgress?: (sent: numb
   });
 }
 
-// One connection through the public relay is slow whatever the line can do, so
-// a big upload goes as pieces side by side and the Pi joins them.
-const PIECE = 2 * 1024 * 1024;
-const SIDE_BY_SIDE = 6;
-
-async function uploadInPieces<T>(form: FormData, onProgress?: (sent: number, total: number) => void): Promise<T> {
-  const req = new Response(form);
-  const type = req.headers.get('Content-Type') || '';
-  const body = await req.blob();
-  if (body.size <= PIECE) return upload<T>('/api/drops', form, onProgress);
-  const uid = (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '');
-  const count = Math.ceil(body.size / PIECE);
-  const sent = new Array(count).fill(0);
-  const report = () => onProgress?.(Math.min(body.size - 1, sent.reduce((a, b) => a + b, 0)), body.size);
-  let next = 0;
-  const worker = async () => {
-    while (next < count) {
-      const n = next++;
-      const piece = body.slice(n * PIECE, (n + 1) * PIECE);
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await upload(`/api/drop-parts/${uid}?n=${n}`, piece, (s, all) => { sent[n] = piece.size * s / all; report(); });
-          break;
-        } catch (e) {
-          sent[n] = 0;
-          if (attempt >= 2) throw e;
-        }
-      }
-      sent[n] = piece.size;
-      report();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(SIDE_BY_SIDE, count) }, worker));
-  onProgress?.(1, 1);
-  return call<T>(`/api/drop-parts/${uid}/finish?count=${count}&type=${encodeURIComponent(type)}`, { method: 'POST' });
-}
-
 export const dropLink = (drop: Drop, base: string | null): string =>
   `${(base || piBackendUrl() || window.location.origin).replace(/\/+$/, '')}${drop.path}`;
 
@@ -142,7 +104,7 @@ export const dropApi = {
     form.append('hours', String(hours));
     form.append('source', source);
     if (name) form.append('name', name);
-    return uploadInPieces<{ drop: Drop; base: string | null; warnings?: string[] }>(form, onProgress);
+        return upload<{ drop: Drop; base: string | null; warnings?: string[] }>('/api/drops', form, onProgress);
   },
   extend: (id: string, hours: number) =>
     call<{ drop: Drop }>(`/api/drops/${encodeURIComponent(id)}/extend`, { method: 'POST', body: JSON.stringify({ hours }) }).then(d => d.drop),

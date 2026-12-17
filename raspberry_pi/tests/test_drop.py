@@ -331,45 +331,6 @@ class DropTests(unittest.TestCase):
         self.assertEqual(res.status_code, 401)
 
 
-    # --- Uploads sent as pieces ---
-
-    def test_an_upload_sent_in_pieces_makes_the_same_drop(self):
-        req = client.build_request("POST", "/api/drops", files=[("files", ("a.html", b"<h1>Pieces</h1>" * 50))], data={"hours": "2"})
-        body, ctype = req.read(), req.headers["content-type"]
-        cut = len(body) // 3
-        pieces = [body[:cut], body[cut:2 * cut], body[2 * cut:]]
-        for n in (2, 0, 1):  # arrival order doesn't matter
-            self.assertEqual(client.post(f"/api/drop-parts/test-upload-1?n={n}", content=pieces[n]).status_code, 200)
-        res = client.post("/api/drop-parts/test-upload-1/finish", params={"count": 3, "type": ctype})
-        self.assertEqual(res.status_code, 200, res.text)
-        d = res.json()["drop"]
-        self.assertIn(b"Pieces", client.get(d["path"]).content)
-        self.assertFalse((drop._parts_root() / "test-upload-1").exists())
-
-    def test_a_missing_piece_is_refused_and_cleaned_up(self):
-        client.post("/api/drop-parts/test-upload-2?n=0", content=b"x")
-        res = client.post("/api/drop-parts/test-upload-2/finish", params={"count": 2, "type": "multipart/form-data; boundary=b"})
-        self.assertEqual(res.status_code, 400)
-        self.assertFalse((drop._parts_root() / "test-upload-2").exists())
-        self.assertEqual(client.post("/api/drop-parts/../x?n=0", content=b"x").status_code, 404)
-
-    # --- Home network only ---
-
-    def test_only_home_network_addresses_reach_sage_directly(self):
-        def req(host):
-            return mock.Mock(client=mock.Mock(host=host))
-        for home in ("127.0.0.1", "::1", "192.168.1.20", "10.0.0.5", "172.16.3.4", "169.254.1.1", "::ffff:192.168.1.9"):
-            self.assertFalse(db_server.outside_home(req(home)), home)
-        for far in ("8.8.8.8", "100.64.0.9", "2001:4860:4860::8888"):
-            self.assertTrue(db_server.outside_home(req(far)), far)
-
-    def test_the_drop_list_names_the_home_address_only_when_sage_listens_there(self):
-        with mock.patch.dict(os.environ, {"SAGE_BIND": "127.0.0.1"}):
-            self.assertIsNone(drop.lan_url())
-        with mock.patch.dict(os.environ, {"SAGE_BIND": "0.0.0.0"}):
-            url = drop.lan_url()
-        self.assertTrue(url is None or url.startswith("http://") and url.endswith(":8000"))
-
     # --- Permanent links ---
 
     def test_a_site_link_can_be_made_permanent_and_temporary_again(self):

@@ -2,7 +2,6 @@ import json
 import os
 import posixpath
 import hmac
-import ipaddress
 import html
 import sqlite3
 import data_dir  # noqa: F401  (first: picks the SD card or the safe fallback for SAGE_DB_PATH)
@@ -140,25 +139,6 @@ def is_pi_itself(request) -> bool:
     which adds a forwarding header, or from another device."""
     host = request.client.host if request.client else ""
     return host in ("127.0.0.1", "::1") and not (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for"))
-
-
-def outside_home(request) -> bool:
-    """A direct connection from an address that isn't on a home network. The
-    tunnel and Tailscale Funnel connect from this Pi, so they never count."""
-    host = request.client.host if request.client else ""
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    return not (ip.is_loopback or ip.is_private or ip.is_link_local)
-
-
-@app.middleware("http")
-async def home_network_only(request, call_next):
-    if outside_home(request):
-        return JSONResponse({"success": False, "error": "Sage answers on the home network only."}, status_code=403)
-    return await call_next(request)
 
 
 API_SECRET_PATH = "/api/settings/api-secret"
