@@ -96,12 +96,15 @@ export function DropView() {
     setBusy(label);
     const size = sizeText(total);
     setStatus({ stage: 'reading', text: `Reading ${files.length} file${files.length === 1 ? '' : 's'} (${size})`, percent: 0 });
+    const began = Date.now();
     try {
       const { drop, base: b, warnings: warned } = await dropApi.create(files, hours, '', 'upload', (sent, all) => {
         const percent = Math.round((sent / all) * 100);
+        const done = total * sent / all, secs = (Date.now() - began) / 1000;
+        const speed = secs > 2 && done > 0 ? ` at ${sizeText(Math.round(done / secs))}/s, about ${Math.max(1, Math.ceil(secs * (total - done) / done / 60))} min left` : '';
         setStatus(percent >= 100
           ? { stage: 'saving', text: 'Uploaded. The Pi is saving your files and making the link…', percent: 100 }
-          : { stage: 'uploading', text: `Uploading ${label}: ${sizeText(Math.round(total * sent / all))} of ${size}`, percent });
+          : { stage: 'uploading', text: `Uploading ${label}: ${sizeText(Math.round(total * sent / all))} of ${size}${speed}`, percent });
       });
       setBase(b);
       setFresh(drop);

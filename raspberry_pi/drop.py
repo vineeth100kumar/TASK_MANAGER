@@ -71,6 +71,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
+import logstore
 import public_link
 import system_health
 
@@ -1078,10 +1079,12 @@ async def drops_create(request: Request):
         return JSONResponse({"success": False, "error": "Upload size unknown."}, status_code=411)
     if int(length) > MAX_BYTES + 2 * 1024 * 1024:
         return JSONResponse({"success": False, "error": f"That's more than {MAX_MB} MB."}, status_code=413)
+    started = time.monotonic()
     try:
         form = await request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + 10)
     except Exception:
         return JSONResponse({"success": False, "error": "Couldn't read the upload."}, status_code=400)
+    received = time.monotonic() - started
     uploads = [f for f in form.getlist("files") if hasattr(f, "read")]
     paths = [str(p) for p in form.getlist("paths")]
     if not uploads:
@@ -1100,6 +1103,10 @@ async def drops_create(request: Request):
     except DropError as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
     base = await asyncio.to_thread(base_url)
+    total = time.monotonic() - started
+    # Receiving is the network (body arrives while it's parsed); the rest is the Pi saving it.
+    logstore.info("drop", f"upload {int(length) / 1048576:.1f} MB, {len(files)} files: received in {received:.1f}s "
+                          f"({int(length) / 1024 / max(received, 0.001):.0f} KB/s), saved in {total - received:.1f}s")
     return {"success": True, "drop": drop, "base": base.get("url"), "warnings": drop.pop("warnings", [])}
 
 
