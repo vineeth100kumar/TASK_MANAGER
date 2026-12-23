@@ -107,3 +107,15 @@ class EarlyGoodbye(unittest.TestCase):
     def test_goodbye_still_said_by_the_final_leave_if_there_was_no_early_call(self):
         n = self.run_leave(self.sp(), early_first=False)
         self.assertEqual(n, 2)
+
+    def test_a_flap_back_lets_the_next_real_leave_say_goodbye(self):
+        sp = self.sp()
+        self.assertEqual(self.run_leave(sp, early_first=True), 2)
+        sp.on_flap_back()
+        sp._last_goodbye_at -= 100                # past the 45 s repeat guard
+        self.assertEqual(self.run_leave(sp, early_first=True), 2)
+
+    def test_no_goodbye_when_day_sense_had_you_asleep(self):
+        sp = self.sp()
+        with mock.patch.object(speaker.day_sense, "view", return_value={"state": "asleep"}):
+            self.assertEqual(self.run_leave(sp, early_first=False), 0)

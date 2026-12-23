@@ -2350,6 +2350,7 @@ life_mode.on_arrival = _on_arrival
 life_mode.on_return = lambda away_s: _journal("arrive")
 life_mode.on_leave = _on_leave
 life_mode.on_leaving = speaker.speaker.on_leaving
+life_mode.on_flap_back = speaker.speaker.on_flap_back
 uptime.on_back_online = speaker.speaker.on_back_online
 def _on_phone_call(event: str, uid: str = "") -> None:
     room_music.room.on_call_event(event, uid)
@@ -2381,7 +2382,7 @@ async def speaker_state():
 
 @app.get("/api/day-sense")
 async def day_sense_state():
-    """What Day Sense makes of the moment (watching only: Herald does not obey it yet), and why."""
+    """What Day Sense makes of the moment (Herald holds its lines while it says asleep), and why."""
     return {"success": True, **_day_sense_view()}
 
 

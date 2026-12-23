@@ -278,6 +278,8 @@ class ArrivalTests(unittest.TestCase):
         w.update(True, False, 285, last_seen=100)           # the full hold: the trip counts
         self.assertTrue(w.just_left)
         self.assertFalse(w.leaving)
+        w.update(True, True, 2000)                          # a real return is not a flap
+        self.assertFalse(w.flap_back)
 
     def test_a_flap_back_inside_the_hold_says_goodbye_again_next_time(self):
         w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180, early_hold_s=15)
@@ -287,6 +289,9 @@ class ArrivalTests(unittest.TestCase):
         self.assertTrue(w.leaving)
         w.update(True, True, 60)                            # back: nothing was a trip
         self.assertFalse(w.just_left)
+        self.assertTrue(w.flap_back)
+        w.update(True, True, 63)
+        self.assertFalse(w.flap_back)
         w.update(True, False, 500, last_seen=500)
         w.update(True, False, 520, last_seen=500)
         self.assertTrue(w.leaving)

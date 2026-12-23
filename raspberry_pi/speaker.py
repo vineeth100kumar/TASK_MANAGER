@@ -982,7 +982,7 @@ def weather_changed(made: Optional[dict], now: Optional[dict], step: float = WEA
 
 def briefing_key(facts: dict, day: str) -> str:
     """Identifies today's briefing by what it says about your tasks. Time of day and weather are left out, so they don't force a new one. Pure."""
-    keep = {k: facts.get(k) for k in ("name", "dueToday", "dueCount", "overdueCount", "habitsLeft", "chill")}
+    keep = {k: facts.get(k) for k in ("name", "dueToday", "dueCount", "overdueCount", "habitsLeft", "chill", "memory")}   # memory: a daytime late remark must not be replayed at night
     return hashlib.sha1(json.dumps([day, keep], sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -1322,6 +1322,7 @@ class Speaker:
         self.links: dict = {"soundbar": {"known": False, "paired": False, "connected": False, "audio": False, "name": ""}, "phoneAudio": False}
         self.music = None            # spotify.connect, set by spotify.run(): paused while Sage speaks
         self.we_connected = False
+        self._day_at = 0.0                      # when Day Sense was last brought up to date
         self._goodbye_for_absence = False       # the goodbye was said early (life_mode on_leaving) for the absence now running
         self.away_since: Optional[float] = None
         self._pass: Optional[asyncio.subprocess.Process] = None
@@ -1996,7 +1997,13 @@ class Speaker:
     def day_view(self) -> dict:
         """What Day Sense makes of the moment (day_sense.py), from the phone link and your own quiet state."""
         now = self.now()
-        day_sense.sync_home(bool(self.phone and self.phone.available and self.phone.home))
+        home = bool(self.phone and self.phone.available and self.phone.home)
+        try:
+            import life_mode
+            home = home or (life_mode._watch is not None and life_mode._watch.gone_at is not None)   # inside the leave hold: maybe a flap, still home
+        except Exception:
+            pass
+        day_sense.sync_home(home)
         before = day_sense.view()["state"]
         nights = day_rhythm.load()
         view = day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=herald_quiet.load().get("mode") == "sleep",
@@ -2007,8 +2014,9 @@ class Speaker:
                 if after == "asleep":
                     went = datetime.datetime.fromtimestamp(day_sense.last_activity or now.timestamp(), now.tzinfo)
                     day_rhythm.save(day_rhythm.record_sleep(nights, went))
-                elif before == "asleep":
-                    day_rhythm.save(day_rhythm.record_wake(nights, now))
+                elif before == "asleep" and after in ("waking", "active"):     # not "out": a phone that dies at night is no wake-up
+                    woke = datetime.datetime.fromtimestamp(day_sense.last_activity or now.timestamp(), now.tzinfo)
+                    day_rhythm.save(day_rhythm.record_wake(nights, woke))
             except Exception as e:
                 log.info("Day Sense learning failed: %s", e)
         return {**view, "learned": day_rhythm.label(nights, now), "nights": len(nights)}
@@ -2019,6 +2027,8 @@ class Speaker:
         if day_sense.view()["state"] == "asleep":
             night = day_rhythm.night_of(now).isoformat()
             day_rhythm.save([n for n in day_rhythm.load() if n["night"] != night])
+        day_sense.focus(False)
+        self._quiet_event(herald_quiet.wake)              # a "good night" sleep mode ends too
         day_sense.activity()
         return self.day_view()
 
@@ -2518,11 +2528,18 @@ class Speaker:
             return self._note("you're leaving", "silent", "the goodbye was already said")
         self._goodbye_for_absence = self._goodbye("you're leaving")
 
+    def on_flap_back(self) -> None:
+        """The phone came back inside the leave hold after an early goodbye: you never left, so the next real leave says goodbye again."""
+        self._goodbye_for_absence = False
+
     def on_leave(self) -> None:
         """life_mode calls this when the phone has left for good (after the hold): the quiet states end; the goodbye
         is said here only if on_leaving did not already say it for this absence."""
+        was = day_sense.view()["state"]
         self._quiet_event(herald_quiet.on_leave)         # sleep ends; a "keep quiet" ends when you are back
         day_sense.left()
+        if was == "asleep":
+            return self._note("you left", "silent", "Day Sense had you asleep: the phone likely died or lost Bluetooth")
         if self._said_goodbye_lately():
             return self._note("you left", "silent", "the goodbye was already said as you went")
         self._goodbye_for_absence = self._goodbye("you left")
@@ -2927,6 +2944,9 @@ class Speaker:
             try:
                 await self.wifi_guard()
                 await self.quiet_tick()
+                if time.time() - self._day_at >= 60:      # keep Day Sense current, so sleep and wake are learned at the right time
+                    self._day_at = time.time()
+                    await asyncio.to_thread(self.day_view)
                 if has_output(get_settings()):
                     await self.tick()
                     if self._call_until and time.time() >= self._call_until:

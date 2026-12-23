@@ -58,6 +58,7 @@ on_arrival: Optional[Callable[[float], None]] = None
 # Called (from a worker thread) when the phone leaves, e.g. the soundbar goodbye.
 on_leave: Optional[Callable[[], None]] = None
 on_leaving: Optional[Callable[[], None]] = None         # the phone has been gone EARLY_GOODBYE_S: say the goodbye now, the trip is only counted after the full hold
+on_flap_back: Optional[Callable[[], None]] = None       # ...and the phone came back inside the hold: it was a flap, the next real leave gets its goodbye
 on_return: Optional[Callable[[float], None]] = None     # the phone is back, however short the trip (the presence journal)
 
 
@@ -277,6 +278,7 @@ class ArrivalWatch:
         self.away_minutes = away_minutes
         self.early_hold_s = early_hold_s   # inside the hold, this long gone = "leaving" (the goodbye), once per absence
         self.leaving = False               # True for the reading where that happens
+        self.flap_back = False             # True for the reading where the phone is back inside the hold after a goodbye was said
         self._early_done = False
         self.leave_hold_s = leave_hold_s   # the phone must stay gone this long before it counts as left
         self.gone_at: Optional[float] = None    # when the phone was first lost, while we wait out the hold
@@ -294,9 +296,11 @@ class ArrivalWatch:
         arrived = False
         self.just_left = False
         self.leaving = False
+        self.flap_back = False
         self.rejoined = False
         self.returned = False
         if at_home:
+            self.flap_back = self.gone_at is not None and self._early_done
             self.gone_at = None
             self._early_done = False
         if self.was_home is not None:
@@ -341,6 +345,11 @@ async def run(broadcast: Broadcast, every: float = 3.0) -> None:
                     await asyncio.to_thread(on_leaving)
                 except Exception as e:
                     print(f"Leaving hook failed: {e}")
+            if watch.flap_back and on_flap_back:
+                try:
+                    await asyncio.to_thread(on_flap_back)
+                except Exception as e:
+                    print(f"Flap-back hook failed: {e}")
             if watch.just_left and on_leave:
                 try:
                     await asyncio.to_thread(on_leave)

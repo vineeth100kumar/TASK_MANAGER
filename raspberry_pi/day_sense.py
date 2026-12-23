@@ -1,10 +1,10 @@
 """
 day_sense.py - what are you doing right now? One state, with the reasons.
 
-Watch-only for now: it never silences Herald. It combines the signals Sage
-already has (home / away, time in the room, phone charging, your own activity,
-"good night", a call) into one state, so the guesses can be checked before
-anything obeys them. Everything stays on the Pi, nothing is sent anywhere.
+It combines the signals Sage already has (home / away, time in the room, phone
+charging, your own activity, "good night", Sleep Focus, a call) into one state;
+Herald holds its lines while it says asleep (speaker._quiet). Everything stays
+on the Pi, nothing is sent anywhere.
 
 States: out, settling (first minutes home), active, winding (winding down),
 asleep, waking (first 20 minutes after sleep), call (overrides all but out).
@@ -24,7 +24,7 @@ NO_RESLEEP_S = 3 * 3600   # having just woken, you are not put straight back to 
 ACTIVE_S = 5 * 60         # something you did in the last 5 minutes = awake, whatever the score
 WINDING_AT = 40
 ASLEEP_AT = 70
-DEFAULT_WINDOW = (23 * 60, 4 * 60)   # minutes from midnight; used until your own is learned
+DEFAULT_WINDOW = (22 * 60, 8 * 60)   # minutes from midnight; used until your own is learned (wide, so a 3 AM night is still learned)
 PRE_WINDOW_MIN = 60
 CHARGING_STICKY_S = 8 * 3600   # a rise = charger in; it stays until the level drops (it sits at 100% once full)
 KEEP_CHANGES = 20

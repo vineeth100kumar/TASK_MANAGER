@@ -51,6 +51,13 @@ class Replay(unittest.TestCase):
         learned = (minute(1, 0), minute(9, 0))
         self.assertEqual(d.evaluate(minute(1, 40), at(1, 40), window=learned)["state"], "asleep")
 
+    def test_a_3_am_night_is_caught_before_anything_is_learned(self):
+        d = self.sense(-6)
+        d.activity(at(3, 0))
+        d.battery(60, at(3, 0))
+        d.battery(61, at(3, 5))
+        self.assertEqual(self.state(d, 4, 5), "asleep")     # an hour idle, charging, inside the wide default window
+
     def test_reading_at_four_pm_never_counts_as_sleep(self):
         d = self.sense(14)
         d.activity(at(14))
