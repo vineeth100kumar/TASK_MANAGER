@@ -44,6 +44,7 @@ import httpx
 
 import logstore
 import system_health
+from redact import redact
 
 UTC = datetime.timezone.utc
 
@@ -558,7 +559,7 @@ def _procs() -> Dict[int, dict]:
 
 
 def _cmd(pid: int) -> str:
-    return _read(f"/proc/{pid}/cmdline").replace("\0", " ").strip()[:110]
+    return redact(_read(f"/proc/{pid}/cmdline").replace("\0", " ").strip())[:110]
 
 
 def _parent_chain(table: Dict[int, dict], pid: int) -> str:

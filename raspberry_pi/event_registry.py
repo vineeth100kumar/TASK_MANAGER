@@ -41,6 +41,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from redact import redact
+
 LEVELS = ("debug", "info", "warn", "error")
 
 _DEFAULTS = {"enabled": True, "maxRows": 200_000, "maxAgeDays": 14}
@@ -269,6 +271,7 @@ def event(kind: str, summary: str = "",
         with _seq_lock:
             _seq += 1
             seq = _seq
+        summary, data = redact(str(summary)), redact(data)
         row = {
             "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"),
             "seq": seq,
@@ -395,7 +398,7 @@ def read(since: str = "", level: str = "", source: str = "",
                         entry["data"] = json.loads(raw)
                     except ValueError:
                         entry["data"] = raw
-                rows.append(entry)
+                rows.append(redact(entry))
     except sqlite3.Error:
         pass
     cfg = settings()

@@ -31,6 +31,7 @@ from fastapi import APIRouter, Request
 import item_shape
 import placement
 import social
+from redact import redact
 from fastapi.responses import JSONResponse, Response
 
 TOKEN = os.getenv("SAGE_CLAUDE_TOKEN", "").strip()
@@ -262,7 +263,7 @@ def diagnostics(hours: float = 24, samples: int = 0) -> dict:
         out["storage"] = data_dir.status()
     except Exception as e:  # never let this hide the blackout story
         out["storage"] = {"error": f"{e.__class__.__name__}: {e}"[:200]}
-    return out
+    return redact(out)   # samples recorded earlier may still hold a key
 
 
 def history(limit: int = 50) -> dict:
