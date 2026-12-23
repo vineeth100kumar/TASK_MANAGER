@@ -46,6 +46,7 @@ import recorder
 import herald_journal
 import plan_watch
 import speaker
+from day_sense import day_sense
 import spotify
 import spotify_web
 import room_music
@@ -2377,6 +2378,12 @@ async def speaker_state():
     return {"success": True, **(await asyncio.to_thread(speaker.speaker.snapshot))}
 
 
+@app.get("/api/day-sense")
+async def day_sense_state():
+    """What Day Sense makes of the moment (watching only: Herald does not obey it yet), and why."""
+    return {"success": True, **_day_sense_view()}
+
+
 @app.get("/api/speaker/quiet")
 async def speaker_quiet_state():
     """Normal, quiet (until when) or sleeping, plus the learned bedtime."""
@@ -2705,6 +2712,7 @@ class DeskPress(BaseModel):
 @app.post("/api/desk/press")
 async def desk_press(req: DeskPress):
     """Press one of the clock's buttons from Sage, as if on the clock."""
+    day_sense.activity()
     from desk import run as desk_run
     from desk import settings as desk_settings
     button = req.button.strip().upper()
@@ -3141,6 +3149,12 @@ def _reel_maker_status() -> dict:
             "contentArchive": content_archive.health()}
 
 
+def _day_sense_view() -> dict:
+    now = speaker.speaker.now()
+    day_sense.sync_home(bool(phone_link.link.home))
+    return day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=speaker.herald_quiet.load().get("mode") == "sleep")
+
+
 def _claude_health() -> dict:
     return system_health.report(
         DB_PATH,
@@ -3156,6 +3170,7 @@ def _claude_health() -> dict:
         reel_maker=_reel_maker_status,
         diagnostics=diagnostics.health_summary,
         storage=data_dir.status,
+        day_sense=_day_sense_view,
     )
 
 

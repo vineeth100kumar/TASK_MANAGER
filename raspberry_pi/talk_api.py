@@ -43,6 +43,7 @@ from pydantic import BaseModel
 
 import access_gate
 import herald_quiet
+from day_sense import day_sense
 import talk_session
 
 HEADER = "x-talk-token"
@@ -556,6 +557,7 @@ def understand(text: str, key: str = "default") -> dict:
     if not text:
         return _result(None, "", "I didn't catch anything.", "read")
     now = _now()
+    day_sense.activity()
     try:
         herald_quiet.command(now)              # your first command after 05:00 ends sleep mode
     except Exception as e:

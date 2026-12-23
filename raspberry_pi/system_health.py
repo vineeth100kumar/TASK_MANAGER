@@ -177,6 +177,7 @@ def report(
     reel_maker: Optional[Callable[[], dict]] = None,
     diagnostics: Optional[Callable[[], dict]] = None,
     storage: Optional[Callable[[], dict]] = None,
+    day_sense: Optional[Callable[[], dict]] = None,
 ) -> dict:
     def safe(part: Callable[[], dict]) -> dict:
         try:
@@ -208,6 +209,7 @@ def report(
         "backups": safe(backups),
         "phone": phone_part(phone_state),
         "clock": clock_part(clock_state),
+        **({"daySense": safe(day_sense)} if day_sense else {}),
     }
     if depth_face:
         data["depthFace"] = safe(depth_face)

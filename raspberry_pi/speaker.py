@@ -60,6 +60,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import brain
 import herald_quiet
+from day_sense import day_sense
 import brain_notice
 import brain_worth
 import herald_extras
@@ -2072,6 +2073,7 @@ class Speaker:
         while your tasks are unchanged). Any other return: today's kept "welcome back"."""
         settings = get_settings()
         self._quiet_event(herald_quiet.on_arrival)       # leave, then back: a "keep quiet" is over
+        day_sense.arrived()
         event = f"you're back after {int(away_s // 60)} min {int(away_s % 60)} s"
         if not self.loop:
             return self._note(event, "silent", "Sage's speaker isn't running yet")
@@ -2372,6 +2374,7 @@ class Speaker:
 
     def on_phone_battery(self, level: int) -> None:
         """phone_link calls this every few minutes with the phone's battery %."""
+        day_sense.battery(level)
         stage, self._battery_warned = battery_next(level, self._battery_warned)
         if not stage:
             return
@@ -2435,6 +2438,7 @@ class Speaker:
         """life_mode calls this when the phone has left: today's cached goodbye."""
         settings = get_settings()
         self._quiet_event(herald_quiet.on_leave)         # sleep ends; a "keep quiet" ends when you are back
+        day_sense.left()
         event = "you left"
         if not self.loop:
             return self._note(event, "silent", "Sage's speaker isn't running yet")
@@ -2587,6 +2591,7 @@ class Speaker:
             if event == "ringing":
                 self._call_uids.add(uid)
                 self._call_until = time.time() + int(get_settings().get("callHoldMinutes", 5)) * 60
+                day_sense.call(self._call_until)
             elif event == "ringing_stopped":
                 self._call_uids.discard(uid)      # answered or not: the hold runs on until it times out or you press Call's over
             elif event == "missed":
@@ -2597,6 +2602,7 @@ class Speaker:
     async def call_over(self, why: str = "asked") -> None:
         """The call is done (the Call's over button, a missed call, or the hold timing out): say what waited, as one line."""
         was = bool(self._call_uids) or self._call_until > 0
+        day_sense.call(0.0)
         self._call_uids, self._call_until = set(), 0.0
         held, self._held = self._held, []
         if not was:
