@@ -29,6 +29,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 import herald_quiet
+from day_sense import day_sense
 
 log = logging.getLogger("voice_assistant")
 
@@ -660,6 +661,7 @@ async def handle(raw: str, now: datetime.datetime, use_ai: bool = True) -> dict:
     raw = (raw or "").strip()
     if not raw:
         return {"success": True, "handled": False, "say": "I didn't catch anything, sir."}
+    day_sense.activity()
     try:
         herald_quiet.command(now)        # your first command after 05:00 ends sleep mode
     except Exception as e:

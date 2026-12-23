@@ -4,7 +4,7 @@
 // shortcuts, and forwarding email to the Inbox (see /api/voice and
 // /api/email-capture on the Pi).
 import { useEffect, useState } from 'react';
-import { Mic, LayoutGrid, Mail, MapPin, ChevronDown, Copy, Check, Send, Sparkles } from 'lucide-react';
+import { Mic, LayoutGrid, Mail, MapPin, Moon, ChevronDown, Copy, Check, Send, Sparkles } from 'lucide-react';
 import { LocationGuide } from './LocationGuide';
 import { getPiApiKey, piBackendUrl, piHeaders } from '../../services/piBackend';
 import { useToast } from '../../context/ToastContext';
@@ -529,6 +529,29 @@ export function CaptureGuide({ publicUrl }: { publicUrl?: string | null }) {
         >
           {sendsKey && <CopyField label="Header value" value={keyValue} shown={keyShown} />}
         </LocationGuide>
+      </Section>
+
+      <Section
+        icon={<Moon size={18} />} tint="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600"
+        title="Calls and sleep for Herald" hint="Tell Herald when you are on a call you dialled, or in bed"
+        open={open === 'daysense'} onToggle={() => toggle('daysense')}
+      >
+        <Steps>
+          <Step n={1} title={<>Why: the iPhone only tells Sage about calls that ring <Ui>in</Ui>.</>}>
+            <Note>Calls you dial, and WhatsApp calls, are invisible to Bluetooth accessories. A small Shortcuts automation fixes that. Sage already notices sleep by itself; Sleep Focus is a surer signal if you use it.</Note>
+          </Step>
+          <Step n={2} title={<>Shortcuts, <Ui>Automation</Ui>, <Ui>+</Ui>, <Ui>App</Ui>: choose <Ui>Phone</Ui> (and <Ui>WhatsApp</Ui>), <Ui>Is Opened</Ui>, <Ui>Run Immediately</Ui>.</>}>
+            <Note>Add <Ui>Get Contents of URL</Ui>, Method <Ui>POST</Ui>, Request Body <Ui>JSON</Ui>, one Text field <Ui>kind</Ui> = <Ui>call_start</Ui>.</Note>
+            <CopyField label="Address" value={`${base}/api/presence/hint`} />
+            {sendsKey && <CopyField label="Authorization header" value={keyValue} shown={keyShown} />}
+          </Step>
+          <Step n={3} title={<>Make a second automation for <Ui>Is Closed</Ui> with <Ui>kind</Ui> = <Ui>call_end</Ui>.</>}>
+            <Note>Herald holds everything for 10 minutes after each open and says one catch-up line when you close it. If the app is left open it stops after 10 minutes anyway.</Note>
+          </Step>
+          <Step n={4} title={<>Optional: <Ui>Focus</Ui>, <Ui>Sleep</Ui>, <Ui>Turns On</Ui> sends <Ui>sleep_on</Ui>, and <Ui>Turns Off</Ui> sends <Ui>sleep_off</Ui>.</>}>
+            <Note>Anything else (a meeting on the PC): press <Ui>Hush 20 min</Ui> on the speaker card in Settings.</Note>
+          </Step>
+        </Steps>
       </Section>
 
       <Section

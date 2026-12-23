@@ -10,6 +10,7 @@ import type { BluetoothDevice } from '../../services/bluetooth';
 import { useToast } from '../../context/ToastContext';
 import { PresenceCard } from './PresenceCard';
 import { PlansCard } from './PlansCard';
+import { useDaySense, DAY_LABEL } from '../../services/daySense';
 
 const card = 'p-5 rounded-2xl bg-gray-50 dark:bg-white/5 border border-black/5 dark:border-white/5 space-y-4';
 const smallButton = 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-white/10 border border-black/10 dark:border-white/10 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/15 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap';
@@ -51,6 +52,7 @@ export function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (
 
 export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
   const sp = useSpeaker();
+  const day = useDaySense();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [lastMode, setLastMode] = useState<Exclude<SurroundMode, 'off'>>('movie');
@@ -97,6 +99,27 @@ export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
       )}
       {s.error && <div className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-500/10 text-xs text-red-700 dark:text-red-300">{s.error.message}</div>}
 
+      {day.data && (
+        <div className="px-3 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-black/5 dark:border-white/10 space-y-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Moon size={12} className="text-gray-400" />
+            <span className="font-semibold text-gray-900 dark:text-white">Day Sense: {DAY_LABEL[day.data.state] ?? day.data.state}</span>
+            <span className="text-gray-400 truncate">· {day.data.why.slice(0, 3).join(', ')}</span>
+          </div>
+          <div className="text-[11px] text-gray-400">
+            {day.data.learned ? `You usually sleep ${day.data.learned}.` : `Learning your nights: ${day.data.nights} so far, it needs 5.`}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {day.data.state === 'call'
+              ? <button className={smallButton} disabled={busy} onClick={() => attempt(day.hushOff)}>Call's over</button>
+              : <button className={smallButton} disabled={busy} onClick={() => attempt(() => day.hush(20), 'Herald waits 20 minutes.')}>Hush 20 min</button>}
+            {(day.data.state === 'asleep' || day.data.state === 'winding') && (
+              <button className={smallButton} disabled={busy} onClick={() => attempt(day.wrong, "Noted: you're awake.")}>That's wrong</button>
+            )}
+          </div>
+        </div>
+      )}
+
       {s.quiet && (
         <div className="px-3 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-black/5 dark:border-white/10 space-y-2">
           <div className="flex items-center gap-2 text-xs">
@@ -115,6 +138,8 @@ export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
           </div>
           <Switch on={set.learnBedtime !== false} onChange={on => save({ learnBedtime: on })} label="Learn my bedtime"
             hint="From 30 minutes before your usual bedtime Herald holds everything but calls, until you sleep or 2 hours later." />
+          <Switch on={set.daySense !== false} onChange={on => save({ daySense: on })} label="Stay quiet when Day Sense says I'm asleep"
+            hint="No fixed hours: it works out sleep from the time, how long you've been in the room, your phone charging and what you've done lately." />
         </div>
       )}
 

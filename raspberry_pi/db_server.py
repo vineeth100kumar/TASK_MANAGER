@@ -46,6 +46,7 @@ import recorder
 import herald_journal
 import plan_watch
 import speaker
+from day_sense import day_sense
 import spotify
 import spotify_web
 import room_music
@@ -2348,6 +2349,8 @@ def _on_leave() -> None:
 life_mode.on_arrival = _on_arrival
 life_mode.on_return = lambda away_s: _journal("arrive")
 life_mode.on_leave = _on_leave
+life_mode.on_leaving = speaker.speaker.on_leaving
+life_mode.on_flap_back = speaker.speaker.on_flap_back
 uptime.on_back_online = speaker.speaker.on_back_online
 def _on_phone_call(event: str, uid: str = "") -> None:
     room_music.room.on_call_event(event, uid)
@@ -2375,6 +2378,55 @@ desk_wake.on_ring = speaker.speaker.on_alarm_ring
 @app.get("/api/speaker")
 async def speaker_state():
     return {"success": True, **(await asyncio.to_thread(speaker.speaker.snapshot))}
+
+
+@app.get("/api/day-sense")
+async def day_sense_state():
+    """What Day Sense makes of the moment (Herald holds its lines while it says asleep), and why."""
+    return {"success": True, **_day_sense_view()}
+
+
+@app.post("/api/day-sense/wrong")
+async def day_sense_wrong():
+    """"That's wrong, I'm awake": ends the state and keeps a wrongly guessed night out of what Sage learns."""
+    return {"success": True, **speaker.speaker.day_wrong()}
+
+
+class HushRequest(BaseModel):
+    minutes: int = 20
+    off: bool = False
+
+
+@app.post("/api/herald/hush")
+async def herald_hush(req: HushRequest):
+    """A call Sage can't see (one you dial, a meeting on the PC): Herald waits for `minutes`, or `off` ends it with one catch-up line."""
+    if req.off:
+        speaker.speaker.hush_off()
+    else:
+        speaker.speaker.hush(req.minutes)
+    return {"success": True}
+
+
+class PresenceHint(BaseModel):
+    kind: str
+
+
+HINTS = ("call_start", "call_end", "sleep_on", "sleep_off")
+
+
+@app.post("/api/presence/hint")
+async def presence_hint(req: PresenceHint):
+    """An iPhone Shortcut says what is going on: Phone/WhatsApp opened or closed (call), Sleep Focus on or off."""
+    kind = req.kind.strip().lower()
+    if kind not in HINTS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(HINTS)}.")
+    if kind == "call_start":
+        speaker.speaker.hush(10)
+    elif kind == "call_end":
+        speaker.speaker.hush_off()
+    else:
+        day_sense.focus(kind == "sleep_on")
+    return {"success": True, "kind": kind}
 
 
 @app.get("/api/speaker/quiet")
@@ -2705,6 +2757,7 @@ class DeskPress(BaseModel):
 @app.post("/api/desk/press")
 async def desk_press(req: DeskPress):
     """Press one of the clock's buttons from Sage, as if on the clock."""
+    day_sense.activity()
     from desk import run as desk_run
     from desk import settings as desk_settings
     button = req.button.strip().upper()
@@ -3141,6 +3194,10 @@ def _reel_maker_status() -> dict:
             "contentArchive": content_archive.health()}
 
 
+def _day_sense_view() -> dict:
+    return speaker.speaker.day_view()
+
+
 def _claude_health() -> dict:
     return system_health.report(
         DB_PATH,
@@ -3156,6 +3213,7 @@ def _claude_health() -> dict:
         reel_maker=_reel_maker_status,
         diagnostics=diagnostics.health_summary,
         storage=data_dir.status,
+        day_sense=_day_sense_view,
     )
 
 

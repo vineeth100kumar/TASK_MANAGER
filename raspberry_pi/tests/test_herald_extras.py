@@ -130,24 +130,47 @@ class JournalTests(unittest.TestCase):
         r = self.hj.day_report(j, self.dt.date(2026, 11, 16), self.tz, self.at(22))
         self.assertEqual(r["out"], [[1200, 1320]])
 
-    def test_late_returns_and_remarks(self):
+    def usual_nights(self, days=14, back=(21, 30)):
+        j = {}
+        for d in range(days):
+            j = self.hj.leave(j, self.at(19, day=d))
+            j = self.hj.arrive(j, self.at(*back, day=d))
+        return j
+
+    def test_nothing_is_late_before_14_nights_are_known(self):
         j = {}
         for d in range(3):
             j = self.hj.leave(j, self.at(20, day=d))
             j = self.hj.arrive(j, self.at(23, 30, day=d))
-        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(23, 45, day=2)), 3)
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(12, day=3)), 0)
+
+    def test_late_is_the_final_return_90_minutes_past_your_usual(self):
+        j = self.usual_nights()                                       # usual final return 21:30
+        j = self.hj.leave(j, self.at(19, day=14))
+        j = self.hj.arrive(j, self.at(2, 40, day=15))                  # 02:40: late
+        j = self.hj.leave(j, self.at(19, day=15))
+        j = self.hj.arrive(j, self.at(22, 30, day=15))                 # 22:30: later than usual, but under 23:00
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(12, day=16)), 1)
+        self.assertEqual(self.hj.memory_remark(1, 0), "")
         self.assertEqual(self.hj.memory_remark(3, 0, "sir"), "That is the third late return this week, sir.")
         self.assertEqual(self.hj.memory_remark(1, 3), "Three days running with something closed. Rather good.")
-        self.assertEqual(self.hj.memory_remark(1, 2), "")
 
-    def test_late_count_ignores_flaps_and_counts_a_night_once(self):
-        j = self.hj.leave({}, self.at(22))
-        j = self.hj.arrive(j, self.at(23, 10))
-        j = self.hj.leave(j, self.at(23, 20))                          # out again, back after midnight: the same night
-        j = self.hj.arrive(j, self.at(0, 30, day=1))
-        j = self.hj.leave(j, self.at(1, 0, day=1))                     # a short flap after midnight
-        j = self.hj.arrive(j, self.at(1, 6, day=1))
-        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(2, 0, day=1)), 1)
+    def test_dinner_then_out_again_is_judged_by_the_final_return_only(self):
+        j = self.usual_nights(back=(23, 40))                           # your usual: back at 23:40
+        j = self.hj.leave(j, self.at(18, day=14))
+        j = self.hj.arrive(j, self.at(21, day=14))                     # back for dinner
+        j = self.hj.leave(j, self.at(22, day=14))
+        j = self.hj.arrive(j, self.at(0, 10, day=15))                  # final return 00:10: only 30 min past usual
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(12, day=15)), 0)
+
+    def test_an_unfinished_night_is_not_judged_and_flaps_do_not_count(self):
+        j = self.usual_nights()
+        j = self.hj.leave(j, self.at(19, day=14))
+        j = self.hj.arrive(j, self.at(2, 40, day=15))
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(3, day=15)), 0)     # still tonight: you may go out again
+        j = self.hj.leave(j, self.at(2, 45, day=15))
+        j = self.hj.arrive(j, self.at(2, 50, day=15))                                # a flap, under 30 min
+        self.assertEqual(self.hj.late_returns(j, self.tz, self.at(12, day=15)), 1)
 
     def test_streak(self):
         today = self.dt.date(2026, 11, 16)

@@ -60,6 +60,8 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import brain
 import herald_quiet
+from day_sense import day_sense
+import day_rhythm
 import brain_notice
 import brain_worth
 import herald_extras
@@ -140,6 +142,7 @@ DEFAULTS: Dict[str, Any] = {
     "masterVolume": 100,    # 5..100, the sound card's own volume: everything the Pi plays (voice, Spotify, chimes)
     "quietStart": "22:30",
     "quietEnd": "07:00",
+    "daySense": True,       # Herald: stay silent while Day Sense says you are asleep (no fixed hours)
     "learnBedtime": True,   # Herald: learn when you go to sleep and go soft (calls only) from 30 minutes before
     "leaveAfterMinutes": 20,  # 0 = never disconnect on leaving
     "lastGreetAt": 0,       # when the welcome-home greeting was last spoken (epoch s); not user-set
@@ -203,7 +206,7 @@ def get_settings() -> dict:
 def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
     """Merge an update into the settings, refusing values that don't fit. Pure."""
     out = dict(current or DEFAULTS)
-    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes", "learnBedtime"):
+    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes", "learnBedtime", "daySense"):
         if key in update:
             out[key] = bool(update[key])
     if not PHONE_SPEAKER_ALLOWED:
@@ -773,7 +776,9 @@ never say "now", "just now" or an hour. 12 to 28 words, one or two sentences. ""
 
 DAILY_PROMPTS = {
     "welcome": HONEST_PERSONA + """Write the short line spoken aloud when the person comes back home: \
-a plain welcome for the part of day, nothing more. NEVER give a progress report: no counts of tasks \
+a plain welcome for the part of day, nothing more. If "trip" is given, let the words fit it \
+without stating any time: "quick" a short errand, "long" a long absence, "again" yet another return \
+today (then keep it to 4 words). NEVER give a progress report: no counts of tasks \
 closed, due or overdue, no habits, no verdict on how the day went (the full briefing does that, not you). \
 At most a few dry words of character, and "memory" may be alluded to once, lightly, in words. Never state \
 a clock time or a date. Every line must sound new: never reuse the wording, opening or joke of any line \
@@ -802,11 +807,12 @@ READY_MAX_AGE_S = 3 * 3600    # (no longer used: a made line is kept until somet
 BRIEF_MIN_GAP_S = 300         # the briefing is rebuilt at most this often, however often your tasks change
 WEATHER_EVERY_S = 600         # how often the weather is looked at
 WEATHER_STEP_C = 1.0          # the weather counts as changed from this many degrees, or a new sky
-HOLD_KINDS = ("notice", "reminder", "event")   # lines that wait while a call is on
+CALL_EXEMPT_KINDS = ("command", "replay", "test")   # you asked for it, the call's own recap, a test: these speak during a call; every other line waits
 CALL_HOLD_S = 5 * 60                            # default; the "callHoldMinutes" setting wins. An answered call holds lines at most this long (the phone never says it ended)
 RECAP_WAIT_S = 25                               # after you're back, how long the phone gets to hand over what you missed
+LATE_SAID_KEY = "heraldLateSaid"   # when the late-returns remark was last made (epoch s): once a week at most
 MEMORY_EVERY_S = 6 * 3600     # a memory remark is offered to a welcome/goodbye at most this often
-FLAP_S = 120.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
+FLAP_S = 240.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
 WIND_QUIET_S = 2 * 3600       # no evening wind-down this soon after a welcome, briefing or recap: it would repeat the progress report
 HERALD_GAP_S = float(os.getenv("SAGE_HERALD_GAP", "45"))   # a welcome or a goodbye is not repeated sooner than this
 
@@ -880,6 +886,16 @@ def event_line(kind: str, call_me: str = "", pick: Callable[[List[str]], str] = 
 def event_due(kind: str, last: Dict[str, float], now: float) -> bool:
     """Has this kind of line waited out its cooldown? Pure."""
     return now - last.get(kind, 0.0) >= EVENT_COOLDOWN_S.get(kind, 600)
+
+
+def trip_bucket(away_s: float, trips_today: int = 1) -> str:
+    """How the trip you just came back from feels: "quick" (under 40 min), "long" (6 h or more), "again"
+    (the third trip or more today), else "" (an ordinary trip: today's made-ahead welcome fits). Pure."""
+    if trips_today >= 3:
+        return "again"
+    if away_s <= 0:
+        return ""
+    return "quick" if away_s < 40 * 60 else "long" if away_s >= 6 * 3600 else ""
 
 
 def greet_due(last_at: float, now: float, hours: float = GREET_EVERY_HOURS) -> bool:
@@ -966,7 +982,7 @@ def weather_changed(made: Optional[dict], now: Optional[dict], step: float = WEA
 
 def briefing_key(facts: dict, day: str) -> str:
     """Identifies today's briefing by what it says about your tasks. Time of day and weather are left out, so they don't force a new one. Pure."""
-    keep = {k: facts.get(k) for k in ("name", "dueToday", "dueCount", "overdueCount", "habitsLeft", "chill")}
+    keep = {k: facts.get(k) for k in ("name", "dueToday", "dueCount", "overdueCount", "habitsLeft", "chill", "memory")}   # memory: a daytime late remark must not be replayed at night
     return hashlib.sha1(json.dumps([day, keep], sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -1306,6 +1322,8 @@ class Speaker:
         self.links: dict = {"soundbar": {"known": False, "paired": False, "connected": False, "audio": False, "name": ""}, "phoneAudio": False}
         self.music = None            # spotify.connect, set by spotify.run(): paused while Sage speaks
         self.we_connected = False
+        self._day_at = 0.0                      # when Day Sense was last brought up to date
+        self._goodbye_for_absence = False       # the goodbye was said early (life_mode on_leaving) for the absence now running
         self.away_since: Optional[float] = None
         self._pass: Optional[asyncio.subprocess.Process] = None
         self._pass_next = 0.0
@@ -1637,7 +1655,7 @@ class Speaker:
             job = await self.queue.get()
             if job["kind"] == "event" and (time.time() - job.get("at", 0) > EVENT_STALE_S or not self.queue.empty()):
                 continue    # late, or something more important is waiting
-            if job["kind"] in HOLD_KINDS and self.holding():
+            if job["kind"] not in CALL_EXEMPT_KINDS and self.holding():
                 self._hold(job)
                 continue
             try:
@@ -1840,7 +1858,7 @@ class Speaker:
         except Exception:
             pass
         facts = greeting_facts(now, due, overdue, chill, None, [h for h in habits_left if h], settings["callMe"])
-        facts["memory"] = self._memory(settings["callMe"])
+        facts["memory"] = self._memory(settings["callMe"], late_ok=True)
         if is_birthday(settings, now):
             facts["birthday"] = True
         return facts
@@ -1884,7 +1902,7 @@ class Speaker:
             log.info("Herald standing failed: %s", e)
             return {}
 
-    async def _fresh(self, kind: str, settings: dict) -> str:
+    async def _fresh(self, kind: str, settings: dict, trip: str = "") -> str:
         """A brand-new welcome or goodbye line, every time: Groq writes it in the
         butler voice, told what was said lately so it never repeats; without Groq,
         a curated line that wasn't used recently."""
@@ -1900,6 +1918,8 @@ class Speaker:
             elif memory:
                 self._memory_at = time.time()
             facts = {"partOfDay": part_of_day(now.hour), "weekday": now.strftime("%A"), "name": call_me, "avoid": recent, "memory": memory}
+            if trip:
+                facts["trip"] = trip                      # quick | long | again: how this return differs from an ordinary one
             prompt = DAILY_PROMPTS[kind]
             if birthday and kind == "welcome":
                 facts["birthday"] = True
@@ -1931,12 +1951,14 @@ class Speaker:
         if cache_ok(cache):
             self._ready[kind] = (text, cache, time.time(), made_part, settings_fp(settings), mood)
 
-    async def _say_daily(self, kind: str) -> None:
+    async def _say_daily(self, kind: str, trip: str = "") -> None:
         """Say a new welcome or goodbye: the one made ahead if it's still fresh
         (and the settings haven't changed), else write one now. Then make the next."""
         settings = get_settings()
         ready = self._ready.get(kind)      # kept: the same stored line plays every time
-        if ready and self._ready_ok_tuple(ready):
+        if trip:                           # an unusual return gets a line written for it (the made-ahead one stays for the next ordinary one)
+            await self.say(await self._fresh(kind, settings, trip), kind)
+        elif ready and self._ready_ok_tuple(ready):
             await self.say(ready[0], kind, ready[1])
         else:
             self._ready.pop(kind, None)
@@ -1954,7 +1976,8 @@ class Speaker:
         soft bedtime. `kind` and `who` of a held line are only counted for the catch-up line, never its words.
         A call gets through when the same caller rings twice within 3 minutes (`vetted`: already decided)."""
         now = self.now()
-        if clock and in_quiet(now, settings["quietStart"], settings["quietEnd"]):
+        if clock and in_quiet(now, settings["quietStart"], settings["quietEnd"]) \
+                and not (settings.get("daySense", True) and day_rhythm.learned(now)):      # once Day Sense knows your nights, the fixed hours let go
             return True
         state = herald_quiet.load()
         call = kind in CALL_KINDS
@@ -1965,9 +1988,61 @@ class Speaker:
             self._call_seen = {k: t for k, t in self._call_seen.items() if at - t <= herald_quiet.REPEAT_CALL_S}
             self._call_seen[key] = at
         held = herald_quiet.silences(state, bool(settings.get("learnBedtime", True)) and herald_quiet.soft_now(herald_quiet.load_beds(), now), call, repeat)
+        if not held and clock and settings.get("daySense", True) and not (call and repeat) and self.day_view()["state"] == "asleep":
+            held = True                                   # Day Sense: you are asleep (your own clock, no fixed bedtime)
         if held and kind and kind != "digest":
             herald_quiet.change(herald_quiet.hold, kind, who)
         return held
+
+    def day_view(self) -> dict:
+        """What Day Sense makes of the moment (day_sense.py), from the phone link and your own quiet state."""
+        now = self.now()
+        home = bool(self.phone and self.phone.available and self.phone.home)
+        try:
+            import life_mode
+            home = home or (life_mode._watch is not None and life_mode._watch.gone_at is not None)   # inside the leave hold: maybe a flap, still home
+        except Exception:
+            pass
+        day_sense.sync_home(home)
+        before = day_sense.view()["state"]
+        nights = day_rhythm.load()
+        view = day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=herald_quiet.load().get("mode") == "sleep",
+                                  window=day_rhythm.window(nights, now))
+        after = view["state"]
+        if after != before:
+            try:                                          # what you do every night teaches the next one
+                if after == "asleep":
+                    went = datetime.datetime.fromtimestamp(day_sense.last_activity or now.timestamp(), now.tzinfo)
+                    day_rhythm.save(day_rhythm.record_sleep(nights, went))
+                elif before == "asleep" and after in ("waking", "active"):     # not "out": a phone that dies at night is no wake-up
+                    woke = datetime.datetime.fromtimestamp(day_sense.last_activity or now.timestamp(), now.tzinfo)
+                    day_rhythm.save(day_rhythm.record_wake(nights, woke))
+            except Exception as e:
+                log.info("Day Sense learning failed: %s", e)
+        return {**view, "learned": day_rhythm.label(nights, now), "nights": len(nights)}
+
+    def day_wrong(self) -> dict:
+        """"That's wrong": you are awake. The state ends now, and a night it wrongly called sleep is forgotten, not learned."""
+        now = self.now()
+        if day_sense.view()["state"] == "asleep":
+            night = day_rhythm.night_of(now).isoformat()
+            day_rhythm.save([n for n in day_rhythm.load() if n["night"] != night])
+        day_sense.focus(False)
+        self._quiet_event(herald_quiet.wake)              # a "good night" sleep mode ends too
+        day_sense.activity()
+        return self.day_view()
+
+    def hush(self, minutes: int = 20) -> None:
+        """Something that isn't a ringing call (a call you dialled, a meeting on the PC): hold lines for a while."""
+        def apply() -> None:
+            self._call_until = time.time() + max(1, min(120, minutes)) * 60
+            day_sense.call(self._call_until)
+        if self.loop:
+            self.loop.call_soon_threadsafe(apply)
+
+    def hush_off(self) -> None:
+        if self.loop:
+            asyncio.run_coroutine_threadsafe(self.call_over("asked"), self.loop)
 
     def _quiet_changed(self) -> None:
         if self.loop:
@@ -2005,6 +2080,7 @@ class Speaker:
 
     def on_alarm_ring(self) -> None:
         """desk calls this as a LUMO alarm starts ringing: the night is over."""
+        day_sense.activity()
         try:
             herald_quiet.change(herald_quiet.on_ring, self.now().timestamp())
         except Exception as e:
@@ -2053,7 +2129,7 @@ class Speaker:
 
     async def deliver_catchup(self, settings: dict) -> None:
         """One short line for what was held. Not while away, or inside the clock's quiet hours (it waits)."""
-        if not (self.phone and self.phone.available and self.phone.home) or self._quiet(settings):
+        if not (self.phone and self.phone.available and self.phone.home) or self.holding() or self._quiet(settings):
             return
         lines: List[str] = []
 
@@ -2066,12 +2142,24 @@ class Speaker:
             self._note("catch-up", "announced")
             await self.say(lines[0], "catchup")
 
+    def _trips_today(self) -> int:
+        """How many trips you have come back from today, this one included."""
+        try:
+            now = self.now()
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+            j = herald_journal.load()
+            return sum(1 for t in j.get("trips", []) if (t.get("in") or 0) >= start) + (1 if herald_journal.is_out(j) else 0)
+        except Exception:
+            return 1
+
     def on_arrival(self, away_s: float = 0.0) -> None:
         """life_mode calls this (from a worker thread) whenever the phone comes back.
         Away for a long while (briefAfterHours): the day's task briefing (kept
         while your tasks are unchanged). Any other return: today's kept "welcome back"."""
         settings = get_settings()
         self._quiet_event(herald_quiet.on_arrival)       # leave, then back: a "keep quiet" is over
+        self._goodbye_for_absence = False
+        day_sense.arrived()
         event = f"you're back after {int(away_s // 60)} min {int(away_s % 60)} s"
         if not self.loop:
             return self._note(event, "silent", "Sage's speaker isn't running yet")
@@ -2090,15 +2178,16 @@ class Speaker:
         if now - self._last_welcome_at < HERALD_GAP_S:
             return self._note(event, "silent", f"a greeting was said under {int(HERALD_GAP_S)} s ago")
         if now - self._last_goodbye_at < FLAP_S:
-            return self._note(event, "silent", "you left under two minutes ago: the phone link flapped")
+            return self._note(event, "silent", "you left under four minutes ago: the phone link flapped")
         if brief_due(away_s, float(settings.get("lastGreetAt") or 0), now, float(settings["briefAfterHours"])):
             self._last_welcome_at = now
             self._note(event, "briefing")
             asyncio.run_coroutine_threadsafe(self.greet(), self.loop)
         else:
             self._last_welcome_at = now
-            self._note(event, "welcome back")
-            asyncio.run_coroutine_threadsafe(self._say_daily("welcome"), self.loop)
+            trip = trip_bucket(away_s, self._trips_today())
+            self._note(event, "welcome back" + (f" ({trip} trip)" if trip else ""))
+            asyncio.run_coroutine_threadsafe(self._say_daily("welcome", trip), self.loop)
 
     def on_back_online(self, outage: dict) -> bool:
         """Called once after Sage comes back from an update, restart, reboot,
@@ -2372,6 +2461,7 @@ class Speaker:
 
     def on_phone_battery(self, level: int) -> None:
         """phone_link calls this every few minutes with the phone's battery %."""
+        day_sense.battery(level)
         stage, self._battery_warned = battery_next(level, self._battery_warned)
         if not stage:
             return
@@ -2431,32 +2521,65 @@ class Speaker:
         await self.say(text, "command")
         return text
 
+    def on_leaving(self) -> None:
+        """life_mode calls this soon after the phone has gone (EARLY_GOODBYE_S), well before the full leave hold,
+        so the goodbye is said while you are still near the room. A flap that comes back inside the hold costs one goodbye, not a trip."""
+        if self._said_goodbye_lately():
+            return self._note("you're leaving", "silent", "the goodbye was already said")
+        self._goodbye_for_absence = self._goodbye("you're leaving")
+
+    def on_flap_back(self) -> None:
+        """The phone came back inside the leave hold after an early goodbye: you never left, so the next real leave says goodbye again."""
+        self._goodbye_for_absence = False
+
     def on_leave(self) -> None:
-        """life_mode calls this when the phone has left: today's cached goodbye."""
-        settings = get_settings()
+        """life_mode calls this when the phone has left for good (after the hold): the quiet states end; the goodbye
+        is said here only if on_leaving did not already say it for this absence."""
+        was = day_sense.view()["state"]
         self._quiet_event(herald_quiet.on_leave)         # sleep ends; a "keep quiet" ends when you are back
-        event = "you left"
+        day_sense.left()
+        if was == "asleep":
+            return self._note("you left", "silent", "Day Sense had you asleep: the phone likely died or lost Bluetooth")
+        if self._said_goodbye_lately():
+            return self._note("you left", "silent", "the goodbye was already said as you went")
+        self._goodbye_for_absence = self._goodbye("you left")
+
+    def _said_goodbye_lately(self) -> bool:
+        """A goodbye was said for the absence now running (early, or by the Leave button): not twice. Forgotten after 10 minutes."""
+        return self._goodbye_for_absence and time.time() - self._last_goodbye_at < 600
+
+    def _goodbye(self, event: str) -> bool:
+        """Say today's cached goodbye (and the weather heads-up). True when it was queued."""
+        settings = get_settings()
         if not self.loop:
-            return self._note(event, "silent", "Sage's speaker isn't running yet")
+            self._note(event, "silent", "Sage's speaker isn't running yet")
+            return False
         if not settings["goodbye"]:
-            return self._note(event, "silent", "'Say goodbye' is off")
+            self._note(event, "silent", "'Say goodbye' is off")
+            return False
         battery = getattr(self.phone, "battery", None)
         if isinstance(battery, int) and battery <= BATTERY_DYING:
-            return self._note(event, "silent", "your phone's battery was nearly empty, so it may just have died")
+            self._note(event, "silent", "your phone's battery was nearly empty, so it may just have died")
+            return False
         if not has_output(settings):
-            return self._note(event, "silent", "no sound card or soundbar to play on")
+            self._note(event, "silent", "no sound card or soundbar to play on")
+            return False
         if self._quiet(settings):
-            return self._note(event, "silent", "quiet hours")
+            self._note(event, "silent", "quiet hours")
+            return False
         now = time.time()
         if now - self._last_goodbye_at < HERALD_GAP_S:
-            return self._note(event, "silent", f"another goodbye was said under {int(HERALD_GAP_S)} s ago")
+            self._note(event, "silent", f"another goodbye was said under {int(HERALD_GAP_S)} s ago")
+            return False
         if now - self._last_welcome_at < FLAP_S:
-            return self._note(event, "silent", "you were welcomed under two minutes ago: the phone link flapped")
+            self._note(event, "silent", "you were welcomed under four minutes ago: the phone link flapped")
+            return False
         self._last_goodbye_at = now
         self._note(event, "goodbye")
         asyncio.run_coroutine_threadsafe(self._say_daily("goodbye"), self.loop)
         if settings.get("headsUp", True):
             asyncio.run_coroutine_threadsafe(self._heads_up(), self.loop)
+        return True
 
     def _ready_ok(self, kind: str) -> bool:
         """The line made ahead is still usable: its file is there, the voice settings
@@ -2587,6 +2710,7 @@ class Speaker:
             if event == "ringing":
                 self._call_uids.add(uid)
                 self._call_until = time.time() + int(get_settings().get("callHoldMinutes", 5)) * 60
+                day_sense.call(self._call_until)
             elif event == "ringing_stopped":
                 self._call_uids.discard(uid)      # answered or not: the hold runs on until it times out or you press Call's over
             elif event == "missed":
@@ -2597,6 +2721,7 @@ class Speaker:
     async def call_over(self, why: str = "asked") -> None:
         """The call is done (the Call's over button, a missed call, or the hold timing out): say what waited, as one line."""
         was = bool(self._call_uids) or self._call_until > 0
+        day_sense.call(0.0)
         self._call_uids, self._call_until = set(), 0.0
         held, self._held = self._held, []
         if not was:
@@ -2682,13 +2807,19 @@ class Speaker:
 
     # --- Wind-down ---
 
-    def _memory(self, call_me: str) -> str:
-        """A short remark on a pattern (late returns this week, a run of days closing tasks), or "". Needs the journal and the done list."""
+    def _memory(self, call_me: str, late_ok: bool = False) -> str:
+        """A short remark on a pattern (late returns this week, a run of days closing tasks), or "". Needs the journal and the done list.
+        The late remark is said at most once a week, by day, and only where `late_ok` (the briefing): never on arrival, never at night."""
         try:
             import notifier
             tz = notifier._tz(notifier.get_prefs())
             now = datetime.datetime.now(tz)
             late = herald_journal.late_returns(herald_journal.load(), tz, now.timestamp())
+            said = float(herald_quiet._read(LATE_SAID_KEY, 0.0) or 0.0)
+            if not (late_ok and 9 <= now.hour < 20 and now.timestamp() - said >= 7 * 86400):
+                late = 0
+            elif late >= 3:
+                herald_quiet._write(LATE_SAID_KEY, now.timestamp())
             since = (now - datetime.timedelta(days=14)).date().isoformat()
             days = {str(i.get("completedAt") or "")[:10] for i in notifier.completed_since(since)}
             return herald_journal.memory_remark(late, herald_journal.closed_streak(days, now.date()), call_me)
@@ -2813,6 +2944,9 @@ class Speaker:
             try:
                 await self.wifi_guard()
                 await self.quiet_tick()
+                if time.time() - self._day_at >= 60:      # keep Day Sense current, so sleep and wake are learned at the right time
+                    self._day_at = time.time()
+                    await asyncio.to_thread(self.day_view)
                 if has_output(get_settings()):
                     await self.tick()
                     if self._call_until and time.time() >= self._call_until:

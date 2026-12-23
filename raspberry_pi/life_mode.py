@@ -37,6 +37,7 @@ HELD_KEEP = 50
 REJOIN_MIN_S = float(os.getenv("SAGE_REJOIN_MIN_SECONDS", "10"))   # any return after this long gets a spoken welcome back
 AWAY_MINUTES = int(os.getenv("SAGE_ARRIVAL_AWAY_MINUTES", "15"))
 LEAVE_HOLD_S = float(os.getenv("SAGE_LEAVE_HOLD_SECONDS", "180"))   # a Bluetooth drop shorter than this is a flap, not you leaving
+EARLY_GOODBYE_S = float(os.getenv("SAGE_EARLY_GOODBYE_SECONDS", "15"))   # ...but the goodbye itself is said this soon after the phone is gone, not after the full hold
 
 DEFAULTS: Dict[str, Any] = {
     "auto": True,          # follow home/away
@@ -56,6 +57,8 @@ presence: Callable[[], Tuple[bool, bool]] = lambda: (False, False)
 on_arrival: Optional[Callable[[float], None]] = None
 # Called (from a worker thread) when the phone leaves, e.g. the soundbar goodbye.
 on_leave: Optional[Callable[[], None]] = None
+on_leaving: Optional[Callable[[], None]] = None         # the phone has been gone EARLY_GOODBYE_S: say the goodbye now, the trip is only counted after the full hold
+on_flap_back: Optional[Callable[[], None]] = None       # ...and the phone came back inside the hold: it was a flap, the next real leave gets its goodbye
 on_return: Optional[Callable[[float], None]] = None     # the phone is back, however short the trip (the presence journal)
 
 
@@ -271,8 +274,12 @@ def record_arrival(now: Optional[float] = None) -> dict:
 class ArrivalWatch:
     """Notices the phone coming back after at least `away_minutes` out."""
 
-    def __init__(self, away_minutes: float = AWAY_MINUTES, leave_hold_s: float = 0.0):
+    def __init__(self, away_minutes: float = AWAY_MINUTES, leave_hold_s: float = 0.0, early_hold_s: float = 0.0):
         self.away_minutes = away_minutes
+        self.early_hold_s = early_hold_s   # inside the hold, this long gone = "leaving" (the goodbye), once per absence
+        self.leaving = False               # True for the reading where that happens
+        self.flap_back = False             # True for the reading where the phone is back inside the hold after a goodbye was said
+        self._early_done = False
         self.leave_hold_s = leave_hold_s   # the phone must stay gone this long before it counts as left
         self.gone_at: Optional[float] = None    # when the phone was first lost, while we wait out the hold
         self.gone_seen = 0.0
@@ -288,15 +295,21 @@ class ArrivalWatch:
         at_home = bool(known and home)
         arrived = False
         self.just_left = False
+        self.leaving = False
+        self.flap_back = False
         self.rejoined = False
         self.returned = False
         if at_home:
+            self.flap_back = self.gone_at is not None and self._early_done
             self.gone_at = None
+            self._early_done = False
         if self.was_home is not None:
             if self.was_home and not at_home:
                 if self.gone_at is None:
                     self.gone_at, self.gone_seen = now, last_seen or now
                 if now - self.gone_at < self.leave_hold_s:
+                    if self.early_hold_s and not self._early_done and now - self.gone_at >= self.early_hold_s:
+                        self._early_done = self.leaving = True
                     return False        # maybe a flap: keep counting as home until the hold is up
                 self.left_at = self.gone_seen
                 self.just_left = True
@@ -321,12 +334,22 @@ async def run(broadcast: Broadcast, every: float = 3.0) -> None:
     pick on another device)."""
     last: Optional[dict] = None
     global _watch
-    watch = _watch = ArrivalWatch(leave_hold_s=LEAVE_HOLD_S)
+    watch = _watch = ArrivalWatch(leave_hold_s=LEAVE_HOLD_S, early_hold_s=EARLY_GOODBYE_S)
     while True:
         system_health.beat(max(every, 1))
         try:
             known, home = presence()
             arrived = watch.update(known, home, time.time(), last_seen())
+            if watch.leaving and on_leaving:
+                try:
+                    await asyncio.to_thread(on_leaving)
+                except Exception as e:
+                    print(f"Leaving hook failed: {e}")
+            if watch.flap_back and on_flap_back:
+                try:
+                    await asyncio.to_thread(on_flap_back)
+                except Exception as e:
+                    print(f"Flap-back hook failed: {e}")
             if watch.just_left and on_leave:
                 try:
                     await asyncio.to_thread(on_leave)
