@@ -61,6 +61,7 @@ from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 import brain
 import herald_quiet
 from day_sense import day_sense
+import day_rhythm
 import brain_notice
 import brain_worth
 import herald_extras
@@ -775,7 +776,9 @@ never say "now", "just now" or an hour. 12 to 28 words, one or two sentences. ""
 
 DAILY_PROMPTS = {
     "welcome": HONEST_PERSONA + """Write the short line spoken aloud when the person comes back home: \
-a plain welcome for the part of day, nothing more. NEVER give a progress report: no counts of tasks \
+a plain welcome for the part of day, nothing more. If "trip" is given, let the words fit it \
+without stating any time: "quick" a short errand, "long" a long absence, "again" yet another return \
+today (then keep it to 4 words). NEVER give a progress report: no counts of tasks \
 closed, due or overdue, no habits, no verdict on how the day went (the full briefing does that, not you). \
 At most a few dry words of character, and "memory" may be alluded to once, lightly, in words. Never state \
 a clock time or a date. Every line must sound new: never reuse the wording, opening or joke of any line \
@@ -807,6 +810,7 @@ WEATHER_STEP_C = 1.0          # the weather counts as changed from this many deg
 CALL_EXEMPT_KINDS = ("command", "replay", "test")   # you asked for it, the call's own recap, a test: these speak during a call; every other line waits
 CALL_HOLD_S = 5 * 60                            # default; the "callHoldMinutes" setting wins. An answered call holds lines at most this long (the phone never says it ended)
 RECAP_WAIT_S = 25                               # after you're back, how long the phone gets to hand over what you missed
+LATE_SAID_KEY = "heraldLateSaid"   # when the late-returns remark was last made (epoch s): once a week at most
 MEMORY_EVERY_S = 6 * 3600     # a memory remark is offered to a welcome/goodbye at most this often
 FLAP_S = 120.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
 WIND_QUIET_S = 2 * 3600       # no evening wind-down this soon after a welcome, briefing or recap: it would repeat the progress report
@@ -882,6 +886,16 @@ def event_line(kind: str, call_me: str = "", pick: Callable[[List[str]], str] = 
 def event_due(kind: str, last: Dict[str, float], now: float) -> bool:
     """Has this kind of line waited out its cooldown? Pure."""
     return now - last.get(kind, 0.0) >= EVENT_COOLDOWN_S.get(kind, 600)
+
+
+def trip_bucket(away_s: float, trips_today: int = 1) -> str:
+    """How the trip you just came back from feels: "quick" (under 40 min), "long" (6 h or more), "again"
+    (the third trip or more today), else "" (an ordinary trip: today's made-ahead welcome fits). Pure."""
+    if trips_today >= 3:
+        return "again"
+    if away_s <= 0:
+        return ""
+    return "quick" if away_s < 40 * 60 else "long" if away_s >= 6 * 3600 else ""
 
 
 def greet_due(last_at: float, now: float, hours: float = GREET_EVERY_HOURS) -> bool:
@@ -1842,7 +1856,7 @@ class Speaker:
         except Exception:
             pass
         facts = greeting_facts(now, due, overdue, chill, None, [h for h in habits_left if h], settings["callMe"])
-        facts["memory"] = self._memory(settings["callMe"])
+        facts["memory"] = self._memory(settings["callMe"], late_ok=True)
         if is_birthday(settings, now):
             facts["birthday"] = True
         return facts
@@ -1886,7 +1900,7 @@ class Speaker:
             log.info("Herald standing failed: %s", e)
             return {}
 
-    async def _fresh(self, kind: str, settings: dict) -> str:
+    async def _fresh(self, kind: str, settings: dict, trip: str = "") -> str:
         """A brand-new welcome or goodbye line, every time: Groq writes it in the
         butler voice, told what was said lately so it never repeats; without Groq,
         a curated line that wasn't used recently."""
@@ -1902,6 +1916,8 @@ class Speaker:
             elif memory:
                 self._memory_at = time.time()
             facts = {"partOfDay": part_of_day(now.hour), "weekday": now.strftime("%A"), "name": call_me, "avoid": recent, "memory": memory}
+            if trip:
+                facts["trip"] = trip                      # quick | long | again: how this return differs from an ordinary one
             prompt = DAILY_PROMPTS[kind]
             if birthday and kind == "welcome":
                 facts["birthday"] = True
@@ -1933,12 +1949,14 @@ class Speaker:
         if cache_ok(cache):
             self._ready[kind] = (text, cache, time.time(), made_part, settings_fp(settings), mood)
 
-    async def _say_daily(self, kind: str) -> None:
+    async def _say_daily(self, kind: str, trip: str = "") -> None:
         """Say a new welcome or goodbye: the one made ahead if it's still fresh
         (and the settings haven't changed), else write one now. Then make the next."""
         settings = get_settings()
         ready = self._ready.get(kind)      # kept: the same stored line plays every time
-        if ready and self._ready_ok_tuple(ready):
+        if trip:                           # an unusual return gets a line written for it (the made-ahead one stays for the next ordinary one)
+            await self.say(await self._fresh(kind, settings, trip), kind)
+        elif ready and self._ready_ok_tuple(ready):
             await self.say(ready[0], kind, ready[1])
         else:
             self._ready.pop(kind, None)
@@ -1956,7 +1974,8 @@ class Speaker:
         soft bedtime. `kind` and `who` of a held line are only counted for the catch-up line, never its words.
         A call gets through when the same caller rings twice within 3 minutes (`vetted`: already decided)."""
         now = self.now()
-        if clock and in_quiet(now, settings["quietStart"], settings["quietEnd"]):
+        if clock and in_quiet(now, settings["quietStart"], settings["quietEnd"]) \
+                and not (settings.get("daySense", True) and day_rhythm.learned(now)):      # once Day Sense knows your nights, the fixed hours let go
             return True
         state = herald_quiet.load()
         call = kind in CALL_KINDS
@@ -1977,7 +1996,21 @@ class Speaker:
         """What Day Sense makes of the moment (day_sense.py), from the phone link and your own quiet state."""
         now = self.now()
         day_sense.sync_home(bool(self.phone and self.phone.available and self.phone.home))
-        return day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=herald_quiet.load().get("mode") == "sleep")
+        before = day_sense.view()["state"]
+        nights = day_rhythm.load()
+        view = day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=herald_quiet.load().get("mode") == "sleep",
+                                  window=day_rhythm.window(nights, now))
+        after = view["state"]
+        if after != before:
+            try:                                          # what you do every night teaches the next one
+                if after == "asleep":
+                    went = datetime.datetime.fromtimestamp(day_sense.last_activity or now.timestamp(), now.tzinfo)
+                    day_rhythm.save(day_rhythm.record_sleep(nights, went))
+                elif before == "asleep":
+                    day_rhythm.save(day_rhythm.record_wake(nights, now))
+            except Exception as e:
+                log.info("Day Sense learning failed: %s", e)
+        return {**view, "learned": day_rhythm.label(nights, now), "nights": len(nights)}
 
     def hush(self, minutes: int = 20) -> None:
         """Something that isn't a ringing call (a call you dialled, a meeting on the PC): hold lines for a while."""
@@ -2089,6 +2122,16 @@ class Speaker:
             self._note("catch-up", "announced")
             await self.say(lines[0], "catchup")
 
+    def _trips_today(self) -> int:
+        """How many trips you have come back from today, this one included."""
+        try:
+            now = self.now()
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+            j = herald_journal.load()
+            return sum(1 for t in j.get("trips", []) if (t.get("in") or 0) >= start) + (1 if herald_journal.is_out(j) else 0)
+        except Exception:
+            return 1
+
     def on_arrival(self, away_s: float = 0.0) -> None:
         """life_mode calls this (from a worker thread) whenever the phone comes back.
         Away for a long while (briefAfterHours): the day's task briefing (kept
@@ -2121,8 +2164,9 @@ class Speaker:
             asyncio.run_coroutine_threadsafe(self.greet(), self.loop)
         else:
             self._last_welcome_at = now
-            self._note(event, "welcome back")
-            asyncio.run_coroutine_threadsafe(self._say_daily("welcome"), self.loop)
+            trip = trip_bucket(away_s, self._trips_today())
+            self._note(event, "welcome back" + (f" ({trip} trip)" if trip else ""))
+            asyncio.run_coroutine_threadsafe(self._say_daily("welcome", trip), self.loop)
 
     def on_back_online(self, outage: dict) -> bool:
         """Called once after Sage comes back from an update, restart, reboot,
@@ -2710,13 +2754,19 @@ class Speaker:
 
     # --- Wind-down ---
 
-    def _memory(self, call_me: str) -> str:
-        """A short remark on a pattern (late returns this week, a run of days closing tasks), or "". Needs the journal and the done list."""
+    def _memory(self, call_me: str, late_ok: bool = False) -> str:
+        """A short remark on a pattern (late returns this week, a run of days closing tasks), or "". Needs the journal and the done list.
+        The late remark is said at most once a week, by day, and only where `late_ok` (the briefing): never on arrival, never at night."""
         try:
             import notifier
             tz = notifier._tz(notifier.get_prefs())
             now = datetime.datetime.now(tz)
             late = herald_journal.late_returns(herald_journal.load(), tz, now.timestamp())
+            said = float(herald_quiet._read(LATE_SAID_KEY, 0.0) or 0.0)
+            if not (late_ok and 9 <= now.hour < 20 and now.timestamp() - said >= 7 * 86400):
+                late = 0
+            elif late >= 3:
+                herald_quiet._write(LATE_SAID_KEY, now.timestamp())
             since = (now - datetime.timedelta(days=14)).date().isoformat()
             days = {str(i.get("completedAt") or "")[:10] for i in notifier.completed_since(since)}
             return herald_journal.memory_remark(late, herald_journal.closed_streak(days, now.date()), call_me)

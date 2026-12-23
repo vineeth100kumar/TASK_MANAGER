@@ -16,9 +16,11 @@ from typing import Any, Dict, List, Optional, Set
 KEY = "heraldJournal"
 MIN_TRIP_S = 120      # shorter than this is a blip
 KEEP_DAYS = 30
-LATE_FROM_HOUR = 23     # back at 23:00 or later ...
-LATE_UNTIL_HOUR = 4     # ... or before 04:00 counts as a late return
+LATE_FROM_HOUR = 23     # a late return is at 23:00 or later ...
+LATE_UNTIL_HOUR = 4     # ... or before 04:00 (a "night" runs 04:00 to 04:00)
 LATE_MIN_AWAY_S = 1800  # ... but only after a real absence, not a Bluetooth flap
+LATE_PAST_USUAL_MIN = 90   # late = the night's final return this far past your own usual
+LATE_MIN_NIGHTS = 14       # nothing is called late before this many nights are known
 
 _WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 _ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh"}
@@ -116,19 +118,45 @@ def report(j: dict, tz: datetime.tzinfo, now: float, days: int = 7) -> dict:
     return {"days": rows, "out": is_out(j), "since": j.get("since"), "late": late_returns(j, tz, now)}
 
 
-def late_returns(j: dict, tz: datetime.tzinfo, now: float, days: int = 7) -> int:
-    """How many nights in the last `days` you came back late after a real absence.
-    Several returns in one night count once. Pure."""
-    cutoff = now - days * 86400
-    nights = set()
+def final_returns(j: dict, tz: datetime.tzinfo) -> Dict[datetime.date, int]:
+    """night -> minutes of the LAST return of that night (past midnight = +1440), for returns between
+    18:00 and 04:00 after a real absence. Dinner, out again, back at midnight is one night. Pure."""
+    out: Dict[datetime.date, int] = {}
     for t in j.get("trips", []):
         back = t.get("in")
-        if not back or back < cutoff or back - float(t["out"]) < LATE_MIN_AWAY_S:
+        if not back or back - float(t["out"]) < LATE_MIN_AWAY_S:
             continue
         when = datetime.datetime.fromtimestamp(back, tz)
-        if when.hour >= LATE_FROM_HOUR or when.hour < LATE_UNTIL_HOUR:
-            nights.add((when - datetime.timedelta(hours=LATE_UNTIL_HOUR)).date())
-    return len(nights)
+        if when.hour >= 18 or when.hour < LATE_UNTIL_HOUR:
+            night = (when - datetime.timedelta(hours=LATE_UNTIL_HOUR)).date()
+            minutes = when.hour * 60 + when.minute + (1440 if when.hour < 12 else 0)
+            out[night] = max(out.get(night, 0), minutes)
+    return out
+
+
+def _weekend_night(night: datetime.date) -> bool:
+    return night.weekday() in (4, 5)
+
+
+def late_returns(j: dict, tz: datetime.tzinfo, now: float, days: int = 7) -> int:
+    """How many nights in the last `days` your final return was 90+ minutes after YOUR usual final return
+    for that kind of night (weeknight or Friday/Saturday) and after 23:00. Only finished nights count, and
+    nothing is late before 14 nights are known. Pure."""
+    finals = final_returns(j, tz)
+    if len(finals) < LATE_MIN_NIGHTS:
+        return 0
+    today = (datetime.datetime.fromtimestamp(now, tz) - datetime.timedelta(hours=LATE_UNTIL_HOUR)).date()
+    late = 0
+    for night, minutes in finals.items():
+        if night >= today or (today - night).days > days:
+            continue
+        same = sorted(m for n, m in finals.items() if n != night and _weekend_night(n) == _weekend_night(night))
+        if len(same) < 3:
+            same = sorted(m for n, m in finals.items() if n != night)
+        usual = same[len(same) // 2]
+        if minutes >= usual + LATE_PAST_USUAL_MIN and minutes >= LATE_FROM_HOUR * 60:
+            late += 1
+    return late
 
 
 def closed_streak(done_days: Set[str], today: datetime.date) -> int:
@@ -143,9 +171,9 @@ def closed_streak(done_days: Set[str], today: datetime.date) -> int:
 
 def memory_remark(late: int, streak: int, call_me: str = "") -> str:
     """One short remark about a pattern worth mentioning, or "". Pure.
-    Late returns win over streaks; a single late return or a short streak is not a pattern."""
+    Late returns win over streaks; it takes three late nights in a week to be a pattern, and a short streak is not one."""
     name = f", {call_me}" if call_me else ""
-    if late >= 2:
+    if late >= 3:
         ordinal = _ORDINALS.get(late, f"{late}th")
         return f"That is the {ordinal} late return this week{name}."
     if streak >= 3:
