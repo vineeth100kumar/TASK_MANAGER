@@ -2012,6 +2012,15 @@ class Speaker:
                 log.info("Day Sense learning failed: %s", e)
         return {**view, "learned": day_rhythm.label(nights, now), "nights": len(nights)}
 
+    def day_wrong(self) -> dict:
+        """"That's wrong": you are awake. The state ends now, and a night it wrongly called sleep is forgotten, not learned."""
+        now = self.now()
+        if day_sense.view()["state"] == "asleep":
+            night = day_rhythm.night_of(now).isoformat()
+            day_rhythm.save([n for n in day_rhythm.load() if n["night"] != night])
+        day_sense.activity()
+        return self.day_view()
+
     def hush(self, minutes: int = 20) -> None:
         """Something that isn't a ringing call (a call you dialled, a meeting on the PC): hold lines for a while."""
         def apply() -> None:

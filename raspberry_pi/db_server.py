@@ -2384,6 +2384,12 @@ async def day_sense_state():
     return {"success": True, **_day_sense_view()}
 
 
+@app.post("/api/day-sense/wrong")
+async def day_sense_wrong():
+    """"That's wrong, I'm awake": ends the state and keeps a wrongly guessed night out of what Sage learns."""
+    return {"success": True, **speaker.speaker.day_wrong()}
+
+
 class HushRequest(BaseModel):
     minutes: int = 20
     off: bool = False

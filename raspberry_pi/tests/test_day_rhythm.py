@@ -91,3 +91,17 @@ class FixedQuietHours(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThatsWrong(unittest.TestCase):
+    def test_a_wrongly_guessed_night_is_forgotten_and_you_are_awake(self):
+        sp = speaker.Speaker()
+        now = datetime.datetime(2026, 12, 23, 1, 30)
+        sp.now = lambda: now
+        dr.save(dr.record_sleep([], datetime.datetime(2026, 12, 22, 23, 30)))
+        with mock.patch.object(speaker.day_sense, "view", return_value={"state": "asleep"}), \
+                mock.patch.object(sp, "day_view", return_value={"state": "active"}), \
+                mock.patch.object(speaker.day_sense, "activity") as activity:
+            self.assertEqual(sp.day_wrong(), {"state": "active"})
+        self.assertEqual(dr.load(), [])
+        activity.assert_called_once()
