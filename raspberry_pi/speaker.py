@@ -141,6 +141,7 @@ DEFAULTS: Dict[str, Any] = {
     "masterVolume": 100,    # 5..100, the sound card's own volume: everything the Pi plays (voice, Spotify, chimes)
     "quietStart": "22:30",
     "quietEnd": "07:00",
+    "daySense": True,       # Herald: stay silent while Day Sense says you are asleep (no fixed hours)
     "learnBedtime": True,   # Herald: learn when you go to sleep and go soft (calls only) from 30 minutes before
     "leaveAfterMinutes": 20,  # 0 = never disconnect on leaving
     "lastGreetAt": 0,       # when the welcome-home greeting was last spoken (epoch s); not user-set
@@ -204,7 +205,7 @@ def get_settings() -> dict:
 def clean_settings(update: dict, current: Optional[dict] = None) -> dict:
     """Merge an update into the settings, refusing values that don't fit. Pure."""
     out = dict(current or DEFAULTS)
-    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes", "learnBedtime"):
+    for key in ("announceWhatsApp", "announceEmail", "announceMessages", "planAware", "announceBattery", "callBackTasks", "announceRegularsOnly", "recap", "callEtiquette", "headsUp", "greet", "goodbye", "leaveInstantly", "reminders", "phoneSpeaker", "witty", "chimes", "learnBedtime", "daySense"):
         if key in update:
             out[key] = bool(update[key])
     if not PHONE_SPEAKER_ALLOWED:
@@ -803,7 +804,7 @@ READY_MAX_AGE_S = 3 * 3600    # (no longer used: a made line is kept until somet
 BRIEF_MIN_GAP_S = 300         # the briefing is rebuilt at most this often, however often your tasks change
 WEATHER_EVERY_S = 600         # how often the weather is looked at
 WEATHER_STEP_C = 1.0          # the weather counts as changed from this many degrees, or a new sky
-HOLD_KINDS = ("notice", "reminder", "event")   # lines that wait while a call is on
+CALL_EXEMPT_KINDS = ("command", "replay", "test")   # you asked for it, the call's own recap, a test: these speak during a call; every other line waits
 CALL_HOLD_S = 5 * 60                            # default; the "callHoldMinutes" setting wins. An answered call holds lines at most this long (the phone never says it ended)
 RECAP_WAIT_S = 25                               # after you're back, how long the phone gets to hand over what you missed
 MEMORY_EVERY_S = 6 * 3600     # a memory remark is offered to a welcome/goodbye at most this often
@@ -1638,7 +1639,7 @@ class Speaker:
             job = await self.queue.get()
             if job["kind"] == "event" and (time.time() - job.get("at", 0) > EVENT_STALE_S or not self.queue.empty()):
                 continue    # late, or something more important is waiting
-            if job["kind"] in HOLD_KINDS and self.holding():
+            if job["kind"] not in CALL_EXEMPT_KINDS and self.holding():
                 self._hold(job)
                 continue
             try:
@@ -1966,9 +1967,29 @@ class Speaker:
             self._call_seen = {k: t for k, t in self._call_seen.items() if at - t <= herald_quiet.REPEAT_CALL_S}
             self._call_seen[key] = at
         held = herald_quiet.silences(state, bool(settings.get("learnBedtime", True)) and herald_quiet.soft_now(herald_quiet.load_beds(), now), call, repeat)
+        if not held and clock and settings.get("daySense", True) and not (call and repeat) and self.day_view()["state"] == "asleep":
+            held = True                                   # Day Sense: you are asleep (your own clock, no fixed bedtime)
         if held and kind and kind != "digest":
             herald_quiet.change(herald_quiet.hold, kind, who)
         return held
+
+    def day_view(self) -> dict:
+        """What Day Sense makes of the moment (day_sense.py), from the phone link and your own quiet state."""
+        now = self.now()
+        day_sense.sync_home(bool(self.phone and self.phone.available and self.phone.home))
+        return day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=herald_quiet.load().get("mode") == "sleep")
+
+    def hush(self, minutes: int = 20) -> None:
+        """Something that isn't a ringing call (a call you dialled, a meeting on the PC): hold lines for a while."""
+        def apply() -> None:
+            self._call_until = time.time() + max(1, min(120, minutes)) * 60
+            day_sense.call(self._call_until)
+        if self.loop:
+            self.loop.call_soon_threadsafe(apply)
+
+    def hush_off(self) -> None:
+        if self.loop:
+            asyncio.run_coroutine_threadsafe(self.call_over("asked"), self.loop)
 
     def _quiet_changed(self) -> None:
         if self.loop:
@@ -2006,6 +2027,7 @@ class Speaker:
 
     def on_alarm_ring(self) -> None:
         """desk calls this as a LUMO alarm starts ringing: the night is over."""
+        day_sense.activity()
         try:
             herald_quiet.change(herald_quiet.on_ring, self.now().timestamp())
         except Exception as e:
@@ -2054,7 +2076,7 @@ class Speaker:
 
     async def deliver_catchup(self, settings: dict) -> None:
         """One short line for what was held. Not while away, or inside the clock's quiet hours (it waits)."""
-        if not (self.phone and self.phone.available and self.phone.home) or self._quiet(settings):
+        if not (self.phone and self.phone.available and self.phone.home) or self.holding() or self._quiet(settings):
             return
         lines: List[str] = []
 

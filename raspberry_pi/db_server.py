@@ -2384,6 +2384,43 @@ async def day_sense_state():
     return {"success": True, **_day_sense_view()}
 
 
+class HushRequest(BaseModel):
+    minutes: int = 20
+    off: bool = False
+
+
+@app.post("/api/herald/hush")
+async def herald_hush(req: HushRequest):
+    """A call Sage can't see (one you dial, a meeting on the PC): Herald waits for `minutes`, or `off` ends it with one catch-up line."""
+    if req.off:
+        speaker.speaker.hush_off()
+    else:
+        speaker.speaker.hush(req.minutes)
+    return {"success": True}
+
+
+class PresenceHint(BaseModel):
+    kind: str
+
+
+HINTS = ("call_start", "call_end", "sleep_on", "sleep_off")
+
+
+@app.post("/api/presence/hint")
+async def presence_hint(req: PresenceHint):
+    """An iPhone Shortcut says what is going on: Phone/WhatsApp opened or closed (call), Sleep Focus on or off."""
+    kind = req.kind.strip().lower()
+    if kind not in HINTS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(HINTS)}.")
+    if kind == "call_start":
+        speaker.speaker.hush(10)
+    elif kind == "call_end":
+        speaker.speaker.hush_off()
+    else:
+        day_sense.focus(kind == "sleep_on")
+    return {"success": True, "kind": kind}
+
+
 @app.get("/api/speaker/quiet")
 async def speaker_quiet_state():
     """Normal, quiet (until when) or sleeping, plus the learned bedtime."""
@@ -3150,9 +3187,7 @@ def _reel_maker_status() -> dict:
 
 
 def _day_sense_view() -> dict:
-    now = speaker.speaker.now()
-    day_sense.sync_home(bool(phone_link.link.home))
-    return day_sense.evaluate(now.hour * 60 + now.minute, asked_sleep=speaker.herald_quiet.load().get("mode") == "sleep")
+    return speaker.speaker.day_view()
 
 
 def _claude_health() -> dict:

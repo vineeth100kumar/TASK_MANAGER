@@ -115,6 +115,8 @@ export function SpeakerCard({ devices }: { devices: BluetoothDevice[] }) {
           </div>
           <Switch on={set.learnBedtime !== false} onChange={on => save({ learnBedtime: on })} label="Learn my bedtime"
             hint="From 30 minutes before your usual bedtime Herald holds everything but calls, until you sleep or 2 hours later." />
+          <Switch on={set.daySense !== false} onChange={on => save({ daySense: on })} label="Stay quiet when Day Sense says I'm asleep"
+            hint="No fixed hours: it works out sleep from the time, how long you've been in the room, your phone charging and what you've done lately." />
         </div>
       )}
 

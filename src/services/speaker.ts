@@ -16,6 +16,7 @@ export interface SpeakerSettings {
   output?: 'auto' | 'usb' | 'bluetooth';
   usbCard?: string;
   learnBedtime?: boolean;
+  daySense?: boolean;
   learnedBedtime?: string;   // read-only: "23:15 on weeknights, 00:10 on weekends", "" before 5 nights
 }
 

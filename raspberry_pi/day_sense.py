@@ -118,6 +118,7 @@ class DaySense:
         self.home_since = 0.0
         self.last_activity = 0.0
         self.call_until = 0.0
+        self.sleep_focus = False          # Sleep Focus on, from an iPhone Shortcut
         self._battery: Optional[Tuple[float, int]] = None
         self._charging_until = 0.0
         self._state = {"state": "out", "since": 0.0}
@@ -146,6 +147,10 @@ class DaySense:
         with self._lock:
             self.home, self.home_since = False, 0.0
 
+    def focus(self, on: bool) -> None:
+        with self._lock:
+            self.sleep_focus = bool(on)
+
     def call(self, until: float) -> None:
         with self._lock:
             self.call_until = until
@@ -169,7 +174,7 @@ class DaySense:
         now = now or time.time()
         with self._lock:
             sig = Signals(now, minute, self.home, self.home_since, self.last_activity, now < self._charging_until,
-                          asked_sleep, self.call_until, window)
+                          asked_sleep or self.sleep_focus, self.call_until, window)
             new, why = decide(self._state, sig)
             if new["state"] != self._state["state"]:
                 self.changes.append({"at": int(now * 1000), "from": self._state["state"], "to": new["state"], "why": why})
