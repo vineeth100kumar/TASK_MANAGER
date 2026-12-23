@@ -263,6 +263,34 @@ class ArrivalTests(unittest.TestCase):
         self.assertFalse(w.returned)
         self.assertFalse(w.rejoined)
 
+    def test_the_goodbye_comes_early_but_the_trip_waits_for_the_hold(self):
+        w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180, early_hold_s=15)
+        w.update(True, True, 0)
+        w.update(True, False, 100, last_seen=100)
+        self.assertFalse(w.leaving)
+        w.update(True, False, 110, last_seen=100)
+        self.assertFalse(w.leaving)
+        w.update(True, False, 115, last_seen=100)          # gone 15 s: say goodbye now
+        self.assertTrue(w.leaving)
+        self.assertFalse(w.just_left)
+        w.update(True, False, 120, last_seen=100)
+        self.assertFalse(w.leaving)                         # only once
+        w.update(True, False, 285, last_seen=100)           # the full hold: the trip counts
+        self.assertTrue(w.just_left)
+        self.assertFalse(w.leaving)
+
+    def test_a_flap_back_inside_the_hold_says_goodbye_again_next_time(self):
+        w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180, early_hold_s=15)
+        w.update(True, True, 0)
+        w.update(True, False, 10, last_seen=10)
+        w.update(True, False, 30, last_seen=10)
+        self.assertTrue(w.leaving)
+        w.update(True, True, 60)                            # back: nothing was a trip
+        self.assertFalse(w.just_left)
+        w.update(True, False, 500, last_seen=500)
+        w.update(True, False, 520, last_seen=500)
+        self.assertTrue(w.leaving)
+
     def test_leaving_counts_once_the_hold_is_up(self):
         w = life_mode.ArrivalWatch(away_minutes=15, leave_hold_s=180)
         w.update(True, True, 0)

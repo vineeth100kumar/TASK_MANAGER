@@ -77,3 +77,33 @@ class Gate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EarlyGoodbye(unittest.TestCase):
+    def sp(self):
+        sp = make()
+        sp.loop = mock.Mock()
+        sp.now = lambda: __import__("datetime").datetime(2026, 12, 23, 14, 0)
+        return sp
+
+    def run_leave(self, sp, early_first=True):
+        said = []
+        settings = {**speaker.DEFAULTS, "address": "AA:BB:CC:DD:EE:FF"}
+        with mock.patch.object(speaker, "get_settings", return_value=settings), \
+                mock.patch.object(speaker, "has_output", return_value=True), \
+                mock.patch.object(speaker.asyncio, "run_coroutine_threadsafe", side_effect=lambda c, l: (c.close(), said.append(1))), \
+                mock.patch.object(sp, "_quiet", return_value=False), mock.patch.object(sp, "_quiet_event"), \
+                mock.patch.object(sp, "_say_daily", new=mock.Mock(return_value=mock.Mock(close=lambda: None))), \
+                mock.patch.object(sp, "_heads_up", new=mock.Mock(return_value=mock.Mock(close=lambda: None))):
+            if early_first:
+                sp.on_leaving()
+            sp.on_leave()
+        return len(said)
+
+    def test_goodbye_is_said_once_when_the_early_call_comes_first(self):
+        n = self.run_leave(self.sp())
+        self.assertEqual(n, 2)                    # one goodbye + one heads-up, not two of each
+
+    def test_goodbye_still_said_by_the_final_leave_if_there_was_no_early_call(self):
+        n = self.run_leave(self.sp(), early_first=False)
+        self.assertEqual(n, 2)

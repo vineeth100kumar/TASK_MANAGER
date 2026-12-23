@@ -812,7 +812,7 @@ CALL_HOLD_S = 5 * 60                            # default; the "callHoldMinutes"
 RECAP_WAIT_S = 25                               # after you're back, how long the phone gets to hand over what you missed
 LATE_SAID_KEY = "heraldLateSaid"   # when the late-returns remark was last made (epoch s): once a week at most
 MEMORY_EVERY_S = 6 * 3600     # a memory remark is offered to a welcome/goodbye at most this often
-FLAP_S = 120.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
+FLAP_S = 240.0                # a goodbye right after a welcome (or the reverse) is a flapping link, not you
 WIND_QUIET_S = 2 * 3600       # no evening wind-down this soon after a welcome, briefing or recap: it would repeat the progress report
 HERALD_GAP_S = float(os.getenv("SAGE_HERALD_GAP", "45"))   # a welcome or a goodbye is not repeated sooner than this
 
@@ -1322,6 +1322,7 @@ class Speaker:
         self.links: dict = {"soundbar": {"known": False, "paired": False, "connected": False, "audio": False, "name": ""}, "phoneAudio": False}
         self.music = None            # spotify.connect, set by spotify.run(): paused while Sage speaks
         self.we_connected = False
+        self._goodbye_for_absence = False       # the goodbye was said early (life_mode on_leaving) for the absence now running
         self.away_since: Optional[float] = None
         self._pass: Optional[asyncio.subprocess.Process] = None
         self._pass_next = 0.0
@@ -2147,6 +2148,7 @@ class Speaker:
         while your tasks are unchanged). Any other return: today's kept "welcome back"."""
         settings = get_settings()
         self._quiet_event(herald_quiet.on_arrival)       # leave, then back: a "keep quiet" is over
+        self._goodbye_for_absence = False
         day_sense.arrived()
         event = f"you're back after {int(away_s // 60)} min {int(away_s % 60)} s"
         if not self.loop:
@@ -2166,7 +2168,7 @@ class Speaker:
         if now - self._last_welcome_at < HERALD_GAP_S:
             return self._note(event, "silent", f"a greeting was said under {int(HERALD_GAP_S)} s ago")
         if now - self._last_goodbye_at < FLAP_S:
-            return self._note(event, "silent", "you left under two minutes ago: the phone link flapped")
+            return self._note(event, "silent", "you left under four minutes ago: the phone link flapped")
         if brief_due(away_s, float(settings.get("lastGreetAt") or 0), now, float(settings["briefAfterHours"])):
             self._last_welcome_at = now
             self._note(event, "briefing")
@@ -2509,33 +2511,58 @@ class Speaker:
         await self.say(text, "command")
         return text
 
+    def on_leaving(self) -> None:
+        """life_mode calls this soon after the phone has gone (EARLY_GOODBYE_S), well before the full leave hold,
+        so the goodbye is said while you are still near the room. A flap that comes back inside the hold costs one goodbye, not a trip."""
+        if self._said_goodbye_lately():
+            return self._note("you're leaving", "silent", "the goodbye was already said")
+        self._goodbye_for_absence = self._goodbye("you're leaving")
+
     def on_leave(self) -> None:
-        """life_mode calls this when the phone has left: today's cached goodbye."""
-        settings = get_settings()
+        """life_mode calls this when the phone has left for good (after the hold): the quiet states end; the goodbye
+        is said here only if on_leaving did not already say it for this absence."""
         self._quiet_event(herald_quiet.on_leave)         # sleep ends; a "keep quiet" ends when you are back
         day_sense.left()
-        event = "you left"
+        if self._said_goodbye_lately():
+            return self._note("you left", "silent", "the goodbye was already said as you went")
+        self._goodbye_for_absence = self._goodbye("you left")
+
+    def _said_goodbye_lately(self) -> bool:
+        """A goodbye was said for the absence now running (early, or by the Leave button): not twice. Forgotten after 10 minutes."""
+        return self._goodbye_for_absence and time.time() - self._last_goodbye_at < 600
+
+    def _goodbye(self, event: str) -> bool:
+        """Say today's cached goodbye (and the weather heads-up). True when it was queued."""
+        settings = get_settings()
         if not self.loop:
-            return self._note(event, "silent", "Sage's speaker isn't running yet")
+            self._note(event, "silent", "Sage's speaker isn't running yet")
+            return False
         if not settings["goodbye"]:
-            return self._note(event, "silent", "'Say goodbye' is off")
+            self._note(event, "silent", "'Say goodbye' is off")
+            return False
         battery = getattr(self.phone, "battery", None)
         if isinstance(battery, int) and battery <= BATTERY_DYING:
-            return self._note(event, "silent", "your phone's battery was nearly empty, so it may just have died")
+            self._note(event, "silent", "your phone's battery was nearly empty, so it may just have died")
+            return False
         if not has_output(settings):
-            return self._note(event, "silent", "no sound card or soundbar to play on")
+            self._note(event, "silent", "no sound card or soundbar to play on")
+            return False
         if self._quiet(settings):
-            return self._note(event, "silent", "quiet hours")
+            self._note(event, "silent", "quiet hours")
+            return False
         now = time.time()
         if now - self._last_goodbye_at < HERALD_GAP_S:
-            return self._note(event, "silent", f"another goodbye was said under {int(HERALD_GAP_S)} s ago")
+            self._note(event, "silent", f"another goodbye was said under {int(HERALD_GAP_S)} s ago")
+            return False
         if now - self._last_welcome_at < FLAP_S:
-            return self._note(event, "silent", "you were welcomed under two minutes ago: the phone link flapped")
+            self._note(event, "silent", "you were welcomed under four minutes ago: the phone link flapped")
+            return False
         self._last_goodbye_at = now
         self._note(event, "goodbye")
         asyncio.run_coroutine_threadsafe(self._say_daily("goodbye"), self.loop)
         if settings.get("headsUp", True):
             asyncio.run_coroutine_threadsafe(self._heads_up(), self.loop)
+        return True
 
     def _ready_ok(self, kind: str) -> bool:
         """The line made ahead is still usable: its file is there, the voice settings
