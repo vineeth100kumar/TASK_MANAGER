@@ -24,6 +24,8 @@ import datetime
 from pathlib import Path
 from typing import List, Optional
 
+from redact import redact
+
 LEVELS = ("debug", "info", "warn", "error")
 
 _DEFAULTS = {"enabled": True, "maxBytes": 20 * 1024 * 1024}
@@ -105,6 +107,7 @@ def update(enabled: Optional[bool] = None, max_bytes=None) -> dict:
 
 def log(level: str, source: str, msg: str) -> None:
     """Record one line. Never raises: logging must not break a request."""
+    msg = redact(str(msg))
     # Mirror to the structured registry so the /events page and the sage_registry
     # connector tool see every line too. See event_registry.py.
     try:
@@ -211,7 +214,7 @@ def read(since: str = "", level: str = "", source: str = "",
             continue
         if q and q not in entry.get("msg", "").lower():
             continue
-        out.append(entry)
+        out.append(redact(entry))
         if len(out) >= limit:
             break
     cfg = settings()
