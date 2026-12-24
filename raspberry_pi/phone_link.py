@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional
 
 import notification_log
+import notification_seen
 import presence
 import system_health
 
@@ -326,6 +327,7 @@ class PhoneLink:
         # Notifications waiting to be saved, written in batches off the event loop.
         self._log_buffer: List[dict] = []
         self._log_flushing = False
+        self._seen = notification_seen.Seen()
         self._bus = None
         self._chars: Dict[str, Any] = {}
         # Value watchers by characteristic path. They outlive a failed
@@ -428,7 +430,8 @@ class PhoneLink:
         self.notifications = deque((n for n in self.notifications if n["id"] != entry["id"]), maxlen=KEEP)
         self.notifications.append(entry)
         self._save_to_log(entry)
-        await self._emit({"type": "PHONE_NOTIFICATION", "notification": entry})
+        if not entry["preExisting"]:    # an old one is kept (list, log, recap) but gives no card or light
+            await self._emit({"type": "PHONE_NOTIFICATION", "notification": entry})
 
     async def remove_notification(self, notification_id: str, from_phone: bool = False) -> None:
         before = len(self.notifications)
@@ -1226,7 +1229,11 @@ class PhoneLink:
             if waiting:
                 waiting.set()
             self.say("ancs-detail", f"ANCS details: uid={attrs.get('uid')} app={attrs.get('appId', '')[:40]}")
-            await self.add_notification({**note, **attrs})
+            item = {**note, **attrs}
+            # A notification the phone is repeating after a reconnect is old, flagged or not.
+            if self._seen.is_resend(item, self._subscribed_at):
+                item["preExisting"] = True
+            await self.add_notification(item)
             if on_phone_notification and self.notifications:
                 try:
                     on_phone_notification(dict(self.notifications[-1]))
