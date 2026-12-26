@@ -32,7 +32,7 @@ data up to Google Apps Script. Install and run it with `deploy/install_pi.sh`
 | `SAGE_PUBLIC_URL` | found automatically | The public link Settings shows. Normally found on its own (named tunnel, quick tunnel or Tailscale Funnel); set it only to override. |
 | `SAGE_DROP_BASE_URL` | the public link above | The address Drop's share links start with, if it should differ from the public link. |
 | `SAGE_DROP_DIR` | `drops/` next to the database | Where Drop keeps the shared files. |
-| `SAGE_DROP_MAX_MB` | `200` | The biggest drop (a .zip counts by what it unpacks to). |
+| `SAGE_DROP_MAX_MB` | `500` | The biggest drop (a .zip counts by what it unpacks to). |
 
 ### Backups
 
