@@ -76,7 +76,7 @@ import system_health
 
 DB_PATH = "sage_sync.db"
 DROP_DIR = Path(os.getenv("SAGE_DROP_DIR", "") or "drops")
-MAX_MB = int(os.getenv("SAGE_DROP_MAX_MB", "50"))
+MAX_MB = int(os.getenv("SAGE_DROP_MAX_MB", "200"))
 MAX_BYTES = MAX_MB * 1024 * 1024
 MAX_FILES = 1000
 MAX_ACTIVE = 50

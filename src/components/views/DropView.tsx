@@ -26,7 +26,7 @@ export function DropView() {
   const { showToast } = useToast();
   const [drops, setDrops] = useState<Drop[] | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  const [maxMb, setMaxMb] = useState(50);
+  const [maxMb, setMaxMb] = useState(200);
   const [error, setError] = useState('');
   const [hours, setHoursState] = useState<number>(() => {
     try { return Number(localStorage.getItem(HOURS_KEY)) || DEFAULT_HOURS; } catch { return DEFAULT_HOURS; }
