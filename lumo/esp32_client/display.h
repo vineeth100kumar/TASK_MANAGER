@@ -109,6 +109,7 @@ void displayInit();
 void backlightInit(uint8_t level);          // attach PWM, start at `level` (no fade)
 void backlightSet(uint8_t level, bool immediate = false);  // new target brightness
 void backlightTick();                       // ease toward the target; call each loop
+void backlightApply(const LumoState& s);     // the day, night or sunrise level (2.25); call each loop
 void backlightWake(uint8_t level);          // a short blocking fade-in at boot
 void displayDrawScreen(ScreenMode mode, const LumoState& s, bool forceFullRedraw);
 void displayClockTick(const LumoState& s);
@@ -128,5 +129,8 @@ void displayRollbackScreen(const char* why);
 bool displayPanelAnswers();
 void drawProgressBar(int x, int y, int w, int h, float pct, uint16_t fillColor, uint16_t bgColor);
 void onNewArt(const uint8_t* data, size_t len);
+// Before a picture's strips: its caption, and whether it is already laid out
+// for this case window (2.25), so it is drawn as it is, not squeezed.
+void memoryMeta(const char* caption, bool placed);
 void onNewMemoryStrip(const uint8_t* data, size_t len);
 void onDepthStrip(const uint8_t* data, size_t len);      // the depth face's picture, from the Pi

@@ -4,7 +4,7 @@
 import { Select } from '../common/Select';
 import { useState } from 'react';
 import { Activity, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Cpu, Download, Gauge, KeyRound, Lock, MapPin, Pin, Power, Radio, RefreshCw, RotateCcw, Wifi } from 'lucide-react';
-import { LumoLink, LumoPerf, LumoSettings, LumoSettingsUpdate, LumoStatus, LumoUpdates, lumoApi } from '../../services/lumo';
+import { LumoLink, LumoPerf, LumoSettings, LumoSettingsUpdate, LumoStatus, LumoUpdates, TASK_ACTION_LABELS, compareVersions, lumoApi } from '../../services/lumo';
 import { useToast } from '../../context/ToastContext';
 import { Panel, Row, Toggle, btnQuiet, selectCls } from './parts';
 
@@ -147,6 +147,11 @@ export function DeviceTab({ status, updates, settings, save, onChange }: {
     </button>
   );
 
+  // The Today screen's own buttons (firmware 2.25), as the Pi has them mapped.
+  const taskKeys = ([['LEFT', 'Left'], ['RIGHT', 'Right'], ['OK', 'OK'], ['HOLD_OK', 'Hold OK']] as const)
+    .map(([key, name]) => [name, TASK_ACTION_LABELS[settings?.buttons.map.TASKS?.[key] ?? '']] as const)
+    .filter(([, label]) => label);
+
   const w = status?.wifi || {};
   const signal = bars(w.rssi);
 
@@ -245,6 +250,20 @@ export function DeviceTab({ status, updates, settings, save, onChange }: {
           <button onClick={() => press('HOLD_OK')} disabled={!connected} className={`${btnQuiet} !text-[12px] !py-1.5 mt-1`}>Hold OK</button>
         </div>
         <p className="text-[12px] text-gray-400 text-center">Showing: {status?.state?.screen ? status.state.screen.charAt(0) + status.state.screen.slice(1).toLowerCase() : '—'}</p>
+        {taskKeys.length > 0 && (
+          <div className="space-y-1.5 border-t border-black/5 dark:border-white/5 pt-3">
+            <div className="text-[13px] font-medium text-gray-500">On the Today screen</div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+              {taskKeys.map(([name, label]) => (
+                <div key={name} className="flex justify-between gap-2">
+                  <dt className="text-gray-500 dark:text-gray-400">{name}</dt>
+                  <dd className="font-semibold text-gray-900 dark:text-white">{label}</dd>
+                </div>
+              ))}
+            </dl>
+            {connected && compareVersions(status?.firmware ?? null, '2.25.0') < 0 && <p className="text-[12px] text-amber-700 dark:text-amber-400">These need LUMO firmware 2.25.</p>}
+          </div>
+        )}
       </Panel>
 
       <Panel icon={<Lock size={16} className="text-gray-500" />} title="Buttons and pairing">

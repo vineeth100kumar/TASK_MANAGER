@@ -1,14 +1,12 @@
 #include <Arduino.h>
 #include <math.h>
 #include "faces.h"
+#include "screens.h"
 #include "display.h"
 #include "aa_text.h"
 #include "aa_fonts.h"
 #include "anim.h"
-
-// The faces were designed for the 320x216 window the case shows; VY() maps a
-// row of that design into the visible band (VIS_T..VIS_B).
-static inline int VY(int y) { return VIS_T + (y * VIS_H + 108) / 216; }
+#include "draw.h"
 
 // The clock faces draw on the card (display.h, fitCard): the window's rows
 // and full width, or with the Even Frame on, a smaller card inside a black
@@ -27,19 +25,23 @@ static bool detailsDirty  = false;   // the column is free again: draw it
 static bool islandDirty   = false;   // a face drew over the island: paint it again
 static float faceK        = 1.0f;    // the face's brightness, for the island's colours
 static void islandReset();
+void faceIslandShape(AASurface& sf);        // also painted by faces_horizon.cpp
+void horizonPaint(AASurface& sf, const void*);   // faces_horizon.cpp
 
 // The depth face draws as Monolith until the Pi's picture arrives.
-bool faceIsPremium(ClockStyle style) { return style >= CLOCK_MONOLITH && style <= CLOCK_DEPTH; }
+bool faceIsPremium(ClockStyle style) { return style >= CLOCK_MONOLITH && style <= CLOCK_HORIZON; }
 static ClockStyle drawnStyle(ClockStyle style) { return style == CLOCK_DEPTH ? CLOCK_MONOLITH : style; }
+// While a sunrise runs every face draws as Horizon (faceTick).
+static ClockStyle curStyle = CLOCK_MONOLITH;
 
 static bool  needAll    = true;
 static int   lastMinute = -1;
 static int   lastSecond = -1;
 static float lastDim    = -1;
 
-// Animations: every face fades in when the clock screen opens (the Dial's
-// hands also spin into place), and each has its own way of turning a minute
-// over. prevH/prevM are the time being animated away from.
+// Animations: when the clock screen opens the faces fade in (the Dial's hands
+// spin into place instead; Horizon just appears), and each has its own way of
+// turning a minute over. prevH/prevM are the time being animated away from.
 static const unsigned long ENTER_MS = 650;
 static unsigned long enterMs = 0, transMs = 0;
 static bool  entryDone = true, transDone = true;
@@ -49,13 +51,12 @@ struct FaceAnim {
   float k;          // brightness: the day phase times the fade-in
   bool  all;        // redraw every band
   bool  timeBand;   // redraw the time (a minute is turning over)
-  bool  second;     // a new second
-  float enter;      // 0..1 through the fade-in
   float tr;         // 0..1 through the minute's turn-over (1 when idle)
 };
 
 void faceReset() {
   islandReset();
+  horizonReset();
   needAll = true;
   enterMs = millis();
   entryDone = false;
@@ -69,7 +70,7 @@ static unsigned long turnMs(ClockStyle st) {
     case CLOCK_MONOLITH:   return 560;
     case CLOCK_STACKED:    return 520;
     case CLOCK_NIGHTSTAND: return 1200;
-    default:               return 0;     // the Dial's hands simply move on
+    default:               return 0;     // the Dial's hands simply move on; Horizon redraws
   }
 }
 
@@ -345,92 +346,358 @@ static void nightstand(const LumoState& s, const ClockNow& c, const FaceAnim& a)
 }
 
 // ------------------------------------------------------------- Dial
-// A watch dial with a date window; the day, weather and alarm alongside.
+// A watch dial on the card, with the day, weather, next event and alarm in a
+// column beside it. The second hand glides, so only the small tiles the moving
+// hands touch are painted again. Everything is painted by dialPaint from the
+// same numbers, in whole-number maths, so a tile is exactly what a full redraw
+// would put there.
 
-static const uint16_t DIAL_BG = 0x0841;   // (9,10,12)
+// A convex shape as its edges, d = a*x + b*y + c (1/4096 px, plus half a
+// pixel): a pixel is covered by how far inside the nearest edge it is.
+struct Shape { int16_t a[5], b[5]; int32_t c[5]; int16_t x0, y0, x1, y1; uint8_t n; };
 
-static void dialHand(AASurface& sf, float cx, float cy, float turns, float len, float tail, float w, uint16_t col) {
-  float a = turns * 6.2831853f, sx = sinf(a), sy = -cosf(a);
-  aaLine(sf, cx - sx * tail, cy - sy * tail, cx + sx * len, cy + sy * len, w, col);
+static void shapeSet(Shape& s, const float (*p)[2], int n) {
+  memset(&s, 0, sizeof(s));
+  float area = 0, lx = p[0][0], hx = lx, ly = p[0][1], hy = ly;
+  for (int i = 0; i < n; i++) {
+    const float* a = p[i]; const float* b = p[(i + 1) % n];
+    area += a[0] * b[1] - b[0] * a[1];
+    lx = fminf(lx, a[0]); hx = fmaxf(hx, a[0]); ly = fminf(ly, a[1]); hy = fmaxf(hy, a[1]);
+  }
+  for (int i = 0; i < n; i++) {
+    const float* a = p[i]; const float* b = p[(i + 1) % n];
+    float dx = b[0] - a[0], dy = b[1] - a[1], len = sqrtf(dx * dx + dy * dy);
+    if (len < 0.001f) continue;
+    float k = (area > 0 ? 4096 : -4096) / len, ex = -dy * k, ey = dx * k;
+    s.a[s.n] = lroundf(ex); s.b[s.n] = lroundf(ey);
+    s.c[s.n] = lroundf(ex * (0.5f - a[0]) + ey * (0.5f - a[1])) + 2048;
+    s.n++;
+  }
+  s.x0 = (int)floorf(lx) - 1; s.x1 = (int)ceilf(hx) + 1;
+  s.y0 = (int)floorf(ly) - 1; s.y1 = (int)ceilf(hy) + 1;
 }
 
-// When the clock screen opens, the hands spin round from twelve and settle.
-static void dial(const LumoState& s, const ClockNow& c, const FaceAnim& a) {
-  float k = a.k;
-  bool minute = a.all, second = a.second;
-  uint16_t bg = cardBg(DIAL_BG);
-  uint16_t face = aaRGB(17, 19, 22), ink = aaRGB(236, 234, 228, k), mute = aaRGB(120, 124, 130, k);
-  uint16_t orange = aaRGB(255, 122, 60, k);
-  AASurface sf;
-  char buf[32], day[4], mon[8];
+static void shapePaint(AASurface& sf, const Shape& s, uint16_t color, uint8_t alpha = 255) {
+  int x0 = max((int)s.x0, (int)sf.x), x1 = min((int)s.x1, sf.x + sf.w - 1);
+  int y0 = max((int)s.y0, (int)sf.y), y1 = min((int)s.y1, sf.y + sf.h - 1);
+  if (!s.n || x0 > x1) return;
+  for (int y = y0; y <= y1; y++) {
+    int32_t e[5];
+    for (int i = 0; i < s.n; i++) e[i] = s.a[i] * x0 + s.b[i] * y + s.c[i];
+    uint16_t* p = &sf.buf[(y - sf.y) * sf.w + (x0 - sf.x)];
+    for (int x = x0; x <= x1; x++, p++) {
+      int32_t m = e[0];
+      for (int i = 1; i < s.n; i++) if (e[i] < m) m = e[i];
+      for (int i = 0; i < s.n; i++) e[i] += s.a[i];
+      if (m <= 0) continue;
+      int cov = m >= 4096 ? 255 : m >> 4;
+      *p = aaMix(*p, color, (cov * (alpha + 1)) >> 8);
+    }
+  }
+}
+
+// Whether the shape can paint a pixel of the rectangle (corners inclusive).
+static bool shapeHits(const Shape& s, int x0, int y0, int x1, int y1) {
+  x0 = max(x0, (int)s.x0); x1 = min(x1, (int)s.x1);
+  y0 = max(y0, (int)s.y0); y1 = min(y1, (int)s.y1);
+  if (!s.n || x0 > x1 || y0 > y1) return false;
+  for (int i = 0; i < s.n; i++)
+    if (s.a[i] * (s.a[i] > 0 ? x1 : x0) + s.b[i] * (s.b[i] > 0 ? y1 : y0) + s.c[i] <= 0) return false;
+  return true;
+}
+
+// A straight bar from r0 to r1 out along `turns`, and a tapered watch hand.
+static void shapeBar(Shape& s, float cx, float cy, float turns, float r0, float r1, float w) {
+  float a = turns * 6.2831853f, x = sinf(a), y = -cosf(a), nx = -y * w / 2, ny = x * w / 2;
+  const float p[4][2] = { { cx + x * r0 + nx, cy + y * r0 + ny }, { cx + x * r1 + nx, cy + y * r1 + ny },
+                          { cx + x * r1 - nx, cy + y * r1 - ny }, { cx + x * r0 - nx, cy + y * r0 - ny } };
+  shapeSet(s, p, 4);
+}
+
+static void shapeHand(Shape& s, float cx, float cy, float turns, float len, float tail, float w0, float w1) {
+  float a = turns * 6.2831853f, x = sinf(a), y = -cosf(a), nx = -y, ny = x, sh = len - w1 / 2;
+  const float p[5][2] = { { cx - x * tail + nx * w0 / 2, cy - y * tail + ny * w0 / 2 },
+                          { cx + x * sh + nx * w1 / 2, cy + y * sh + ny * w1 / 2 },
+                          { cx + x * len, cy + y * len },
+                          { cx + x * sh - nx * w1 / 2, cy + y * sh - ny * w1 / 2 },
+                          { cx - x * tail - nx * w0 / 2, cy - y * tail - ny * w0 / 2 } };
+  shapeSet(s, p, 5);
+}
+
+static uint32_t isqrt32(uint32_t v) {
+  uint32_t r = 0, bit = 1UL << 30;
+  while (bit > v) bit >>= 2;
+  for (; bit; bit >>= 2) {
+    if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; }
+    else r >>= 1;
+  }
+  return r;
+}
+
+// A small disc on a pixel corner, r16 in 1/16 px.
+static void hubDisc(AASurface& sf, int cx, int cy, int r16, uint16_t color) {
+  int r = r16 / 16 + 1;
+  for (int y = max(cy - r, (int)sf.y); y < min(cy + r, sf.y + sf.h); y++)
+    for (int x = max(cx - r, (int)sf.x); x < min(cx + r, sf.x + sf.w); x++) {
+      int dx = 2 * (x - cx) + 1, dy = 2 * (y - cy) + 1;
+      int cov = (r16 + 8 - (int)isqrt32((dx * dx + dy * dy) * 64)) * 16;
+      if (cov <= 0) continue;
+      uint16_t* p = &sf.buf[(y - sf.y) * sf.w + (x - sf.x)];
+      *p = aaMix(*p, color, cov > 255 ? 255 : cov);
+    }
+}
+
+// What the column says, worked out once so every strip reads the same.
+struct DialColumn {
+  char weekday[10], date[12], temp[8], place[16], placeTime[10], next[14], title[40], alarm[12];
+  char icon[12];
+  bool hidden;                               // the island is covering it
+};
+
+static const int DIAL_TILE = 12, DIAL_HANDS = 6;   // hands: two shadows, hour, minute, second shadow, second
+static Shape      dialTicks[60], dialHands[DIAL_HANDS];
+static DialColumn dialCol;
+static float      dialK = -1;
+static int        dialOX, dialOY, dialCX, dialCY, dialR, dialColX;
+static uint32_t   dialKey[4];
+
+// The disc: darker towards the rim and the foot, with a thin ring round it.
+static void dialDish(AASurface& sf) {
+  static uint16_t root[257];                 // sqrt(i / 256) * 256
+  if (!root[256]) for (int i = 0; i <= 256; i++) root[i] = (uint16_t)(sqrtf(i / 256.0f) * 256 + 0.5f);
+  const Rgb8 near_ = { 34, 37, 44 }, far_ = { 9, 10, 13 };
+  const uint16_t ring = aaRGB(74, 79, 90, dialK);
+  const FitCard c = screenCard();
+  const int R = dialR, inner = 4 * (R - 2) * (R - 2), outer = 4 * (R + 2) * (R + 2);
+  const uint32_t inv = (256UL << 16) / (4 * R * R);
+  for (int y = max(dialCY - R - 2, (int)sf.y); y < min(dialCY + R + 2, sf.y + sf.h); y++) {
+    int dy = 2 * (y - dialCY) + 1;
+    if (dy * dy >= outer) continue;
+    int half = isqrt32(outer - dy * dy) / 2 + 1;
+    int xa = max(dialCX - half, (int)sf.x), xb = min(dialCX + half, sf.x + sf.w - 1);
+    Rgb8 bg = rgbMix(CARD_TOP, CARD_BOTTOM, constrain((y - c.y) * 256 / c.h, 0, 256));
+    int down = dy * 23 / R;                  // 0.18 of the way, top to bottom
+    uint16_t* row = &sf.buf[(y - sf.y) * sf.w - sf.x];
+    for (int x = xa; x <= xb; x++) {
+      int dx = 2 * (x - dialCX) + 1, d2 = dx * dx + dy * dy;   // (2 x distance) squared
+      if (d2 >= outer) continue;
+      int t = constrain((int)root[min((uint32_t)256, (uint32_t)(d2 * inv) >> 16)] + down, 0, 256);
+      Rgb8 f = rgbMix(near_, far_, t);
+      if (d2 <= inner) { row[x] = ditherRGB(f, x, y); continue; }
+      int d = isqrt32(d2 * 4096) / 8;        // the distance in 1/16 px
+      f = rgbMix(f, bg, constrain((d - 16 * R + 8) * 16, 0, 256));
+      uint16_t px = ditherRGB(f, x, y);
+      int cov = (10 + 8 - abs(d - 16 * R)) * 16;             // 1.3 px wide
+      row[x] = cov > 0 ? aaMix(px, ring, cov > 255 ? 255 : cov) : px;
+    }
+  }
+}
+
+static void dialIcon(AASurface& sf, int x, int y, const char* icon) {
+  uint16_t sun = aaRGB(255, 190, 70, dialK), cloud = aaRGB(170, 178, 192, dialK), wet = aaRGB(110, 170, 240, dialK);
+  Shape ray;
+  if (!strcmp(icon, "clear")) {
+    aaDisc(sf, x, y, 5.5f, sun);
+    for (int i = 0; i < 8; i++) { shapeBar(ray, x, y, i / 8.0f, 8, 10.5f, 1.7f); shapePaint(sf, ray, sun); }
+    return;
+  }
+  int cy = !strcmp(icon, "cloudy") ? y + 2 : y - 2;
+  aaDisc(sf, x - 4, cy, 4, cloud);
+  aaDisc(sf, x + 1, cy - 3, 5.5f, cloud);
+  aaDisc(sf, x + 6, cy + 1, 3.5f, cloud);
+  aaRoundRect(sf, x - 8, cy, 17.5f, 5, 2.5f, cloud);
+  if (!strcmp(icon, "rain")) {
+    for (int i = -1; i <= 1; i++) { shapeBar(ray, x + i * 5 + 1, cy + 6, 0.56f, 0, 5, 1.6f); shapePaint(sf, ray, wet); }
+  } else if (!strcmp(icon, "snow")) {
+    for (int i = -1; i <= 1; i++) aaDisc(sf, x + i * 5, cy + 9 - (i ? 0 : -1.5f), 1.4f, cloud);
+  } else if (!strcmp(icon, "storm")) {
+    shapeBar(ray, x + 2, cy + 5, 0.6f, 0, 5, 2.2f); shapePaint(sf, ray, sun);
+    shapeBar(ray, x + 1, cy + 8, 0.56f, 0, 5, 1.6f); shapePaint(sf, ray, sun);
+  }
+}
+
+static void dialColumn(AASurface& sf) {
+  const DialColumn& t = dialCol;
+  const int x = dialColX, y = dialOY, right = x + 76;
+  if (t.hidden || sf.x + sf.w <= x - 2 || sf.x >= right + 2) return;
+  float k = dialK;
+  uint16_t ink = aaRGB(245, 243, 238, k), mute = aaRGB(146, 150, 160, k), orange = aaRGB(255, 122, 60, k);
+  uint16_t amber = aaRGB(255, 166, 72, k), rule = aaRGB(56, 60, 70, k);
+  auto line = [&](int ly) {
+    for (int yy = max(ly, (int)sf.y); yy < min(ly + 1, sf.y + sf.h); yy++)
+      for (int xx = max(x, (int)sf.x); xx < min(x + 72, sf.x + sf.w); xx++) sf.buf[(yy - sf.y) * sf.w + xx - sf.x] = rule;
+  };
+  aaText(sf, x, y + 31, t.weekday, AA_BODY11, mute);
+  aaText(sf, x, y + 51, t.date, AA_DISP17, ink);
+  line(y + 66);
+  if (t.place[0]) {                          // a second time zone takes the weather's place
+    aaText(sf, x, y + 84, t.place, AA_BODY11, mute);
+    aaText(sf, x, y + 104, t.placeTime, AA_DISP17, ink);
+  } else if (t.temp[0] && stripTouches(sf, y + 76, 28)) {
+    dialIcon(sf, x + 9, y + 89, t.icon);
+    aaText(sf, x + 24, y + 95, t.temp, AA_DISP17, ink);
+  }
+  if (t.next[0]) {
+    line(y + 111);
+    aaText(sf, x, y + 131, t.next, AA_SEMI11, orange);
+    aaText(sf, x, y + 148, t.title, AA_BODY13, ink);
+  }
+  if (t.alarm[0]) {
+    aaDisc(sf, x + 3, y + 178, 3, amber);
+    aaText(sf, x + 12, y + 182, t.alarm, AA_BODY11, mute);
+  }
+}
+
+static void dialPaint(AASurface& sf, const void*) {
+  const FitCard c = screenCard();
+  if (framed()) drawCard(sf);
+  else drawGradient(sf, 0, c.y, 320, c.h, CARD_TOP, CARD_BOTTOM);
+  float k = dialK;
+  uint16_t ink = aaRGB(245, 243, 238, k), minor = aaRGB(98, 103, 114, k), orange = aaRGB(255, 122, 60, k);
+  const int x1 = sf.x + sf.w - 1, y1 = sf.y + sf.h - 1;
+  if (sf.x < dialCX + dialR + 2 && x1 >= dialCX - dialR - 2) {
+    dialDish(sf);
+    for (int i = 0; i < 60; i++) shapePaint(sf, dialTicks[i], i % 5 ? minor : ink);
+    if (stripTouches(sf, dialCY - 43, 12))
+      aaTextCentered(sf, dialCX, dialCY - 34, "LUMO", AA_CAPS9, aaRGB(120, 125, 136, k), 3);
+    shapePaint(sf, dialHands[0], 0, 90);
+    shapePaint(sf, dialHands[1], 0, 90);
+    shapePaint(sf, dialHands[2], ink);
+    shapePaint(sf, dialHands[3], ink);
+    hubDisc(sf, dialCX, dialCY, 7 * 16, ink);
+    shapePaint(sf, dialHands[4], 0, 77);
+    shapePaint(sf, dialHands[5], orange);
+    hubDisc(sf, dialCX, dialCY, 72, orange);
+    hubDisc(sf, dialCX, dialCY, 26, aaRGB(20, 20, 24));
+  }
+  dialColumn(sf);
+  faceIslandShape(sf);
+}
+
+static void dialLayout() {
+  const FitCard c = screenCard();
+  // With the island on the right edge the dial and the column give it room.
+  const bool pull = framed() && screenFit.island;
+  dialOX = c.x + (c.w - 292) / 2;
+  dialOY = c.y + (c.h - 200) / 2;
+  dialR  = min(pull ? 91 : 93, c.h / 2 - 7);
+  dialCX = dialOX + (pull ? 93 : 101);
+  dialCY = dialOY + 100;
+  dialColX = dialOX + (pull ? 192 : 208);
+  for (int i = 0; i < 60; i++) {
+    bool major = i % 5 == 0;
+    shapeBar(dialTicks[i], dialCX, dialCY, i / 60.0f, dialR - (major ? 15 : 7), dialR - 4, major ? 3.2f : 1.1f);
+  }
+}
+
+static void dialWords(const LumoState& s, const ClockNow& c, DialColumn& t) {
+  memset(&t, 0, sizeof(t));
+  t.hidden = detailsHidden;
+  char day[4], mon[8], buf[40], hs[4];
   dateParts(s, day, sizeof(day), mon, sizeof(mon));
+  strlcpy(t.weekday, fullName(s.weekday, DAYS, 7), sizeof(t.weekday));
+  snprintf(t.date, sizeof(t.date), "%s %s", day, mon);
+  if (zone2Text(s, c, buf, sizeof(buf))) {
+    char* sp = strrchr(buf, ' ');
+    if (sp) { *sp = '\0'; strlcpy(t.placeTime, sp + 1, sizeof(t.placeTime)); }
+    strlcpy(t.place, buf, sizeof(t.place));
+    drawFit(t.place, sizeof(t.place), AA_BODY11, 76);
+  } else if (s.temp_c != 0.0f || s.wx_day || s.sun_up >= 0) {      // no weather yet: nothing
+    snprintf(t.temp, sizeof(t.temp), "%.0f\x7F", s.temp_c);
+    strlcpy(t.icon, s.weather_icon, sizeof(t.icon));
+  }
+  if (s.next_set) {
+    hourText(s, s.next_h, hs, sizeof(hs));
+    snprintf(t.next, sizeof(t.next), "Next %s:%02d", hs, s.next_m);
+    strlcpy(t.title, s.next_title, sizeof(t.title));
+    drawFit(t.title, sizeof(t.title), AA_BODY13, 76);
+  }
+  if (s.alarm_set) alarmText(s, t.alarm, sizeof(t.alarm), true);
+}
 
-  const FitCard card = fitCard();
-  const float R = 94.0f * card.h / 216;
-  const float cx = FX(108), cy = card.y + card.h / 2.0f;
-  bool sweep = s.show_seconds && c.synced;
-  if (minute || (second && sweep)) {
-    int x0 = (int)(cx - R) - 2, y0 = (int)(cy - R) - 2, n = (int)(2 * R) + 5;
-    if (aaBegin(sf, x0, y0, n, n, bg)) {
-      aaDisc(sf, cx, cy, R, face);
-      aaRing(sf, cx, cy, R, 1.2f, aaRGB(44, 47, 52, k));
-      uint16_t minor = aaRGB(90, 94, 100, k);
-      for (int i = 0; i < 60; i++) {
-        float a = i * 6.2831853f / 60, sx = sinf(a), sy = -cosf(a);
-        bool major = i % 5 == 0;
-        float r0 = R - (major ? 12 : 5), r1 = R - 3;
-        aaLine(sf, cx + sx * r0, cy + sy * r0, cx + sx * r1, cy + sy * r1, major ? 3.0f : 1.0f, major ? ink : minor);
-      }
-      float bx = cx + R * 0.53f;
-      aaRoundRect(sf, bx - 13, cy - 9, 26, 18, 3, aaRGB(234, 232, 226, k));
-      aaTextCentered(sf, (int)bx, (int)cy + 4, day, AA_SEMI11, aaRGB(20, 20, 22));
-      aaTextCentered(sf, (int)cx, (int)(cy - R * 0.45f), "LUMO", AA_CAPS9, mute, 3);
+// Marks the tiles a shape paints into, one bit a tile, a word a row.
+static void dialMark(const Shape& s, uint32_t* rows, int bx, int by, int n) {
+  for (int ty = 0; ty * DIAL_TILE < n; ty++) {
+    int y = by + ty * DIAL_TILE;
+    if (y > s.y1 || y + DIAL_TILE <= s.y0) continue;
+    for (int tx = 0; tx * DIAL_TILE < n; tx++) {
+      int x = bx + tx * DIAL_TILE;
+      if (shapeHits(s, x, y, x + DIAL_TILE - 1, y + DIAL_TILE - 1)) rows[ty] |= 1UL << tx;
+    }
+  }
+}
 
-      float sec = c.s + c.secFrac;
-      float e = a.enter < 1 ? easeOutBack(a.enter) : 1.0f;
-      dialHand(sf, cx, cy, e * ((c.h % 12) + c.m / 60.0f) / 12.0f, R * 0.55f, 10, 7.0f, ink);
-      dialHand(sf, cx, cy, e * (c.m + (sweep ? sec : 0) / 60.0f) / 60.0f, R * 0.84f, 12, 4.5f, ink);
-      if (sweep) dialHand(sf, cx, cy, e * sec / 60.0f, R * 0.90f, 20, 1.6f, orange);
-      aaDisc(sf, cx, cy, 5, orange);
-      aaDisc(sf, cx, cy, 2, face);
-      aaEnd(sf);
+// `enter` 0..1: when the clock screen opens the hands spin round from twelve.
+static void dialDraw(const LumoState& s, const ClockNow& c, float k, float enter) {
+  bool full = needAll || dialK < 0 || fabsf(k - dialK) > 0.03f;
+  if (needAll) dialLayout();
+  if (full) dialK = k;
+
+  // Time moves in steps: the second hand by 1/20 s, the minute hand by 5 s.
+  const bool sweep = s.show_seconds && c.synced;
+  int sec = sweep ? c.s * 20 + min(19, (int)(c.secFrac * 20)) : 0;
+  uint32_t key[4] = { (uint32_t)(c.h % 12 * 60 + c.m), (uint32_t)(c.m * 12 + sec / 100),
+                      (uint32_t)(sweep ? sec + 1 : 0), (uint32_t)(enter * 1000) };
+  uint32_t rows[20] = {0};
+  const int bx = dialCX - dialR - 2, by = dialCY - dialR - 2, n = 2 * dialR + 5;
+  if (full || memcmp(key, dialKey, sizeof(key))) {
+    memcpy(dialKey, key, sizeof(key));
+    float e = enter < 1 ? easeOutBack(enter) : 1.0f;
+    float ht = e * key[0] / 720.0f, mt = e * key[1] / 720.0f, st = e * sec / 1200.0f, q = dialR / 93.0f;
+    Shape now[DIAL_HANDS];
+    shapeHand(now[0], dialCX + 2, dialCY + 4, ht, 50 * q, 0, 8, 5);
+    shapeHand(now[1], dialCX + 2, dialCY + 4, mt, 76 * q, 0, 6, 3.5f);
+    shapeHand(now[2], dialCX, dialCY, ht, 50 * q, 0, 8, 5.5f);
+    shapeHand(now[3], dialCX, dialCY, mt, 77 * q, 0, 6, 3.6f);
+    if (sweep) {
+      shapeHand(now[4], dialCX + 2, dialCY + 4, st, 82 * q, 20, 2, 1.4f);
+      shapeHand(now[5], dialCX, dialCY, st, 83 * q, 20, 2.4f, 1.5f);
+    } else {
+      memset(&now[4], 0, 2 * sizeof(Shape));
+    }
+    for (int i = 0; i < DIAL_HANDS; i++) {
+      if (!memcmp(&now[i], &dialHands[i], sizeof(Shape))) continue;
+      dialMark(dialHands[i], rows, bx, by, n);
+      dialMark(now[i], rows, bx, by, n);
+      dialHands[i] = now[i];
     }
   }
 
-  if (!minute || detailsHidden) return;       // (the island is covering the column)
-  // With the island's dot on the right edge the column gives it room.
-  const int pull = framed() && screenFit.island ? 14 : 0;
-  const int x = FX(226) - pull, right = FX(316) - (pull ? 22 : 0);
-  if (!aaBegin(sf, FX(212) - pull, FY(30), FX(320) - FX(212) + pull, FY(196) - FY(30), bg)) return;
-  snprintf(buf, sizeof(buf), "%s", fullName(s.weekday, DAYS, 7));
-  upper(buf);
-  aaText(sf, x, FY(47), buf, AA_CAPS9, mute, 2);
-  snprintf(buf, sizeof(buf), "%s %s", day, mon);
-  aaText(sf, x, FY(71), buf, AA_DISP20, ink);
+  // The column changes with its words (the minute, the weather, the island).
+  DialColumn col;
+  dialWords(s, c, col);
+  bool words = memcmp(&col, &dialCol, sizeof(col)) != 0;
+  dialCol = col;
 
-  if (zone2Text(s, c, buf, sizeof(buf))) {
-    char* sp = strrchr(buf, ' ');
-    aaText(sf, x, FY(107), "ELSEWHERE", AA_CAPS9, mute, 2);
-    if (sp) *sp = '\0';
-    char line[40];
-    snprintf(line, sizeof(line), "%s %s", sp ? sp + 1 : "", buf);
-    fitText(line, AA_DISP14, right - x);
-    aaText(sf, x, FY(129), line, AA_DISP14, ink);
-  } else {
-    aaText(sf, x, FY(107), "WEATHER", AA_CAPS9, mute, 2);
-    char cond[16];
-    conditionText(s, cond, sizeof(cond));
-    snprintf(buf, sizeof(buf), "%.0f\x7F %s", s.temp_c, cond);
-    fitText(buf, AA_DISP14, right - x);
-    aaText(sf, x, FY(129), buf, AA_DISP14, ink);
+  if (full) {
+    const FitCard card = screenCard();
+    if (needAll && framed()) {               // the frame only: the card is painted over what was there
+      tft.fillRect(0, 0, 320, card.y, 0x0000);
+      tft.fillRect(0, card.y + card.h, 320, 240 - card.y - card.h, 0x0000);
+      tft.fillRect(0, card.y, card.x, card.h, 0x0000);
+      tft.fillRect(card.x + card.w, card.y, 320 - card.x - card.w, card.h, 0x0000);
+    } else if (needAll) {
+      tft.fillRect(0, 0, 320, card.y, 0x0000);
+      tft.fillRect(0, card.y + card.h, 320, 240 - card.y - card.h, 0x0000);
+    }
+    if (framed()) drawStrips(card.x, card.y, card.w, card.h, dialPaint, nullptr);
+    else drawStrips(0, card.y, 320, card.h, dialPaint, nullptr);
+    return;
   }
-
-  if (s.alarm_set) {
-    aaText(sf, x, FY(165), "ALARM", AA_CAPS9, mute, 2);
-    alarmText(s, buf, sizeof(buf), true);
-    aaText(sf, x, FY(187), buf, AA_DISP14, orange);
+  // Tiles side by side go out as one piece.
+  for (int ty = 0; ty * DIAL_TILE < n; ty++) {
+    for (int tx = 0; rows[ty] >> tx; tx++) {
+      if (!(rows[ty] >> tx & 1)) continue;
+      int from = tx;
+      while (rows[ty] >> (tx + 1) & 1) tx++;
+      AASurface sf;
+      if (!aaBegin(sf, bx + from * DIAL_TILE, by + ty * DIAL_TILE, min((tx + 1) * DIAL_TILE, n) - from * DIAL_TILE,
+                   min(DIAL_TILE, n - ty * DIAL_TILE), 0)) return;
+      dialPaint(sf, nullptr);
+      aaEnd(sf);
+    }
   }
-  aaEnd(sf);
+  if (words) drawStrips(dialColX - 2, dialOY + 12, 80, 180, dialPaint, nullptr);
 }
 
 // ------------------------------------------------------------- driver
@@ -439,7 +706,6 @@ static uint16_t faceBg(ClockStyle st) {
   switch (st) {
     case CLOCK_STACKED:    return STACK_BG;
     case CLOCK_NIGHTSTAND: return NIGHT_BG;
-    case CLOCK_DIAL:       return cardBg(DIAL_BG);
     default:               return cardBg(MONO_BG);
   }
 }
@@ -451,15 +717,31 @@ static void faceTickInner(const LumoState& s, const ClockNow& c) {
   static int lastEnterStep = -1;
   unsigned long now = millis();
   float enter = entryDone ? 1.0f : animProgress(enterMs, now, ENTER_MS);
-  const ClockStyle style = drawnStyle(s.clock_style);
+  const ClockStyle style = curStyle;
+  // The Dial and Horizon paint the whole card themselves, with no fade: the
+  // old picture stays until it is painted over.
+  if (style == CLOCK_HORIZON) {
+    faceK = 0.5f + 0.5f * clockPhase(c.minuteOfDay).level;
+    horizonTick(s, c);
+    entryDone = true; needAll = false;
+    return;
+  }
+  if (style == CLOCK_DIAL) {
+    if (!framePace(nextDraw, now, enter < 1 ? FRAME_FAST_MS : 50UL, needAll)) return;
+    float k = 0.5f + 0.5f * clockPhase(c.minuteOfDay).level;
+    dialDraw(s, c, k, enter);
+    faceK = dialK;
+    if (enter >= 1) entryDone = true;
+    needAll = false; detailsDirty = false;
+    return;
+  }
   unsigned long turn = turnMs(style);
   bool turning = !transDone;
   bool animating = enter < 1 || turning;
   if (!framePace(nextDraw, now, animating ? FRAME_FAST_MS : 50UL, needAll)) return;
   // The fade-in redraws every band, so it moves in 24 visible steps and a
   // frame on the same step as the last is skipped (2.18).
-  // (Not the Dial: its hands spin in, and every frame of that shows.)
-  if (enter < 1 && !needAll && !turning && style != CLOCK_DIAL) {
+  if (enter < 1 && !needAll && !turning) {
     int step = (int)(easeInOutCubic(enter) * 24 + 0.5f);
     if (step == lastEnterStep) return;
     lastEnterStep = step;
@@ -492,13 +774,10 @@ static void faceTickInner(const LumoState& s, const ClockNow& c) {
 
   detailsDirty = false;
   FaceAnim an;
-  an.enter = enter;
-  an.k = (style == CLOCK_STACKED ? stackedK(k) : k) * (enter >= 1 ? 1.0f : style == CLOCK_DIAL ? easeInOutCubic(enter)
-                                   : (int)(easeInOutCubic(enter) * 24 + 0.5f) / 24.0f);
+  an.k = (style == CLOCK_STACKED ? stackedK(k) : k) * (enter >= 1 ? 1.0f : (int)(easeInOutCubic(enter) * 24 + 0.5f) / 24.0f);
   faceK = an.k;
   an.all = minute;
   an.timeBand = turning;
-  an.second = second;
   an.tr = tr;
 
   if (needAll) {
@@ -521,7 +800,6 @@ static void faceTickInner(const LumoState& s, const ClockNow& c) {
     case CLOCK_MONOLITH:   monolith(s, c, an); break;
     case CLOCK_STACKED:    stacked(s, c, an); break;
     case CLOCK_NIGHTSTAND: nightstand(s, c, an); break;
-    case CLOCK_DIAL:       dial(s, c, an); break;
     default: break;
   }
   islandDirty = true;
@@ -536,7 +814,7 @@ static void faceTickInner(const LumoState& s, const ClockNow& c) {
 // way a phone's island grows out of its camera. Idle it is a small dot when
 // something is going on (an alarm set, music, a timer). On Stacked and Dial
 // music and the timer grow it into a capsule that covers the details column
-// (which comes back when it shrinks); Monolith keeps just the dot, and
+// (which comes back when it shrinks); Monolith and Horizon keep just the dot, and
 // Nightstand nothing, to stay dark. Sage can switch it off (Screen fit).
 
 enum IsKind { IS_NONE, IS_ALARM, IS_MUSIC, IS_TIMER };
@@ -546,11 +824,16 @@ static int   isDrawW = -1, isDrawH = -1;     // what the panel shows now
 static unsigned long isLast = 0, isLastBars = 0;
 static int   isLastSec = -1;
 static bool  isBlank = false;
+static IsKind isKind = IS_NONE;
+static bool  isBig = false;
+static unsigned long isNow = 0;              // the time one paint of the island shows
+static const LumoState* isState = nullptr;
 static uint16_t isLastArt = 0;               // the cover the island last showed (display.cpp's artSerial)
 
 static void islandReset() {
   isW = isH = 0;
   isDrawW = isDrawH = -1;
+  isKind = IS_NONE;
   isLastSec = -1;
   isLastArt = artSerial;
   isBlank = false;
@@ -567,7 +850,7 @@ static IsKind islandWant(const LumoState& s, ClockStyle style) {
 
 static int islandTimerLeft(const LumoState& s) {           // milliseconds
   if (s.tm_state == TOOL_PAUSED) return (int)s.tm_left_ms;
-  int32_t left = (int32_t)(s.tm_end - millis());
+  int32_t left = (int32_t)(s.tm_end - isNow);
   return left < 0 ? 0 : left;
 }
 
@@ -576,13 +859,14 @@ static void islandArt(AASurface& sf, int ox, int oy, int n, float rad) {
   const uint16_t* px = (const uint16_t*)artBuf;
   const uint8_t k = (uint8_t)(faceK * 255);
   for (int y = 0; y < n; y++) {
+    if (oy + y < sf.y || oy + y >= sf.y + sf.h) continue;
     int sy0 = y * 100 / n, sy1 = max(sy0 + 1, (y + 1) * 100 / n);
     for (int x = 0; x < n; x++) {
       float dx = x < rad ? rad - x - 0.5f : (x >= n - rad ? x - (n - rad) + 0.5f : 0);
       float dy = y < rad ? rad - y - 0.5f : (y >= n - rad ? y - (n - rad) + 0.5f : 0);
       float cov = 1;
       if (dx > 0 && dy > 0) cov = constrain(rad + 0.5f - sqrtf(dx * dx + dy * dy), 0.0f, 1.0f);
-      if (cov <= 0) continue;
+      if (cov <= 0 || ox + x < sf.x || ox + x >= sf.x + sf.w) continue;
       int sx0 = x * 100 / n, sx1 = max(sx0 + 1, (x + 1) * 100 / n);
       int r = 0, g = 0, b = 0, cnt = 0;
       for (int yy = sy0; yy < sy1; yy++)
@@ -596,22 +880,17 @@ static void islandArt(AASurface& sf, int ox, int oy, int n, float rad) {
   }
 }
 
-static void islandPaint(const LumoState& s, IsKind kind, bool big) {
+// The island itself, onto whatever the surface already holds.
+void faceIslandShape(AASurface& sf) {
+  const int W = (int)(isW + 0.5f), H = (int)(isH + 0.5f);
+  if (W <= 2 || H <= 2 || !isState) return;
+  const LumoState& s = *isState;
+  const IsKind kind = isKind;
+  const bool big = isBig;
   FitCard card = fitCard();
   const int x1 = card.x + card.w, cy = card.y + card.h / 2;
-  const uint16_t bg = faceBg(drawnStyle(s.clock_style));
-  AASurface sf;
-  const int W = (int)(isW + 0.5f), H = (int)(isH + 0.5f);
-  if (isBlank) {                                    // the column the island is about to cover
-    isBlank = false;
-    int left = drawnStyle(s.clock_style) == CLOCK_DIAL ? FX(212) - 10 : FX(186);
-    if (aaBegin(sf, left, FY(26), x1 - left, FY(196) - FY(26), bg)) aaEnd(sf);
-  }
-  int rw = max(W, isDrawW) + 2, rh = max(H, isDrawH) + 2;
-  if (rw <= 2 || rh <= 2) { isDrawW = W; isDrawH = H; return; }
-  if (!aaBegin(sf, x1 - rw, cy - rh / 2, rw, rh, bg)) return;
-  isDrawW = W; isDrawH = H;
-  if (W > 2 && H > 2) {
+  if (sf.x + sf.w <= x1 - W - 2) return;            // this surface stops short of it
+  {
     float r = min(H / 2.0f, 18.0f);
     // On a black card (Stacked) a hairline shows the island's shape.
     if (drawnStyle(s.clock_style) == CLOCK_STACKED && framed())
@@ -640,7 +919,7 @@ static void islandPaint(const LumoState& s, IsKind kind, bool big) {
           fitText(a, AA_BODY11, W - 16);
           aaTextCentered(sf, mid, ay + n + 34, a, AA_BODY11, muted);
         }
-        unsigned long now = millis();
+        unsigned long now = isNow;
         for (int i = 0; i < 5; i++) {
           float h = s.sp_playing ? 3.0f + 9.0f * fabsf(sinf(now * 0.008f + i * 1.4f)) : 2.0f;
           aaRoundRect(sf, mid - 15 + i * 6, top + H - 14 - h, 3, h, 1.0f, green);
@@ -668,12 +947,37 @@ static void islandPaint(const LumoState& s, IsKind kind, bool big) {
       if (W >= 12) aaDisc(sf, x0 + 9, cy, 4, kind == IS_MUSIC ? green : amber);
     }
   }
+}
+
+static void islandPaint(const LumoState& s) {
+  FitCard card = fitCard();
+  const int x1 = card.x + card.w, cy = card.y + card.h / 2;
+  AASurface sf;
+  const int W = (int)(isW + 0.5f), H = (int)(isH + 0.5f);
+  // Under the island is the Dial or Horizon itself, painted with it on top.
+  const StripPaint under = curStyle == CLOCK_DIAL ? dialPaint : curStyle == CLOCK_HORIZON ? horizonPaint : nullptr;
+  if (isBlank) {                                    // the column the island is about to cover
+    isBlank = false;
+    int left = FX(186);
+    if (!under && aaBegin(sf, left, FY(26), x1 - left, FY(196) - FY(26), faceBg(curStyle))) aaEnd(sf);
+  }
+  int rw = max(W, isDrawW) + 2, rh = max(H, isDrawH) + 2;
+  isDrawW = W; isDrawH = H;
+  if (rw <= 2 || rh <= 2) return;
+  if (under) {
+    drawStrips(x1 - rw, cy - rh / 2, rw, rh, under, nullptr);
+    return;
+  }
+  if (!aaBegin(sf, x1 - rw, cy - rh / 2, rw, rh, faceBg(curStyle))) { isDrawW = isDrawH = -1; return; }
+  faceIslandShape(sf);
   aaEnd(sf);
 }
 
 static void islandTick(const LumoState& s) {
-  const ClockStyle style = drawnStyle(s.clock_style);
+  const ClockStyle style = curStyle;
   unsigned long now = millis();
+  isState = &s;
+  isNow = now;
   if (!islandDirty && now - isLast < 33) return;
   IsKind kind = islandWant(s, style);
   bool grows = style == CLOCK_STACKED || style == CLOCK_DIAL;
@@ -707,465 +1011,32 @@ static void islandTick(const LumoState& s) {
   if (!islandDirty && !content && !isBlank && W == isDrawW && H == isDrawH) { isLast = now; return; }
   isLast = now;
   islandDirty = false;
-  islandPaint(s, kind, big);
+  isKind = kind; isBig = big;
+  islandPaint(s);
 }
 
 void faceTick(const LumoState& s, const ClockNow& c) {
+  const ClockStyle want = s.sunrise ? CLOCK_HORIZON : drawnStyle(s.clock_style);
+  if (want != curStyle) { curStyle = want; faceReset(); }   // a sunrise starting or ending
+  isState = &s;
+  isNow = millis();
   faceTickInner(s, c);
   islandTick(s);
 }
 
-// =====================================================================
-//  Now Playing
-//
-//  The phone's music on the clock, drawn smooth like the faces. Everything
-//  that moves is a function of time:
-//  - the screen fades in, the cover sliding a little way in from the left;
-//  - a new cover wipes in from the top over the old one;
-//  - a new title rises in as the old one lifts away, and a title too long
-//    for its column scrolls slowly (pausing at the start);
-//  - the play button morphs between play and pause;
-//  - a row of level bars dances in the cover's colour while music plays
-//    and lies down to a slow ripple when it's paused.
-//  The phone sends no audio, so the bars are made up: layered waves with a
-//  beat on the low bars, through a fast-attack, slow-release spring, which
-//  reads like a real spectrum. Sage looks the song up (SONG_INFO), so the
-//  beat runs at the song's tempo and the bars at its energy, the label
-//  names its genre, and a line under the controls shows the lyrics as
-//  they're sung (LYRIC), or a few facts about the song in turn.
-// =====================================================================
+// ------------------------------------------------------------- Stopwatch, world
+// Firmware 2.7. Sage keeps the stopwatch (desk/tools.py) and says where it
+// stands; the screen counts between its messages. Both are drawn on the card
+// at its true width: the words are worked out first, one painter draws them,
+// and only the part that changed is painted again. The timer is in screens.cpp.
 
-static const int NP_ART_X = 16, NP_ART = 100;
-static inline int npArtY() { return VY(14); }
-static const int NP_COL_X = 132, NP_COL_R = 306;
-static const int NP_BARS = 30;
-
-static unsigned long npEnterMs = 0, npArtMs = 0, npTitleMs = 0, npPlayMs = 0;
-static bool  npNeedAll = true, npEntered = false, npArtWiping = false, npTitleMoving = false, npPlayMoving = false;
-static bool  npPlaying = false;
-static char  npTitle[64] = "", npArtist[64] = "", npOldTitle[64] = "", npOldArtist[64] = "";
-static float npBar[NP_BARS];
-static unsigned long npLastBars = 0, npLastText = 0;
-static char  npLabelShown[40] = "";
-// The line under the controls: a lyric, or a fact about the song.
-static char  npLine[100] = "", npOldLine[100] = "";
-static bool  npLineLyric = false, npOldLyric = false, npLineMoving = false;
-static unsigned long npLineMs = 0, npLastLine = 0, npFactMs = 0;
-static uint8_t npFact = 0;
-
-void nowPlayingReset() {
-  npNeedAll = true;
-  npEnterMs = millis();
-  npEntered = false;
-  npArtWiping = npTitleMoving = npPlayMoving = false;
-  npOldTitle[0] = npOldArtist[0] = '\0';
-  npLine[0] = npOldLine[0] = npLabelShown[0] = '\0';
-  npLineMoving = false;
-  for (int i = 0; i < NP_BARS; i++) npBar[i] = 0;
-}
-
-// The song's beat, shared with the light ring so the two move together:
-// a soft pulse at the song's tempo (118 bpm when Sage hasn't said).
-float nowPlayingBeat(const LumoState& s, float t) {
-  float f = (s.sp_bpm ? s.sp_bpm : 118) / 60.0f;
-  return powf(0.5f + 0.5f * cosf(t * 6.2831853f * f), 6.0f);
-}
-
-static uint16_t npBg() {
-  uint8_t r, g, b;
-  displayArtTint(r, g, b);
-  return aaRGB(9 + r / 22, 10 + g / 22, 13 + b / 22);
-}
-
-static uint16_t npTint(float k) {
-  uint8_t r, g, b;
-  displayArtTint(r, g, b);
-  return aaRGB(r, g, b, k);
-}
-
-// The cover, faded by k, with rows below `reveal` (0..1 of its height) left
-// as they are on the panel: a new cover wipes down over the old one with a
-// soft edge.
-static void npCover(float k, float reveal, int x) {
-  AASurface sf;
-  int y0 = npArtY();
-  int edge = 10;
-  int rows = reveal >= 1 ? NP_ART : min(NP_ART, (int)(reveal * (NP_ART + edge)));
-  if (rows <= 0) return;
-  if (!aaBegin(sf, x, y0, NP_ART, rows, npBg())) return;
-  const uint16_t* px = (const uint16_t*)artBuf;
-  uint16_t bg = npBg();
-  uint8_t kk = (uint8_t)(animClamp(k) * 255);
-  for (int y = 0; y < rows; y++) {
-    uint8_t a = kk;
-    int fromEdge = rows - 1 - y;
-    if (reveal < 1 && fromEdge < edge) a = (uint8_t)(a * (fromEdge + 1) / (edge + 1));
-    for (int xx = 0; xx < NP_ART; xx++) sf.buf[y * NP_ART + xx] = aaMix(bg, px[y * NP_ART + xx], a);
-  }
-  // Rounded corners: the cover sits in the panel like a sleeve, not a sticker.
-  const float r = 6;
-  for (int c = 0; c < 4; c++) {
-    int cx = (c & 1) ? NP_ART - 1 : 0, cy = (c & 2) ? NP_ART - 1 : 0;
-    for (int dy = 0; dy < (int)r; dy++)
-      for (int dx = 0; dx < (int)r; dx++) {
-        int pxx = (c & 1) ? cx - dx : cx + dx, pyy = (c & 2) ? cy - dy : cy + dy;
-        if (pyy >= rows) continue;
-        float qx = r - dx - 0.5f, qy = r - dy - 0.5f;
-        float cov = r + 0.5f - sqrtf(qx * qx + qy * qy);
-        if (cov < 1) {
-          uint16_t* p = &sf.buf[pyy * NP_ART + pxx];
-          *p = aaMix(bg, *p, cov <= 0 ? 0 : (uint8_t)(cov * 255));
-        }
-      }
-  }
-  aaEnd(sf);
-}
-
-// A filled convex polygon with soft edges (for the play/pause morph).
-static void npPoly(AASurface& sf, const float* xs, const float* ys, int n, uint16_t col) {
-  float minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
-  for (int i = 0; i < n; i++) {
-    minx = fminf(minx, xs[i]); maxx = fmaxf(maxx, xs[i]);
-    miny = fminf(miny, ys[i]); maxy = fmaxf(maxy, ys[i]);
-  }
-  float area = 0;
-  for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += xs[i] * ys[j] - xs[j] * ys[i]; }
-  float sgn = area > 0 ? 1.0f : -1.0f;
-  for (int py = (int)floorf(miny) - 1; py <= (int)ceilf(maxy) + 1; py++)
-    for (int px = (int)floorf(minx) - 1; px <= (int)ceilf(maxx) + 1; px++) {
-      float cx = px + 0.5f, cy = py + 0.5f, d = 1e9;
-      for (int i = 0; i < n; i++) {
-        int j = (i + 1) % n;
-        float ex = xs[j] - xs[i], ey = ys[j] - ys[i], len = sqrtf(ex * ex + ey * ey);
-        if (len < 1e-3f) continue;
-        float dist = sgn * (ex * (cy - ys[i]) - ey * (cx - xs[i])) / len;   // >0 inside
-        d = fminf(d, dist);
-      }
-      float cov = d + 0.5f;
-      if (cov > 0) {
-        int x = px - sf.x, y = py - sf.y;
-        if ((unsigned)x < (unsigned)sf.w && (unsigned)y < (unsigned)sf.h) {
-          uint16_t* p = &sf.buf[y * sf.w + x];
-          *p = aaMix(*p, col, cov >= 1 ? 255 : (uint8_t)(cov * 255));
-        }
-      }
-    }
-}
-
-// The controls under the title: previous, play/pause, next. `m` morphs the
-// middle icon, 0 = pause bars, 1 = play triangle.
-static void npControls(float k, float m) {
-  AASurface sf;
-  int cy = VY(118), cx = NP_COL_X + 54;
-  uint16_t bg = npBg();
-  if (!aaBegin(sf, NP_COL_X, cy - 18, 120, 37, bg)) return;
-  uint16_t ink = aaRGB(236, 234, 228, k), mute = aaRGB(130, 134, 142, k);
-  aaDisc(sf, cx, cy, 16, ink);
-  // pause: two bars; play: the same two shapes become the halves of a triangle
-  float e = easeInOutCubic(m);
-  auto L = [](float a, float b, float t) { return a + (b - a) * t; };
-  float s = 6.5f;
-  float lx[4] = { L(cx - 5.5f, cx - 4.5f, e), L(cx - 1.5f, cx + 1.25f, e), L(cx - 1.5f, cx + 1.25f, e), L(cx - 5.5f, cx - 4.5f, e) };
-  float ly[4] = { L(cy - s, cy - s - 1, e), L(cy - s, cy - 3.6f, e), L(cy + s, cy + 3.6f, e), L(cy + s, cy + s + 1, e) };
-  float rx[4] = { L(cx + 1.5f, cx + 1.0f, e), L(cx + 5.5f, cx + 7.5f, e), L(cx + 5.5f, cx + 7.5f, e), L(cx + 1.5f, cx + 1.0f, e) };
-  float ry[4] = { L(cy - s, cy - 3.9f, e), L(cy - s, cy, e), L(cy + s, cy, e), L(cy + s, cy + 3.9f, e) };
-  npPoly(sf, lx, ly, 4, bg);
-  npPoly(sf, rx, ry, 4, bg);
-  // previous and next: two small triangles each, pointing outwards
-  for (int dir = -1; dir <= 1; dir += 2) {
-    float bx = cx + dir * 40;
-    for (int j = 0; j < 2; j++) {
-      float x0 = bx + dir * (j * 7.0f - 7.0f), x1 = x0 + dir * 7.0f;
-      float tx[3] = { x0, x0, x1 }, ty[3] = { cy - 5.5f, cy + 5.5f, (float)cy };
-      npPoly(sf, tx, ty, 3, mute);
-    }
-  }
-  aaEnd(sf);
-}
-
-// Title and artist, mid-change if `tr` < 1, the title scrolling if it is too
-// long for the column.
-static void npText(float k, float tr, unsigned long now) {
-  AASurface sf;
-  uint16_t bg = npBg();
-  const int colW = NP_COL_R - NP_COL_X;
-  // The title has a band of its own, so a title rising in stays inside it.
-  int top = VY(66) - AA_DISP20.ascent - 2, bottom = VY(66) + AA_DISP20.descent + 2;
-  auto title = [&](const char* t, int dy, float kk) {
-    int w = aaTextWidth(AA_DISP20, t);
-    int off = 0;
-    if (w > colW) {                       // scroll: wait 1.8 s, glide, loop with a gap
-      const int gap = 40;
-      float cycle = (w + gap) / 26.0f + 1.8f;
-      float u = fmodf((now - npTitleMs) / 1000.0f, cycle) - 1.8f;
-      off = u > 0 ? (int)(u * 26.0f) : 0;
-      aaText(sf, NP_COL_X - off + w + gap, VY(66) + dy, t, AA_DISP20, aaRGB(244, 242, 236, k * kk));
-    }
-    aaText(sf, NP_COL_X - off, VY(66) + dy, t, AA_DISP20, aaRGB(244, 242, 236, k * kk));
-  };
-  auto artist = [&](const char* a, float kk) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%s", a);
-    fitText(buf, AA_BODY11, colW);
-    aaText(sf, NP_COL_X, VY(88), buf, AA_BODY11, aaRGB(150, 154, 162, k * kk));
-  };
-  bool moving = tr < 1 && npOldTitle[0];
-  if (aaBegin(sf, NP_COL_X, top, colW, bottom - top, bg)) {
-    if (!moving) {
-      title(npTitle[0] ? npTitle : "Nothing playing", 0, 1);
-    } else {
-      float e = easeInOutCubic(tr);
-      int travel = bottom - top, lift = (int)(e * travel);
-      title(npOldTitle, -lift, 1 - e);
-      title(npTitle, travel - lift, e);
-    }
-    aaEnd(sf);
-  }
-  if (aaBegin(sf, NP_COL_X, bottom, colW, VY(92) - bottom, bg)) {
-    if (!moving) artist(npArtist[0] ? npArtist : "Play something on your phone", 1);
-    else artist(tr < 0.5f ? npOldArtist : npArtist, tr < 0.5f ? 1 - tr * 2 : tr * 2 - 1);
-    aaEnd(sf);
-  }
-}
-
-// The small label over the title: the genre and tempo once Sage knows them.
-static void npLabelText(const LumoState& s, char* out, size_t n) {
-  if (!npPlaying) { strlcpy(out, "PAUSED", n); return; }
-  if (!s.sp_genre[0]) { strlcpy(out, "NOW PLAYING", n); return; }
-  char raw[40];
-  if (s.sp_bpm) snprintf(raw, sizeof(raw), "%s  %u BPM", s.sp_genre, s.sp_bpm);
-  else snprintf(raw, sizeof(raw), "%s", s.sp_genre);
-  size_t j = 0;                                   // the caps font: A-Z, 0-9 and spaces
-  for (size_t i = 0; raw[i] && j + 1 < n; i++) {
-    char c = toupper((unsigned char)raw[i]);
-    out[j++] = (isalnum((unsigned char)c) ? c : ' ');
-  }
-  out[j] = '\0';
-  while (j > 1 && aaTextWidth(AA_CAPS9, out, 2) > NP_COL_R - NP_COL_X) out[--j] = '\0';
-}
-
-static void npLabel(float k, const char* text) {
-  AASurface sf;
-  uint16_t bg = npBg();
-  int base = VY(30);
-  if (!aaBegin(sf, NP_COL_X, base - 12, NP_COL_R - NP_COL_X, 15, bg)) return;
-  aaText(sf, NP_COL_X, base, text, AA_CAPS9, npTint(k), 2);
-  aaEnd(sf);
-}
-
-// The line under the controls. Lyrics are bright and centred, the size
-// stepping down for a long line; facts are quieter. A line too long for the
-// screen glides along after a moment. A new line rises in as the old one
-// lifts away, like lyrics in a music app.
-static const int NP_LINE_X0 = 16, NP_LINE_X1 = 304;
-static inline int npLineBase() { return VY(156); }
-
-static const AAFont& npLineFont(const char* t, bool lyric) {
-  if (lyric && aaTextWidth(AA_DISP14, t) <= NP_LINE_X1 - NP_LINE_X0) return AA_DISP14;
-  return lyric ? AA_SEMI11 : AA_BODY11;
-}
-
-static void npLineDraw(AASurface& sf, const char* t, bool lyric, int dy, float kk, float k, unsigned long since) {
-  if (!t[0]) return;
-  const AAFont& f = npLineFont(t, lyric);
-  const int w = aaTextWidth(f, t), colW = NP_LINE_X1 - NP_LINE_X0;
-  int x = NP_LINE_X0 + (colW - w) / 2;
-  if (w > colW) {                                 // wait, then glide to the end and stay
-    float u = since / 1000.0f - 1.2f;
-    int off = u > 0 ? (int)fminf(u * (lyric ? 40.0f : 26.0f), (float)(w - colW)) : 0;
-    x = NP_LINE_X0 - off;
-  }
-  uint16_t col = lyric ? aaRGB(244, 242, 236, k * kk) : aaMix(npBg(), npTint(1), (uint8_t)(200 * k * kk));
-  aaText(sf, x, npLineBase() + dy, t, f, col);
-}
-
-static void npLineTick(const LumoState& s, float k, bool all, unsigned long now) {
-  // What the line should say now.
-  const char* want = "";
-  bool lyric = false;
-  if (s.sp_lyrics && s.sp_lyric[0]) {
-    want = s.sp_lyric; lyric = true;
-  } else if (s.sp_fact_count) {
-    if (npFact >= s.sp_fact_count) npFact = 0;
-    const char* f = s.sp_facts[npFact];
-    int over = aaTextWidth(AA_BODY11, f) - (NP_LINE_X1 - NP_LINE_X0);
-    float hold = 9.0f + (over > 0 ? over / 26.0f : 0);
-    if (!npLineLyric && !strcmp(npLine, f) && now - npFactMs > hold * 1000) {
-      npFact = (npFact + 1) % s.sp_fact_count;
-      f = s.sp_facts[npFact];
-    }
-    want = f;
-  }
-  if (strcmp(want, npLine) || lyric != npLineLyric) {
-    strlcpy(npOldLine, npLine, sizeof(npOldLine));
-    npOldLyric = npLineLyric;
-    strlcpy(npLine, want, sizeof(npLine));
-    npLineLyric = lyric;
-    npLineMs = npFactMs = now;
-    npLineMoving = !all;
-  }
-
-  float tr = npLineMoving ? animProgress(npLineMs, now, 420) : 1.0f;
-  bool scrolling = aaTextWidth(npLineFont(npLine, npLineLyric), npLine) > NP_LINE_X1 - NP_LINE_X0
-                   && now - npLineMs < 30000;
-  if (!(all || npLineMoving || (scrolling && now - npLastLine >= 40))) return;
-  npLastLine = now;
-
-  AASurface sf;
-  int top = npLineBase() - AA_DISP14.ascent - 3, bottom = npLineBase() + AA_DISP14.descent + 2;
-  if (!aaBegin(sf, NP_LINE_X0, top, NP_LINE_X1 - NP_LINE_X0, bottom - top, npBg())) return;
-  if (tr >= 1) {
-    npLineDraw(sf, npLine, npLineLyric, 0, 1, k, now - npLineMs);
-    npLineMoving = false;
-  } else {
-    float e = easeInOutCubic(tr);
-    int travel = bottom - top;
-    npLineDraw(sf, npOldLine, npOldLyric, -(int)(e * travel * 0.6f), 1 - e, k, 0);
-    npLineDraw(sf, npLine, npLineLyric, (int)((1 - e) * travel * 0.6f), e, k, 0);
-  }
-  aaEnd(sf);
-}
-
-static void npBars(const LumoState& s, float k, float t, float dt) {
-  AASurface sf;
-  uint16_t bg = npBg();
-  const int x0 = 16, x1 = 304, top = VY(166), base = VY(198), refl = 8;
-  if (!aaBegin(sf, x0 - 1, top - 2, x1 - x0 + 2, base - top + refl + 3, bg)) return;
-  uint8_t r, g, b;
-  displayArtTint(r, g, b);
-  uint16_t lo = aaRGB(r, g, b, k * 0.75f);
-  uint16_t hi = aaRGB(min(255, r / 2 + 128), min(255, g / 2 + 128), min(255, b / 2 + 128), k);
-  const float pitch = (x1 - x0) / (float)NP_BARS, bw = pitch * 0.58f, maxH = base - top;
-  float beat = nowPlayingBeat(s, t);
-  float drive = 0.75f + 0.5f * s.sp_energy;          // a calm song moves less
-  for (int i = 0; i < NP_BARS; i++) {
-    float u = (float)i / (NP_BARS - 1);
-    float target;
-    if (npPlaying) {
-      float body = 0.38f + 0.22f * sinf(t * (2.3f + u * 3.1f) + i * 0.71f)
-                         + 0.16f * sinf(t * (5.7f - u * 2.0f) + i * 1.93f)
-                         + 0.10f * sinf(t * 11.0f + i * 2.71f);
-      float tilt = 1.0f - 0.45f * u;                // more energy in the lows
-      target = animClamp((body * tilt + beat * (1 - u) * 0.45f) * drive);
-    } else {
-      target = 0.05f + 0.05f * (0.5f + 0.5f * sinf(t * 1.4f - u * 6.0f));   // a slow ripple
-    }
-    float rate = target > npBar[i] ? 0.045f : 0.22f;   // fast up, slow down
-    npBar[i] += (target - npBar[i]) * (1 - expf(-dt / rate));
-    float h = fmaxf(3.0f, npBar[i] * maxH);
-    float x = x0 + i * pitch + (pitch - bw) / 2;
-    uint16_t col = aaMix(lo, hi, (uint8_t)(animClamp(npBar[i]) * 200));
-    aaRoundRect(sf, x, base - h, bw, h, bw / 2, col);
-    aaRoundRect(sf, x, base + 2, bw, fminf(h * 0.18f, (float)refl), bw / 2, aaMix(bg, col, 60));   // reflection
-  }
-  aaEnd(sf);
-}
-
-void nowPlayingTick(const LumoState& s) {
-  static unsigned long lastDraw = 0;
-  static uint32_t nextDraw = 0;
-  unsigned long now = millis();
-  if (!framePace(nextDraw, now, FRAME_CALM_MS, npNeedAll)) return;
-  float dt = (now - lastDraw) / 1000.0f;
-  if (dt > 0.2f || dt <= 0) dt = 0.033f;
-  lastDraw = now;
-  float t = now / 1000.0f;
-
-  bool all = npNeedAll;
-  // What changed since the last frame starts its animation.
-  if (strcmp(s.sp_title, npTitle) || strcmp(s.sp_artist, npArtist)) {
-    if (!npNeedAll && npTitle[0]) {
-      strlcpy(npOldTitle, npTitle, sizeof(npOldTitle));
-      strlcpy(npOldArtist, npArtist, sizeof(npOldArtist));
-      npTitleMoving = true;
-    }
-    strlcpy(npTitle, s.sp_title, sizeof(npTitle));
-    strlcpy(npArtist, s.sp_artist, sizeof(npArtist));
-    npTitleMs = now;
-  }
-  if (s.sp_playing != npPlaying) {
-    npPlaying = s.sp_playing;
-    if (!npNeedAll) { npPlayMoving = true; npPlayMs = now; }
-    all = true;                                  // the label changes too
-  }
-  if (newArtReady) {
-    newArtReady = false;
-    if (!npNeedAll) { npArtWiping = true; npArtMs = now; all = true; }   // new tint for the page
-  }
-
-  float enter = npEntered ? 1.0f : animProgress(npEnterMs, now, 500);
-  if (enter >= 1 && !npEntered) { npEntered = true; all = true; }
-  float k = easeOutCubic(enter);
-  if (enter < 1) all = true;
-
-  if (npNeedAll) tft.fillScreen(npBg());
-  else if (npArtWiping && now - npArtMs < 30) {   // the page takes the new cover's tint; the old cover stays to be wiped over
-    uint16_t bg = npBg();
-    int ay = npArtY();
-    tft.fillRect(0, 0, 320, ay, bg);
-    tft.fillRect(0, ay + NP_ART, 320, 240 - ay - NP_ART, bg);
-    tft.fillRect(0, ay, NP_ART_X, NP_ART, bg);
-    tft.fillRect(NP_ART_X + NP_ART, ay, 320 - NP_ART_X - NP_ART, NP_ART, bg);
-  }
-
-  // the cover
-  if (all || npArtWiping) {
-    float reveal = 1;
-    if (npArtWiping) {
-      reveal = easeInOutCubic(animProgress(npArtMs, now, 520));
-      if (reveal >= 1) npArtWiping = false;
-    }
-    int x = NP_ART_X - (int)((1 - k) * 18);
-    if (enter < 1) tft.fillRect(0, npArtY(), NP_ART_X + NP_ART + 2, NP_ART, npBg());
-    npCover(k, reveal, x);
-  }
-
-  // the title and artist (redrawn while changing or scrolling)
-  float tr = npTitleMoving ? animProgress(npTitleMs, now, 460) : 1.0f;
-  bool scrolling = aaTextWidth(AA_DISP20, npTitle) > NP_COL_R - NP_COL_X;
-  if (all || npTitleMoving || (scrolling && now - npLastText >= 40)) {
-    npText(k, tr, now);
-    npLastText = now;
-    if (tr >= 1) npTitleMoving = false;
-  }
-
-  char label[40];
-  npLabelText(s, label, sizeof(label));
-  if (all || strcmp(label, npLabelShown)) {
-    npLabel(k, label);
-    strlcpy(npLabelShown, label, sizeof(npLabelShown));
-  }
-
-  npLineTick(s, k, all, now);
-
-  float pm = npPlayMoving ? animProgress(npPlayMs, now, 240) : 1.0f;
-  if (all || npPlayMoving) {
-    npControls(k, npPlaying ? 1 - pm : pm);    // shows pause while playing
-    if (pm >= 1) npPlayMoving = false;
-  }
-
-  float bdt = npLastBars ? (now - npLastBars) / 1000.0f : dt;
-  if (bdt > 0.2f) bdt = 0.2f;
-  npLastBars = now;
-  npBars(s, k, t, bdt);
-  npNeedAll = false;
-}
-
-// ------------------------------------------------------------- Timer, stopwatch, world
-// Firmware 2.7. Sage keeps the timer and stopwatch (desk/tools.py) and says
-// where they stand; these screens count between its messages. Each band is
-// redrawn only when what it shows changes.
-
-static const uint16_t TOOL_BG = 0x0841;
 static bool toolAll = true;
-static char toolTitleShown[32], toolBigShown[24], toolHintShown[64];
-static int  toolBarShown = -1, toolLapsShown = -1, toolMinuteShown = -1;
-static uint16_t toolInkShown = 0;
+static int  toolMinuteShown = -1;
 
 void toolScreenReset() {
   toolAll = true;
-  toolTitleShown[0] = toolBigShown[0] = toolHintShown[0] = '\0';
-  toolBarShown = toolLapsShown = toolMinuteShown = -1;
+  toolMinuteShown = -1;
+  timerReset();
 }
 
 // "4:59", or past an hour "1:02" with the seconds apart (":34"); the
@@ -1183,157 +1054,137 @@ static void splitTime(uint32_t ms, bool tenths, char* big, size_t bn, char* smal
   }
 }
 
-static void toolLine(const char* text, int baseline, const AAFont& f, uint16_t color, char* shown, size_t n) {
-  if (!toolAll && strcmp(text, shown) == 0) return;
-  strlcpy(shown, text, n);
-  AASurface sf;
-  if (band(sf, 0, 320, baseline, f, TOOL_BG)) {
-    char fitted[64];
-    strlcpy(fitted, text, sizeof(fitted));
-    fitText(fitted, f, 300);
-    aaTextCentered(sf, 160, baseline, fitted, f, color);
-    aaEnd(sf);
-  }
+// The card's 292 x 200 layout, centred on whatever card Screen fit leaves.
+static void toolOrigin(int& ox, int& oy) {
+  const FitCard c = screenCard();
+  ox = c.x + (c.w - 292) / 2;
+  oy = c.y + (c.h - 200) / 2;
 }
 
-// The big time, with its small part (seconds past an hour, or tenths) after it.
-static void toolBig(uint32_t ms, bool tenths, uint16_t ink) {
-  char big[12], small[8], key[24];
-  splitTime(ms, tenths, big, sizeof(big), small, sizeof(small));
-  snprintf(key, sizeof(key), "%s%s", big, small);
-  if (!toolAll && ink == toolInkShown && strcmp(key, toolBigShown) == 0) return;
-  strlcpy(toolBigShown, key, sizeof(toolBigShown));
-  toolInkShown = ink;
-  const AAFont& f = AA_MONO_TIME;
-  const int base = VY(124);
-  AASurface sf;
-  if (!aaBegin(sf, 0, base - f.ascent - 1, 320, f.ascent + f.descent + 3, TOOL_BG)) return;
-  int wb = aaTextWidth(f, big), ws = small[0] ? aaTextWidth(AA_DISP20, small) + 4 : 0;
-  int x = 160 - (wb + ws) / 2;
-  x = aaText(sf, x, base, big, f, ink);
-  if (small[0]) aaText(sf, x + 4, base, small, AA_DISP20, aaMix(ink, TOOL_BG, 70));
-  aaEnd(sf);
+// The whole screen on a reset: the frame round the card, then the card.
+static void toolPaintAll(StripPaint paint) {
+  const FitCard c = screenCard();
+  tft.fillRect(0, 0, 320, c.y, 0x0000);
+  tft.fillRect(0, c.y + c.h, 320, 240 - c.y - c.h, 0x0000);
+  tft.fillRect(0, c.y, c.x, c.h, 0x0000);
+  tft.fillRect(c.x + c.w, c.y, 320 - c.x - c.w, c.h, 0x0000);
+  drawStrips(c.x, c.y, c.w, c.h, paint, nullptr);
 }
 
-static void timerScreen(const LumoState& s) {
-  uint32_t left = 0;
-  if (s.tm_state == TOOL_RUNNING) left = (int32_t)(s.tm_end - millis()) > 0 ? s.tm_end - millis() : 0;
-  else if (s.tm_state == TOOL_PAUSED) left = s.tm_left_ms;
-  else if (s.tm_state == TOOL_IDLE) left = s.tm_total_ms;
-  const uint16_t white = aaRGB(236, 239, 244), muted = aaRGB(120, 128, 140), amber = aaRGB(255, 166, 64);
+struct StopwatchView {
+  char big[12], small[8], laps[3][2][20], hint[32];
+  bool dim;                                    // paused
+};
+static StopwatchView sw;
 
-  toolLine(s.tm_label[0] ? s.tm_label : "Timer", VY(34), AA_SEMI11, muted, toolTitleShown, sizeof(toolTitleShown));
-
-  uint16_t ink = white;
-  if (s.tm_state == TOOL_PAUSED) ink = muted;
-  else if (s.tm_state == TOOL_IDLE) ink = aaRGB(70, 76, 86);
-  else if (s.tm_state == TOOL_DONE) {
-    float k = 0.5f + 0.5f * sinf(millis() / 1000.0f * 6.2831853f * 1.2f);
-    ink = aaMix(amber, white, (uint8_t)(k * 200));
+static void stopwatchPaint(AASurface& sf, const void*) {
+  int ox, oy;
+  toolOrigin(ox, oy);
+  drawCard(sf);
+  const uint16_t ink = aaRGB(245, 243, 238), mute = aaRGB(146, 150, 160), teal = aaRGB(70, 220, 190);
+  aaText(sf, ox + 16, oy + 32, "Stopwatch", AA_DISP20, ink);
+  // The big digits are centred with a fixed space for the small part, so the
+  // tenths can change without moving anything.
+  if (stripTouches(sf, oy + 46, 66)) {
+    int wb = aaTextWidth(AA_TIME76, sw.big), ws = aaTextWidth(AA_DISP20, sw.small[0] == ':' ? ":00" : ".0") + 4;
+    int x = aaText(sf, ox + 146 - (wb + ws) / 2, oy + 106, sw.big, AA_TIME76, sw.dim ? mute : ink);
+    aaText(sf, x + 4, oy + 106, sw.small, AA_DISP20, mute);
   }
-  // Rounded up, so "0:00" shows only when it has run out.
-  toolBig(s.tm_state == TOOL_RUNNING || s.tm_state == TOOL_PAUSED ? ((left + 999) / 1000) * 1000 : left, false, ink);
-
-  // What's left, as a bar.
-  int fill = s.tm_total_ms && s.tm_state != TOOL_IDLE ? (int)(240.0f * left / s.tm_total_ms + 0.5f) : 0;
-  if (toolAll || fill != toolBarShown) {
-    toolBarShown = fill;
-    AASurface sf;
-    const int y = VY(150);
-    if (aaBegin(sf, 36, y - 4, 248, 9, TOOL_BG)) {
-      aaRoundRect(sf, 40, y - 2, 240, 4, 2, aaRGB(32, 36, 44));
-      if (fill > 1) aaRoundRect(sf, 40, y - 2, fill, 4, 2, amber);
-      aaEnd(sf);
-    }
+  for (int i = 0; i < 3; i++) {
+    aaText(sf, ox + 62, oy + 132 + i * 18, sw.laps[i][0], AA_BODY13, i ? mute : teal);
+    aaTextRight(sf, ox + 230, oy + 132 + i * 18, sw.laps[i][1], AA_BODY13, i ? mute : teal);
   }
-
-  const char* hint = s.tm_state == TOOL_RUNNING ? "OK pause    < cancel    > 1 more min"
-                   : s.tm_state == TOOL_PAUSED  ? "OK carry on    < cancel"
-                   : s.tm_state == TOOL_DONE    ? "Time's up. Press any button."
-                   : "OK starts it again. Set timers in Sage.";
-  toolLine(hint, VY(196), AA_BODY11, s.tm_state == TOOL_DONE ? amber : muted, toolHintShown, sizeof(toolHintShown));
+  aaTextCentered(sf, ox + 146, oy + 190, sw.hint, AA_BODY13, mute);
 }
 
 static void stopwatchScreen(const LumoState& s) {
   uint32_t ms = s.sw_base_ms + (s.sw_running ? millis() - s.sw_mark : 0);
-  const uint16_t white = aaRGB(236, 239, 244), muted = aaRGB(120, 128, 140), teal = aaRGB(70, 220, 190);
-  toolLine("Stopwatch", VY(34), AA_SEMI11, muted, toolTitleShown, sizeof(toolTitleShown));
-  toolBig(ms, true, s.sw_running || ms == 0 ? white : muted);
-
+  StopwatchView v;
+  memset(&v, 0, sizeof(v));
+  splitTime(ms, true, v.big, sizeof(v.big), v.small, sizeof(v.small));
+  v.dim = !s.sw_running && ms;
   // The last laps, newest first, numbered as Sage counts them.
-  int laps = s.sw_lap_count * 8 + s.sw_lap_shown;
-  if (toolAll || laps != toolLapsShown) {
-    toolLapsShown = laps;
-    AASurface sf;
-    const int top = VY(140), h = VY(188) - top;
-    if (aaBegin(sf, 0, top, 320, h, TOOL_BG)) {
-      int rows = min((int)s.sw_lap_shown, 3);
-      for (int i = 0; i < rows; i++) {
-        int idx = s.sw_lap_shown - 1 - i;
-        char name[12], big[12], small[8], t[24];
-        snprintf(name, sizeof(name), "Lap %u", (unsigned)(s.sw_lap_count - i));
-        splitTime(s.sw_laps[idx], true, big, sizeof(big), small, sizeof(small));
-        snprintf(t, sizeof(t), "%s%s", big, small);
-        int base = top + 13 + i * 16;
-        uint16_t c = i == 0 ? teal : muted;
-        aaText(sf, 96, base, name, AA_BODY11, c);
-        aaTextRight(sf, 224, base, t, AA_BODY11, c);
-      }
-      aaEnd(sf);
-    }
+  for (int i = 0; i < min((int)s.sw_lap_shown, 3); i++) {
+    char big[12], small[8];
+    snprintf(v.laps[i][0], sizeof(v.laps[i][0]), "Lap %u", (unsigned)(s.sw_lap_count - i));
+    splitTime(s.sw_laps[s.sw_lap_shown - 1 - i], true, big, sizeof(big), small, sizeof(small));
+    snprintf(v.laps[i][1], sizeof(v.laps[i][1]), "%s%s", big, small);
   }
+  strlcpy(v.hint, s.sw_running ? "OK pause    > lap" : ms ? "OK carry on    < reset" : "OK start", sizeof(v.hint));
 
-  const char* hint = s.sw_running ? "OK pause    > lap" : ms ? "OK carry on    < reset" : "OK start";
-  toolLine(hint, VY(204), AA_BODY11, muted, toolHintShown, sizeof(toolHintShown));
+  StopwatchView old = sw;
+  sw = v;
+  int ox, oy;
+  toolOrigin(ox, oy);
+  if (toolAll) { toolPaintAll(stopwatchPaint); return; }
+  if (strcmp(v.big, old.big) || v.dim != old.dim || (v.small[0] == ':') != (old.small[0] == ':')) {
+    drawStrips(ox + 16, oy + 46, 260, 66, stopwatchPaint, nullptr);
+  } else if (strcmp(v.small, old.small)) {     // only the tenths: just their corner
+    int wb = aaTextWidth(AA_TIME76, v.big), ws = aaTextWidth(AA_DISP20, v.small[0] == ':' ? ":00" : ".0") + 4;
+    drawStrips(ox + 146 - (wb + ws) / 2 + wb + 2, oy + 84, ws + 6, 28, stopwatchPaint, nullptr);
+  }
+  if (memcmp(v.laps, old.laps, sizeof(v.laps))) drawStrips(ox + 56, oy + 118, 180, 54, stopwatchPaint, nullptr);
+  if (strcmp(v.hint, old.hint)) drawStrips(ox + 16, oy + 176, 260, 20, stopwatchPaint, nullptr);
+}
+
+struct WorldRow { char name[16], sub[32], time[12]; };
+static WorldRow world[MAX_WORLD_CLOCKS + 1];
+static int      worldRows = 0;                 // 0: no places yet
+
+static void worldPaint(AASurface& sf, const void*) {
+  int ox, oy;
+  toolOrigin(ox, oy);
+  drawCard(sf);
+  const uint16_t ink = aaRGB(245, 243, 238), mute = aaRGB(146, 150, 160), line = aaRGB(56, 60, 70);
+  aaText(sf, ox + 16, oy + 32, "World", AA_DISP20, ink);
+  if (!worldRows) {
+    aaTextCentered(sf, ox + 146, oy + 108, "Add places on the LUMO page in Sage", AA_BODY13, mute);
+    return;
+  }
+  const int rowH = min(52, 154 / worldRows);
+  for (int r = 0; r < worldRows; r++) {
+    int top = oy + 42 + r * rowH, mid = top + rowH / 2;
+    if (!stripTouches(sf, top, rowH)) continue;
+    if (r) aaRoundRect(sf, ox + 16, top, 260, 1, 0, line);
+    aaText(sf, ox + 16, mid - 1, world[r].name, AA_BODY13, r ? ink : mute);
+    aaText(sf, ox + 16, mid + 14, world[r].sub, AA_BODY11, mute);
+    aaTextRight(sf, ox + 276, mid + 8, world[r].time, AA_DISP20, r ? ink : mute);
+  }
 }
 
 static void worldScreen(const LumoState& s, const ClockNow& c) {
   if (!toolAll && c.m == toolMinuteShown) return;
   toolMinuteShown = c.m;
-  const uint16_t white = aaRGB(236, 239, 244), muted = aaRGB(120, 128, 140), line = aaRGB(30, 34, 42);
-  toolLine("World", VY(26), AA_SEMI11, muted, toolTitleShown, sizeof(toolTitleShown));
-  if (!s.wc_count) {
-    toolLine("Add places on the LUMO page in Sage", VY(118), AA_BODY11, muted, toolHintShown, sizeof(toolHintShown));
-    toolAll = false;
-    return;
-  }
+  memset(world, 0, sizeof(world));
+  worldRows = s.wc_count ? s.wc_count + 1 : 0;
   int here = c.h * 60 + c.m;
-  int rows = s.wc_count + 1;
-  int rowH = (VY(210) - VY(40)) / rows;
-  for (int r = 0; r < rows; r++) {
+  for (int r = 0; r < worldRows; r++) {
+    WorldRow& w = world[r];
     int mins = here + (r ? s.wc_offset[r - 1] : 0);
     int dayShift = mins < 0 ? -1 : mins >= 1440 ? 1 : 0;
     mins = (mins % 1440 + 1440) % 1440;
-    char hs[4], t[16], sub[32];
+    char hs[4];
     hourText(s, mins / 60, hs, sizeof(hs));
-    if (s.hour24) snprintf(t, sizeof(t), "%s:%02d", hs, mins % 60);
-    else snprintf(t, sizeof(t), "%s:%02d %s", hs, mins % 60, mins >= 720 ? "PM" : "AM");
+    if (s.hour24) snprintf(w.time, sizeof(w.time), "%s:%02d", hs, mins % 60);
+    else snprintf(w.time, sizeof(w.time), "%s:%02d %s", hs, mins % 60, mins >= 720 ? "PM" : "AM");
+    strlcpy(w.name, r ? s.wc_name[r - 1] : "Here", sizeof(w.name));
     if (r == 0) {
-      snprintf(sub, sizeof(sub), "%s", s.weekday);
+      snprintf(w.sub, sizeof(w.sub), "%s", s.weekday);
     } else {
       int off = s.wc_offset[r - 1], a = abs(off);
       const char* day = dayShift < 0 ? "Yesterday" : dayShift > 0 ? "Tomorrow" : "Today";
-      if (!off) snprintf(sub, sizeof(sub), "%s, same time", day);
-      else if (a % 60) snprintf(sub, sizeof(sub), "%s, %d:%02d %s", day, a / 60, a % 60, off > 0 ? "ahead" : "behind");
-      else snprintf(sub, sizeof(sub), "%s, %d h %s", day, a / 60, off > 0 ? "ahead" : "behind");
-    }
-    AASurface sf;
-    int top = VY(40) + r * rowH;
-    if (aaBegin(sf, 0, top, 320, rowH, TOOL_BG)) {
-      if (r) aaLine(sf, 24, top + 0.5f, 296, top + 0.5f, 1, line);
-      int mid = top + rowH / 2;
-      aaText(sf, 24, mid - 2, r ? s.wc_name[r - 1] : "Here", AA_SEMI11, r ? white : muted);
-      aaText(sf, 24, mid + 14, sub, AA_BODY11, muted);
-      aaTextRight(sf, 296, mid + 8, t, AA_DISP20, r ? white : muted);
-      aaEnd(sf);
+      if (!off) snprintf(w.sub, sizeof(w.sub), "%s, same time", day);
+      else if (a % 60) snprintf(w.sub, sizeof(w.sub), "%s, %d:%02d %s", day, a / 60, a % 60, off > 0 ? "ahead" : "behind");
+      else snprintf(w.sub, sizeof(w.sub), "%s, %d h %s", day, a / 60, off > 0 ? "ahead" : "behind");
     }
   }
+  toolPaintAll(worldPaint);                    // once a minute: every time on it changes
 }
 
 void toolScreenTick(ScreenMode screen, const LumoState& s) {
   static uint32_t nextDraw = 0;
   if (!framePace(nextDraw, millis(), 40, toolAll)) return;   // ~25 fps is plenty
-  if (screen == SCREEN_TIMER) timerScreen(s);
+  if (screen == SCREEN_TIMER) timerTick(s);
   else if (screen == SCREEN_STOPWATCH) stopwatchScreen(s);
   else if (screen == SCREEN_WORLD) {
     ClockNow c = clockNow();

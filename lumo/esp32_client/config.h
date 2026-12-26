@@ -157,7 +157,7 @@
 #define FRAME_VERT    20
 
 // ===================== FIRMWARE =====================
-#define FW_VERSION "2.24.1"
+#define FW_VERSION "2.25.0"
 
 // Trial boot (2.18, ota.cpp): a new version is kept once Sage has accepted it
 // and it has run this long without restarting...
@@ -182,7 +182,8 @@ enum Button       { BTN_NONE, BTN_OK, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN
 // and goes back to it when the card is answered or times out.
 // The timer, stopwatch and world clock screens (2.7) are drawn in faces.cpp.
 enum ScreenMode   { SCREEN_CLOCK, SCREEN_SYSTEM, SCREEN_SPOTIFY, SCREEN_TASKS, SCREEN_ALARM, SCREEN_CONNECTING, SCREEN_MEMORY, SCREEN_CARD,
-                    SCREEN_TIMER, SCREEN_STOPWATCH, SCREEN_WORLD };
+                    SCREEN_TIMER, SCREEN_STOPWATCH, SCREEN_WORLD,
+                    SCREEN_MISSED, SCREEN_RAIN, SCREEN_VOICE };   // 2.25: screens.cpp
 enum CardKind     { CARD_SAGE, CARD_NOTE, CARD_CALL };
 enum NeoMode      { NEO_WARM, NEO_COLOR, NEO_BREATHE, NEO_OFF, NEO_ALARM, NEO_AUTO, NEO_AURORA, NEO_COMET };
 // How the clock screen shows the time (set in Sage, kept in flash). The first
@@ -192,7 +193,7 @@ enum NeoMode      { NEO_WARM, NEO_COLOR, NEO_BREATHE, NEO_OFF, NEO_ALARM, NEO_AU
 // goes quiet) it shows Monolith instead.
 enum ClockStyle   { CLOCK_DIGITAL, CLOCK_MINIMAL, CLOCK_ANALOG,
                     CLOCK_MONOLITH, CLOCK_STACKED, CLOCK_NIGHTSTAND, CLOCK_DIAL,
-                    CLOCK_DEPTH };
+                    CLOCK_DEPTH, CLOCK_HORIZON };   // 2.25: the sky at this time of day (faces_horizon.cpp)
 
 // Alarms the clock rings by itself while it can't reach Sage.
 #define MAX_LOCAL_ALARMS 8
@@ -212,6 +213,9 @@ enum AlarmTone    { TONE_PULSE, TONE_CLASSIC, TONE_RISING, TONE_CHIRP,
 enum ToolState    { TOOL_IDLE, TOOL_RUNNING, TOOL_PAUSED, TOOL_DONE };
 #define MAX_WORLD_CLOCKS 3
 #define STOPWATCH_LAPS   4
+#define MAX_MISSED       3    // apps on the Missed screen (MISSED)
+#define RAIN_HOURS       12   // bars on the Rain screen (RAIN)
+struct MissedApp { char app[20]; char text[40]; uint8_t n; uint8_t r, g, b; };
 
 // What the case window shows and how the faces use it (FIT from Sage, kept in
 // flash except for `test`). l/r/t/b: columns and rows hidden on each side.
@@ -235,6 +239,7 @@ struct LumoState {
   char     sp_artist[64] = "";
   uint32_t sp_progress_ms = 0;
   uint32_t sp_duration_ms = 0;
+  uint32_t sp_at          = 0;   // millis() when sp_progress_ms was right
   bool     sp_playing = false;
   // About the song, from Sage (SONG_INFO, LYRIC). Looked up, not heard: the
   // tempo is an estimate, so the light keeps the song's pace, not its beat.
@@ -250,6 +255,12 @@ struct LumoState {
   uint16_t neo_hue        = 0;
   char    tasks[5][96];
   uint8_t task_count = 0;
+  // 2.25: today's tally, the row chosen with LEFT / RIGHT (TASK_SEL; -1 none)
+  // and the row just ticked (TASK_DONE; the list follows a moment later).
+  uint8_t tasks_done  = 0, tasks_total = 0;
+  int8_t  task_sel    = -1;
+  int8_t  task_ticked = -1;
+  unsigned long task_ticked_at = 0;
   bool    alarm_ringing = false;
   uint8_t alarm_h = 7, alarm_m = 0;
   bool    alarm_set = false;   // true when the Pi reports an upcoming alarm
@@ -261,6 +272,7 @@ struct LumoState {
   uint8_t    snooze_minutes    = 5;
   uint8_t    haptic_strength   = HAPTIC_STRENGTH;   // 0-100, set in Sage
   uint8_t    backlight         = BL_DEFAULT;        // screen brightness 0-100, set in Sage
+  bool       backlight_off     = false;             // the BACKLIGHT test: dark until switched back on
   bool       local_ringing     = false;
 
   // How to show the time (from CLOCK).
@@ -282,6 +294,9 @@ struct LumoState {
   uint32_t   tm_left_ms  = 0;          // while paused
   uint32_t   tm_total_ms = 0;
   char       tm_label[25] = "";
+  bool       tm_focus    = false;      // 2.25: a focus session (or its break), not a plain timer
+  bool       tm_break    = false;
+  uint8_t    tm_session  = 0, tm_sessions = 0;
   bool       sw_running  = false;
   uint32_t   sw_base_ms  = 0;          // elapsed when sw_mark was taken
   uint32_t   sw_mark     = 0;
@@ -296,6 +311,30 @@ struct LumoState {
   bool       hap_buttons = true;
   bool       hap_notify  = true;
   bool       night       = false;
+  uint8_t    night_backlight = 100;    // 2.25: the screen's brightness at night (never above the day's)
+  bool       away        = false;      // nobody home (AWAY): the light row stays dark
+  bool       light_press = true;       // the row answers button presses (LIGHTS "press")
+  // The day's weather ahead (WEATHER); minutes of the day, -1 when unknown.
+  bool       wx_day = false;           // wx_hi and wx_lo are known
+  int8_t     wx_hi = 0, wx_lo = 0;
+  int16_t    sun_up = -1, sun_down = -1;
+  // The next event today (NEXT): its name, time, and millis() when it starts.
+  bool       next_set = false;
+  char       next_title[32] = "";
+  uint8_t    next_h = 0, next_m = 0;
+  uint32_t   next_at = 0;
+  // A sunrise before an alarm (SUNRISE): millis() when the alarm rings.
+  bool       sunrise = false;
+  uint32_t   sunrise_end = 0, sunrise_total_ms = 0;
+  // What came in while you were out (MISSED), newest app first.
+  MissedApp  missed[MAX_MISSED];
+  uint8_t    missed_count = 0;
+  // Rain ahead (RAIN): percent chance for each hour from rain_h0.
+  bool       rain = false;
+  char       rain_title[32] = "";
+  char       rain_note[48]  = "";
+  uint8_t    rain_h0 = 0;
+  uint8_t    rain_pct[RAIN_HOURS] = {0};
   // Pi 5 System Vitals
   float   cpu_temp = 0.0f;
   uint8_t cpu_pct  = 0;
@@ -324,7 +363,7 @@ struct LumoState {
 
   // JARVIS Voice Companion State
   char          voice_state[16]    = "IDLE";
-  char          voice_subtitle[48] = "";
+  char          voice_subtitle[120] = "";
   float         voice_volume       = 0.0f;
 
   // Memories Photo Frame
@@ -341,5 +380,6 @@ struct LumoState {
   bool       flag_voice_changed   = false;
   bool       flag_memory_changed  = false;
   bool       flag_tools_changed   = false;
+  bool       flag_info_changed    = false;   // MISSED or RAIN
   ScreenMode next_screen          = SCREEN_CLOCK;
 };

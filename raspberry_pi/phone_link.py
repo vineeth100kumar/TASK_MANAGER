@@ -46,6 +46,7 @@ away_after: Callable[[], float] = lambda: AWAY_AFTER
 # Bundle ids whose notifications are passed on. Empty means every app.
 # Set by db_server: Herald announces some phone notifications and a low battery.
 on_phone_notification = None   # fn(entry dict)
+keep_existing = lambda: True     # fn() -> whether those also go in the list and the log (not when only the clock's Missed screen wants them)
 fetch_existing = lambda: False   # fn() -> True while the phone's older notifications are wanted (Herald's recap, just after you get back)
 on_phone_call = None           # fn(event: ringing|ringing_stopped|missed, uid) (room_music.py)
 on_phone_battery = None        # fn(level 0..100)
@@ -407,12 +408,13 @@ class PhoneLink:
         state.pop("journal", None)
         await self._emit({"type": "PHONE_STATUS", **state})
 
-    async def add_notification(self, item: dict) -> None:
+    async def add_notification(self, item: dict, keep: bool = True) -> Optional[dict]:
         """Store one notification and tell the web app. Also used by the
-        /api/phone/notifications route, so it can be tried without a phone."""
+        /api/phone/notifications route, so it can be tried without a phone.
+        Returns it, stored or (`keep` False) only tidied up."""
         app_id = item.get("appId", "")
         if ALLOWED_APPS and app_id and app_id not in ALLOWED_APPS:
-            return
+            return None
         entry = {
             "id": str(item.get("uid") or f"local-{int(time.time() * 1000)}"),
             "app": item.get("app") or app_label(app_id),
@@ -427,11 +429,14 @@ class PhoneLink:
             "at": int(time.time() * 1000),
             "preExisting": bool(item.get("preExisting")),
         }
+        if not keep:
+            return entry
         self.notifications = deque((n for n in self.notifications if n["id"] != entry["id"]), maxlen=KEEP)
         self.notifications.append(entry)
         self._save_to_log(entry)
         if not entry["preExisting"]:    # an old one is kept (list, log, recap) but gives no card or light
             await self._emit({"type": "PHONE_NOTIFICATION", "notification": entry})
+        return entry
 
     async def remove_notification(self, notification_id: str, from_phone: bool = False) -> None:
         before = len(self.notifications)
@@ -1230,13 +1235,14 @@ class PhoneLink:
                 waiting.set()
             self.say("ancs-detail", f"ANCS details: uid={attrs.get('uid')} app={attrs.get('appId', '')[:40]}")
             item = {**note, **attrs}
+            keep = not item.get("preExisting") or keep_existing()
             # A notification the phone is repeating after a reconnect is old, flagged or not.
             if self._seen.is_resend(item, self._subscribed_at):
                 item["preExisting"] = True
-            await self.add_notification(item)
-            if on_phone_notification and self.notifications:
+            entry = await self.add_notification(item, keep)
+            if on_phone_notification and entry:
                 try:
-                    on_phone_notification(dict(self.notifications[-1]))
+                    on_phone_notification(dict(entry))
                 except Exception as e:
                     log.info("Herald notification hook failed: %s", e)
         elif uuid == AMS_ENTITY_UPDATE:

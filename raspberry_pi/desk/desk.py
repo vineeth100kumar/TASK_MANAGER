@@ -32,6 +32,9 @@ The clock only draws and reports button presses; this decides what it shows:
   dims everything at night, and can ring a tone, flash the clock to find it
   or restart it. Whatever it changes is announced as DESK_STATE, so an open
   page follows along.
+- Firmware 2.25's extras (scenes.py): ticking tasks and focus sessions on the
+  clock, the next event, rain, what you missed, Sage's words and a sunrise
+  before the alarm.
 """
 
 import asyncio
@@ -41,10 +44,12 @@ import time
 from typing import Any, Awaitable, Callable, List, Optional, Set
 
 import item_actions
+import notification_seen
 import notifier
 from desk import ambient, art, depth, gallery as desk_gallery, settings as desk_settings, song, today
 from desk.alarms import TONE_CYCLE_MS, Alarms, is_alarm
 from desk.ota import ALARM_MARGIN_MINUTES, FirmwareUpdates
+from desk.scenes import INFO_SCREENS, SCENE_ACTIONS, Scenes
 from desk.tools import Stopwatch, Timer
 from desk.controller import DeskController, fit
 
@@ -76,7 +81,7 @@ TOOLS_FIRMWARE = (2, 8)
 DEPTH_FIRMWARE = (2, 9)
 
 
-class Desk:
+class Desk(Scenes):
     def __init__(
         self,
         link,
@@ -93,6 +98,9 @@ class Desk:
         settings: Optional[dict] = None,
         morning_line: Callable[[], Optional[str]] = lambda: None,
         ota: Optional[FirmwareUpdates] = None,
+        completed: Callable[[str], List[dict]] = notifier.completed_since,
+        notes: Callable[[], List[dict]] = desk_gallery.load_notes,
+        mono: Callable[[], float] = time.monotonic,
     ) -> None:
         self.link = link
         self.now = now
@@ -106,6 +114,9 @@ class Desk:
         self.song_lyrics = song_lyrics
         self.vitals = vitals or ambient.Vitals()
         self.morning_line = morning_line
+        self.mono = mono
+        self._init_scenes(completed)
+        self._refresh_lock = asyncio.Lock()
 
         self.settings = settings or desk_settings.defaults()
         self.lights_off = False
@@ -121,6 +132,7 @@ class Desk:
         self.controller.action_for = self.action_for
         self.controller.other_action = self.other_action
         self.controller.clock_extra = self.clock_extra
+        self.controller.lights_extra = self.lights_extra
         self.controller.after_redraw = self.after_redraw
         self.controller.on_screen = self.on_screen
 
@@ -159,10 +171,12 @@ class Desk:
         self.gallery = desk_gallery.Gallery(
             send_binary=link.send_binary,
             send_json=link.send,
-            items=items,
+            completed=self.recent_done,
+            notes=notes,
             photos_dir=str(desk_gallery.PHOTOS_DIR),
         )
-        self.gallery.configure(self.settings.get("gallery", {}))
+        self.gallery.placed = lambda: self.has_scenes
+        self.gallery.configure(self.settings.get("gallery", {}), self.settings["screen"])
 
     # --- Sage's items ---
 
@@ -204,6 +218,10 @@ class Desk:
 
     async def refresh(self) -> None:
         """Re-read the items: the Today list, the alarms, and the alarm on the face."""
+        async with self._refresh_lock:
+            await self._refresh()
+
+    async def _refresh(self) -> None:
         items = await asyncio.to_thread(self.items)
         now = self.now()
         self.alarms.tz = now.tzinfo
@@ -222,7 +240,9 @@ class Desk:
             await self.change(self.actions.set_fields, alarm.id, Alarms.rolled(alarm, now), SOURCE)
         if missed:
             self.alarms.load(await asyncio.to_thread(self.items))
-        lines = today.lines(items, now, now.tzinfo)
+        rows = today.rows(items, now, now.tzinfo)
+        self.timed = today.timed(items, now, now.tzinfo)
+        lines = [line for _, _, line in rows][:today.MAX_ITEMS]
         self.today_count = len(lines)
         # Radar's line (one trend, one market move) in the morning, when it's
         # switched on in Settings > Radar and there's room under the tasks.
@@ -230,9 +250,10 @@ class Desk:
             extra = await asyncio.to_thread(self.morning_line)
             if extra:
                 lines.append(fit(extra, today.LINE_LEN))
-        if lines != self.today:
-            self.today = lines
-            await self.link.send({"cmd": "SHOW_TASKS", "items": lines})
+        await self.update_tally(rows)
+        self.today = lines
+        await self.send_tasks()
+        await self.send_next()
         if self.next_alarm() != before:
             await self.controller.send_clock()
         await self.send_alarms()
@@ -270,7 +291,12 @@ class Desk:
                 self._refresh_soon = True
                 self._spawn(self._refresh_after_burst())
         elif kind == "PHONE_NOTIFICATION":
-            self._spawn(self.show_notification(event.get("notification") or {}))
+            note = event.get("notification") or {}
+            if self.phone_away:
+                self.phone_note(note)
+            else:
+                self.seen_live.append(notification_seen.fingerprint(note))
+            self._spawn(self.show_notification(note))
         elif kind == "PHONE_NOTIFICATION_REMOVED":
             # Read, cleared or answered on the phone: its card goes too.
             self._spawn(self._guard(self.controller.take_down(f"phone:{event.get('id')}")))
@@ -363,6 +389,9 @@ class Desk:
         phone_link.AWAY_AFTER) or came back. Away starts the gallery;
         back stops it and optionally shows the welcome card."""
         self.phone_away = not home
+        if home and self.phone_left_at is not None:
+            self.came_home()     # first: the phone is already handing over
+        await self.send_away()
         await self.sync_gallery()
         if not home:
             if self.phone_left_at is None:
@@ -402,7 +431,7 @@ class Desk:
             shown = (media.get("app") or "Your phone", "Playing")
         await self.link.send({
             "cmd": "SPOTIFY", "title": shown[0], "artist": shown[1],
-            "progress_ms": 0, "duration_ms": 0, "playing": bool(media.get("playing")),
+            "playing": bool(media.get("playing")), **self.song_progress(media, track),
         })
         if track != self.track and track[0]:
             self.track = track
@@ -475,6 +504,7 @@ class Desk:
                 except Exception as e:
                     log.warning("Ring hook failed: %s", e)
             await self.controller.clear_card()
+            await self.voice("")
             await self.link.send(self.ring_command())
             await self.announce()
         elif now.timestamp() - self.ringing_since > self.settings["alarm"]["ringMinutes"] * 60:
@@ -499,6 +529,7 @@ class Desk:
     async def stop_alarm(self, snooze: bool, woke: bool = True) -> None:
         alarm, self.alarms.ringing = self.alarms.ringing, None
         await self.link.send({"cmd": "ALARM_OFF"})
+        await self.sunrise_off()
         if alarm is None:
             return
         if woke and not snooze and alarm.wake and on_wake is not None:
@@ -563,8 +594,15 @@ class Desk:
                 await self.stop_alarm(snooze=action == "snooze_alarm")
             return True  # a ringing alarm takes every button, even a locked clock's
         if self.timer.state == "done":
-            await self.timer_do("cancel")
+            if self.timer.focus and self.has_scenes and (remote or not self.settings["buttons"]["locked"]):
+                await self.focus_done_button(button)
+            else:
+                await self.timer_do("cancel")
             return True  # any button stops a finished timer
+        if self.controller.screen in INFO_SCREENS and button in ("LEFT", "OK", "RIGHT") and not self.card_up() \
+                and (remote or not self.settings["buttons"]["locked"]):
+            await self.close_info()
+            return True
         if self.gallery.active and not self.phone_away:
             # Photo frame mode: a press brings the clock back for a while.
             peeking = time.time() < self.gallery_peek_until
@@ -575,7 +613,12 @@ class Desk:
         return self.settings["buttons"]["locked"] and not remote
 
     def action_for(self, button: str) -> str:
-        return desk_settings.action_for(self.settings, button, self.controller.screen, ringing=False)
+        action = desk_settings.action_for(self.settings, button, self.controller.screen, ringing=False)
+        if action in SCENE_ACTIONS and not self.has_scenes:
+            # An older clock keeps what the button did before these came.
+            action = self.settings["buttons"]["map"]["default"].get(button, "none")
+            return "none" if action in SCENE_ACTIONS else action
+        return action
 
     async def other_action(self, action: str) -> None:
         if action in MEDIA_ACTIONS:
@@ -590,6 +633,13 @@ class Desk:
             await self.timer_do({"timer_toggle": "toggle", "timer_cancel": "cancel", "timer_add_minute": "add"}[action], seconds=60)
         elif action.startswith("stopwatch_"):
             await self.stopwatch_do(action.split("_", 1)[1])
+        elif action in SCENE_ACTIONS and self.has_scenes:
+            if action == "focus_start":
+                await self.focus_start()
+            elif action == "focus_toggle":
+                await self.focus_toggle()
+            else:
+                await self.task_action(action)
 
     async def press(self, button: str) -> None:
         """A press sent from Sage: the same as the clock's own button, but
@@ -605,12 +655,15 @@ class Desk:
             night = self.settings["night"]
             out = {"mode": night["lightsMode"], "brightness": night["brightness"]}
         else:
-            out = dict(self.settings["lights"])
+            out = {k: v for k, v in self.settings["lights"].items() if k != "scenes"}
         if out["mode"] == "PHOTO":  # the depth photo's main colour; warm white without one
             hue = depth.ring_hue()
             out = {"mode": "COLOR", "brightness": out["brightness"], "hue": hue} if hue is not None \
                 else {"mode": "WARM", "brightness": out["brightness"]}
         return out
+
+    def lights_extra(self) -> dict:
+        return {"press": self.settings["lights"]["scenes"]["press"]} if self.has_scenes else {}
 
     async def photo_changed(self) -> None:
         """A new depth photo or crop: the face, and the ring if it follows the photo."""
@@ -664,7 +717,7 @@ class Desk:
         if self.gallery_wanted():
             if self.gallery.active or not self.link.connected:
                 return
-            self.gallery.configure(self.settings.get("gallery", {}))
+            self.gallery.configure(self.settings.get("gallery", {}), self.settings["screen"])
             self.gallery.start()
             self.gallery_peek_until = 0.0
             await self.gallery.show_current()
@@ -691,7 +744,7 @@ class Desk:
     async def apply_settings(self, new: dict) -> None:
         """Use settings just saved in Sage, and show them on the clock now."""
         self.settings = new
-        self.gallery.configure(new.get("gallery", {}))
+        self.gallery.configure(new.get("gallery", {}), new["screen"])
         self.night = desk_settings.in_night(new, self.now().hour, self.now().minute)
         self.controller.screens = new["screens"]
         self.controller.lights = self.lights()
@@ -706,25 +759,32 @@ class Desk:
         await self.controller.send_clock()
         await self.send_alarms()
         await self.send_tool_settings(force=True)
+        await self.send_next()
+        await self.rain_tick()
         if self.controller.screen not in new["screens"] and not self.controller.card:
             await self.controller.show_screen(new["homeScreen"])
         await self.sync_gallery()
 
     async def on_screen(self, screen: str) -> None:
         self.depth_sent = None  # a new screen; the clock asks again if it's the face
+        if screen != "TASKS" and self.sel_id is not None:
+            await self.select(None)
         if screen == "SYSTEM":
             await self.link.send(self.vitals.command())
 
     async def after_redraw(self) -> None:
         """The rest of what a freshly connected clock needs."""
         self.depth_sent = None
-        await self.link.send({"cmd": "SHOW_TASKS", "items": self.today})
+        self.holding_tasks = False
+        if self.has_scenes:
+            await self.recount()
+        await self.send_tasks(force=True)
         await self.send_haptics()
         await self.send_fit()
         await self.send_brightness()
         await self.send_alarms(force=True)
         if self.weather:
-            await self.link.send(self.weather)
+            await self.link.send(self.weather_command())
         if not self.track and (self.phone.media or {}).get("playing"):
             await self.show_media(self.phone.media)  # playing, title not known yet
         if self.track:
@@ -740,6 +800,7 @@ class Desk:
         if self.has_tools:
             await self.link.send(self.timer.command())
             await self.link.send(self.stopwatch.command())
+        await self.scenes_redraw()
         if self.gallery.active:
             await self.gallery.show_current()
         else:
@@ -769,7 +830,13 @@ class Desk:
             if await self.link.send(world):
                 self.sent_world = world
         if force:
-            await self.link.send({"cmd": "NIGHT", "on": self.night})
+            await self.link.send(self.night_command())
+
+    def night_command(self) -> dict:
+        command = {"cmd": "NIGHT", "on": self.night}
+        if self.has_scenes:
+            command["screen"] = self.settings["night"]["screenBrightness"]
+        return command
 
     async def night_tick(self) -> None:
         now = self.now()
@@ -783,7 +850,7 @@ class Desk:
             await self.controller.send_lights()
             await self.controller.send_clock()
             if self.has_tools:
-                await self.link.send({"cmd": "NIGHT", "on": night})
+                await self.link.send(self.night_command())
         await self.announce()
 
     async def timer_do(self, action: str, seconds: int = 0, label: str = "") -> None:
@@ -976,9 +1043,13 @@ class Desk:
 
     async def update_weather(self) -> None:
         weather = await self.fetch_weather()
-        if weather and weather != self.weather:
-            self.weather = weather
-            await self.link.send(weather)
+        if not weather:
+            return   # couldn't be reached: keep the last
+        self.rain_hours = weather.get("hours", self.rain_hours)
+        self.weather = {k: v for k, v in weather.items() if k != "hours"}
+        command = self.weather_command()
+        if command != self.sent_weather and await self.link.send(command):
+            self.sent_weather = command
 
     async def ambient(self) -> None:
         """Every two seconds: the vitals while they're on screen."""
@@ -990,7 +1061,8 @@ class Desk:
         a peek at the clock (photo frame mode) holds it."""
         if not self.gallery.active or not self.link.connected:
             return
-        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until:
+        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until \
+                or self.controller.screen in INFO_SCREENS:
             return
         await self.gallery.advance()
 
@@ -1007,6 +1079,7 @@ class Desk:
             self.depth_minutes(),
             self._every(1, self.ring),
             self._every(1, self.tools_tick),
+            self._every(1, self.scene_tick),
             self._every(NIGHT_EVERY, self.night_tick),
             self._every(WORLD_EVERY, self.send_tool_settings),
             self._every(REFRESH_EVERY, self.refresh),

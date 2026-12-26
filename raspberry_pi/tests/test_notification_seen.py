@@ -76,7 +76,7 @@ class Replay(unittest.TestCase):
 
     def test_flagged_resend_makes_no_card_but_is_kept(self):
         link = self.link()
-        with mock.patch("time.time", lambda: self.t):
+        with mock.patch("time.time", lambda: self.t), mock.patch.object(phone_link, "keep_existing", lambda: True):
             self.deliver(link, 3, "Asha", "Dinner?", pre=True)
         self.assertEqual(self.cards(), [])
         self.assertEqual([n["title"] for n in link.notifications], ["Asha"])

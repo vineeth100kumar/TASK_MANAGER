@@ -607,6 +607,30 @@ class DeskTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(s["type"] == "quote" for s in slides))
         self.assertGreater(len(slides), 0)
 
+    async def test_gallery_memories_are_what_you_finished_lately(self):
+        g = self.desk.gallery
+        g.sources = ["memories"]
+        self.desk.completed = lambda since: [
+            {"id": "a", "title": "Book the tickets", "status": "done", "completedAt": "2026-10-06T10:00:00Z"},
+            {"id": "b", "title": "Secret", "status": "done", "completedAt": "2026-10-06T10:00:00Z", "isHidden": True},
+        ]
+        slides = g._build_slides()
+        self.assertEqual([(s["type"], s["title"], s["date"]) for s in slides],
+                         [("memory", "Book the tickets", "2026-10-06")])
+
+    async def test_gallery_shows_plain_notes_only(self):
+        g = self.desk.gallery
+        g.sources = ["notes"]
+        notes = [{"title": "Plants", "content": "Water them on Sunday"},
+                 {"title": "Report", "content": "<p>x</p>", "kind": "html"},
+                 {"title": "Snippet", "content": "x = 1", "kind": "code"},
+                 {"title": "Choice", "content": "", "kind": "map"},
+                 {"title": "Locked", "content": "no", "locked": True},
+                 {"title": "Private", "content": "no", "isPrivate": True},
+                 {"title": "Hidden", "content": "no", "isHidden": True}]
+        g.notes = lambda: notes
+        self.assertEqual([s["title"] for s in g._build_slides()], ["Plants"])
+
     async def test_no_firmware_update_near_an_alarm_or_while_busy(self):
         await self.desk.refresh()
         self.assertEqual(self.desk.update_blocker(), "")            # 6:00, alarm at 7:00

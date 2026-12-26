@@ -17,6 +17,7 @@ const FACES: { id: string; name: string; hint: string }[] = [
   { id: 'stacked', name: 'Stacked', hint: 'Hours over minutes, details on the side' },
   { id: 'nightstand', name: 'Nightstand', hint: 'Warm amber glow for the bedside' },
   { id: 'dial', name: 'Dial', hint: 'A watch dial with a date window' },
+  { id: 'horizon', name: 'Horizon', hint: 'The sky at this time of day (firmware 2.25)' },
 ];
 const CLASSIC: { id: string; name: string; hint: string }[] = [
   { id: 'digital', name: 'Classic', hint: 'Greeting, time, date and weather' },
@@ -70,6 +71,7 @@ export function DeskClockSettings() {
   const [load, setLoad] = useState<Load>('loading');
   const [style, setStyle] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [hasHorizon, setHasHorizon] = useState(false);   // an older Pi doesn't know the Horizon face
   const [strength, setStrength] = useState<number>(70);
   const savedStrength = useRef<number>(70);
   const strengthTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -81,6 +83,7 @@ export function DeskClockSettings() {
       .then(data => {
         if (!alive) return;
         setStyle(data?.settings?.clock?.style || 'digital');
+        setHasHorizon(!!data?.settings?.lights?.scenes);
         const s = data?.settings?.haptics?.strength;
         if (typeof s === 'number') { setStrength(s); savedStrength.current = s; }
         setLoad('ready');
@@ -143,7 +146,7 @@ export function DeskClockSettings() {
           <h4 className="font-semibold text-sm text-gray-900 dark:text-white">Clock face</h4>
         </div>
         <p className="text-xs text-gray-400">
-          How LUMO shows the time. The clock changes as soon as you pick one. The four new faces need LUMO firmware 2.1 or later.
+          How LUMO shows the time. The clock changes as soon as you pick one. Monolith, Stacked, Nightstand and Dial need LUMO firmware 2.1 or later.
         </p>
 
         {load === 'loading' && (
@@ -159,7 +162,7 @@ export function DeskClockSettings() {
         {load === 'ready' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {FACES.map(f => <FaceButton key={f.id} face={f} chosen={style === f.id} saving={saving} onPick={pick} />)}
+              {FACES.filter(f => f.id !== 'horizon' || hasHorizon).map(f => <FaceButton key={f.id} face={f} chosen={style === f.id} saving={saving} onPick={pick} />)}
             </div>
             <div className="pt-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Classic</div>

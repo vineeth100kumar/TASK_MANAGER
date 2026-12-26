@@ -1,7 +1,7 @@
-// The LUMO page's light ring, night mode, haptics and welcome back message.
+// The LUMO page's lights and their scenes, night mode, haptics and welcome back message.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Home, ImageIcon, Lightbulb, Moon, Plus, Smartphone, Trash2, Vibrate } from 'lucide-react';
-import { GalleryMode, LumoSettings, LumoSettingsUpdate, lumoApi } from '../../services/lumo';
+import { ChevronDown, ChevronRight, Home, ImageIcon, Lightbulb, Moon, Plus, Smartphone, Sparkles, Trash2, Vibrate } from 'lucide-react';
+import { GalleryMode, LumoScenes, LumoSettings, LumoSettingsUpdate, lumoApi } from '../../services/lumo';
 import { FACES } from './ClockTab';
 import { Panel, Row, Segmented, Slider, Toggle, selectCls } from './parts';
 import { Select } from '../common/Select';
@@ -11,21 +11,84 @@ const MODES: { id: string; name: string; hint: string; swatch: string }[] = [
   { id: 'AUTO', name: 'Auto', hint: 'Each face and screen has its own calm light', swatch: 'bg-gradient-to-br from-sky-400 via-amber-300 to-rose-400' },
   { id: 'WARM', name: 'Warm', hint: 'A steady warm white', swatch: 'bg-amber-300' },
   { id: 'BREATHE', name: 'Breathe', hint: 'Slowly brightens and fades', swatch: 'bg-gradient-to-br from-blue-300 to-blue-500' },
-  { id: 'AURORA', name: 'Aurora', hint: 'Soft colours drifting round', swatch: 'bg-gradient-to-br from-emerald-300 via-teal-400 to-violet-500' },
+  { id: 'AURORA', name: 'Aurora', hint: 'Soft colours drifting along', swatch: 'bg-gradient-to-br from-emerald-300 via-teal-400 to-violet-500' },
   { id: 'PHOTO', name: 'Photo', hint: "The main colour of your depth photo (warm white when there isn't one)", swatch: 'bg-gradient-to-br from-amber-400 via-pink-400 to-sky-400' },
-  { id: 'OFF', name: 'Off', hint: 'The ring stays dark', swatch: 'bg-gray-700' },
+  { id: 'OFF', name: 'Off', hint: 'The lights stay dark', swatch: 'bg-gray-700' },
 ];
 
 const AWAY_CHOICES = [5, 15, 30, 60, 120, 240];
 const awayLabel = (m: number) => (m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`);
 
-const pct = (v: number) => `${Math.round((v / 255) * 100)}%`;
+const pct = (v: number) => `${v}%`;
 
-export function LightsTab({ settings, save, night, toolsSupported }: { settings: LumoSettings; save: (u: LumoSettingsUpdate) => void; night: boolean; toolsSupported: boolean }) {
+// The light scenes (firmware 2.25) and a little picture of each on the six lights.
+const SCENES: { id: keyof LumoScenes; name: string; hint: string }[] = [
+  { id: 'press', name: 'Button presses', hint: 'A light runs the way you move' },
+  { id: 'next', name: 'Next event', hint: 'Counts down the last hour, one light for 10 minutes' },
+  { id: 'rain', name: 'Rain', hint: 'Soft blue drops before rain, with a screen saying when' },
+  { id: 'missed', name: 'Missed messages', hint: 'One light for each app that is waiting, and a list of them' },
+  { id: 'voice', name: 'Sage speaking', hint: 'Lights open from the middle while the screen shows the words' },
+];
+
+// Six lights as [colour, brightness, delay in seconds, null to hold still]; the
+// brightness is also what shows when motion is reduced.
+const PREVIEWS: Record<keyof LumoScenes, { move: string; lights: [string, number, number | null][] }> = {
+  press: { move: 'run 2.4s ease-out infinite', lights: [0, 1, 2, 3, 4, 5].map(i => ['#f1f5f9', i === 1 ? 1 : 0.25, i * 0.12]) },
+  next: { move: 'count 3s ease-in-out infinite', lights: [0, 1, 2, 3, 4, 5].map(i => ['#ff6e2d', i < 3 ? 0.95 : 0.12, i === 2 ? 0 : null]) },
+  rain: { move: 'drop 2.4s ease-in-out infinite', lights: [0.9, 0.1, 1.6, 0.5, 2, 1.2].map((d, i) => ['#4696ff', i === 1 || i === 3 ? 0.9 : 0.3, d]) },
+  missed: { move: 'bead 4s ease-in-out infinite', lights: ['#25d366', '#e6468c', '#468cff', '', '', ''].map((c, i) => [c || '#94a3b8', c ? 0.9 : 0.12, i * 0.3]) },
+  voice: { move: 'say 1.4s ease-in-out infinite', lights: [0, 1, 2, 3, 4, 5].map(i => ['#46beff', 1 - Math.abs(i - 2.5) * 0.3, Math.abs(i - 2.5) * 0.14]) },
+};
+
+const PREVIEW_CSS = `
+@keyframes lumo-run { 0%, 30%, 100% { opacity: .2 } 8% { opacity: 1 } }
+@keyframes lumo-count { 0%, 100% { opacity: .95 } 50% { opacity: .4 } }
+@keyframes lumo-drop { 0%, 60%, 100% { opacity: .25 } 20% { opacity: 1 } }
+@keyframes lumo-bead { 0% { opacity: .1 } 15%, 85% { opacity: .9 } 100% { opacity: .1 } }
+@keyframes lumo-say { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .lumo-light { animation: none !important } }
+`;
+
+function ScenePreview({ scene }: { scene: keyof LumoScenes }) {
+  const p = PREVIEWS[scene];
+  return (
+    <div aria-hidden="true" className="flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-[#111216] shrink-0">
+      {p.lights.map(([colour, level, delay], i) => (
+        <span key={i} className="lumo-light block w-2 h-2 rounded-full"
+          style={{ background: colour, boxShadow: `0 0 6px ${colour}`, opacity: level, animation: delay === null ? undefined : `lumo-${p.move}`, animationDelay: delay === null ? undefined : `${delay}s` }} />
+      ))}
+    </div>
+  );
+}
+
+function ScenesPanel({ scenes, save, supported }: { scenes: LumoScenes; save: (u: LumoSettingsUpdate) => void; supported: boolean }) {
+  return (
+    <Panel icon={<Sparkles size={16} className="text-sky-500" />} title="Light scenes" note={supported ? undefined : 'Needs firmware 2.25'}>
+      <style>{PREVIEW_CSS}</style>
+      <ul className="divide-y divide-black/5 dark:divide-white/5">
+        {SCENES.map(s => (
+          <li key={s.id} className="flex items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1 flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3">
+              <ScenePreview scene={s.id} />
+              <div className="min-w-0">
+                <div className="text-[14px] font-medium text-gray-900 dark:text-white">{s.name}</div>
+                <div className="text-[12px] text-gray-500 dark:text-gray-400">{s.hint}</div>
+              </div>
+            </div>
+            <Toggle on={scenes[s.id] !== false} onChange={on => save({ lights: { scenes: { [s.id]: on } } })} label={s.name} />
+          </li>
+        ))}
+      </ul>
+      {!supported && <p className="text-[12px] text-amber-700 dark:text-amber-400">These need LUMO firmware 2.25.</p>}
+    </Panel>
+  );
+}
+
+export function LightsTab({ settings, save, night, toolsSupported, fw225 }: { settings: LumoSettings; save: (u: LumoSettingsUpdate) => void; night: boolean; toolsSupported: boolean; fw225: boolean }) {
   const n = settings.night;
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
-      <Panel icon={<Lightbulb size={16} className="text-amber-500" />} title="Light ring" note={night ? 'Night mode is on now' : undefined}>
+      <Panel icon={<Lightbulb size={16} className="text-amber-500" />} title="Lights" note={night ? 'Night mode is on now' : undefined}>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
           {MODES.map(m => (
             <button key={m.id} onClick={() => save({ lights: { mode: m.id } })} aria-pressed={settings.lights.mode === m.id}
@@ -38,14 +101,14 @@ export function LightsTab({ settings, save, night, toolsSupported }: { settings:
         <p className="text-[12px] text-gray-400">{MODES.find(m => m.id === settings.lights.mode)?.hint}</p>
         <div className="space-y-2">
           <div className="text-[13px] font-medium text-gray-500">Brightness</div>
-          <Slider label="Ring brightness" value={settings.lights.brightness} min={0} max={255} format={pct} onCommit={v => save({ lights: { brightness: v } })} />
+          <Slider label="Light brightness" value={Math.min(100, settings.lights.brightness)} min={0} max={100} format={pct} onCommit={v => save({ lights: { brightness: v } })} />
         </div>
       </Panel>
 
       <Panel icon={<Moon size={16} className="text-indigo-500" />} title="Night mode"
         right={<Toggle on={n.enabled} onChange={on => save({ night: { enabled: on } })} label="Night mode" />}>
         <p className="text-[13px] text-gray-500 dark:text-gray-400">
-          Between these times LUMO dims its ring, can switch to a night face, and its knocks get softer. Alarms still ring as loud as you set them.
+          Between these times LUMO dims its lights, can switch to a night face, and its knocks get softer. Alarms still ring as loud as you set them.
         </p>
         <div className={`space-y-3 ${n.enabled ? '' : 'opacity-50 pointer-events-none'}`}>
           <div className="grid grid-cols-2 gap-3">
@@ -61,17 +124,26 @@ export function LightsTab({ settings, save, night, toolsSupported }: { settings:
           <Row title="Face at night">
             <Select className={selectCls} value={n.face} onChange={v => save({ night: { face: v } })}>
               <option value="">Keep the usual face</option>
-              {FACES.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {FACES.filter(f => !f.fw225 || settings.lights.scenes).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
             </Select>
           </Row>
           <div className="space-y-2">
-            <div className="text-[13px] font-medium text-gray-500">Ring at night</div>
+            <div className="text-[13px] font-medium text-gray-500">Lights at night</div>
             <Segmented value={n.lightsMode} onChange={v => save({ night: { lightsMode: v } })} size="sm"
               options={MODES.map(m => ({ id: m.id, label: m.name }))} />
-            <Slider label="Night ring brightness" value={n.brightness} min={0} max={255} format={pct} onCommit={v => save({ night: { brightness: v } })} />
+            <Slider label="Night light brightness" value={Math.min(100, n.brightness)} min={0} max={100} format={pct} onCommit={v => save({ night: { brightness: v } })} />
           </div>
+          {n.screenBrightness !== undefined && (
+            <div className="space-y-2">
+              <div className="text-[13px] font-medium text-gray-500">Screen brightness at night</div>
+              <Slider label="Screen brightness at night" value={n.screenBrightness} min={10} max={100} format={pct} onCommit={v => save({ night: { screenBrightness: v } })} />
+              {!fw225 && <p className="text-[12px] text-amber-700 dark:text-amber-400">This needs LUMO firmware 2.25.</p>}
+            </div>
+          )}
         </div>
       </Panel>
+
+      {settings.lights.scenes && <ScenesPanel scenes={settings.lights.scenes} save={save} supported={fw225} />}
 
       <Panel icon={<Vibrate size={16} className="text-rose-500" />} title="Haptics" note={toolsSupported ? undefined : 'The switches need firmware 2.8'}>
         <div className="space-y-2">

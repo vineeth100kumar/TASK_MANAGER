@@ -2358,8 +2358,6 @@ def _on_phone_call(event: str, uid: str = "") -> None:
 
 
 phone_link.on_phone_call = _on_phone_call
-phone_link.fetch_existing = speaker.speaker.wants_existing
-phone_link.on_phone_notification = speaker.speaker.on_phone_notification
 phone_link.on_phone_battery = speaker.speaker.on_phone_battery
 # Phone drops off Bluetooth = you've left, unless the 5 minute delay is switched on.
 phone_link.away_after = lambda: speaker.away_delay(phone_link.link.battery, speaker.get_settings().get("leaveInstantly", True), phone_link.QUICK_AWAY_AFTER, phone_link.AWAY_AFTER)
@@ -2373,6 +2371,20 @@ posts.on_post_due = speaker.speaker.on_post_due
 from desk import desk as desk_wake  # noqa: E402
 desk_wake.on_wake = speaker.speaker.on_wake
 desk_wake.on_ring = speaker.speaker.on_alarm_ring
+from desk import run as desk_hooks  # noqa: E402
+speaker.speaker.on_voice = desk_hooks.voice     # Sage's words on the clock while it speaks
+
+
+# Herald's recap and the clock's Missed screen both want what the phone got while you were out.
+def _on_phone_notification(entry: dict) -> None:
+    if entry.get("preExisting"):   # live ones reach the desk as /ws events
+        desk_hooks.phone_note(entry)
+    speaker.speaker.on_phone_notification(entry)
+
+
+phone_link.fetch_existing = lambda: speaker.speaker.wants_existing() or desk_hooks.wants_existing()
+phone_link.keep_existing = speaker.speaker.wants_existing
+phone_link.on_phone_notification = _on_phone_notification
 
 
 @app.get("/api/speaker")

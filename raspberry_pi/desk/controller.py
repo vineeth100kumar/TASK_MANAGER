@@ -43,7 +43,8 @@ ACTION_BUTTONS = ("LEFT", "OK", "RIGHT")
 # Every screen the firmware can be told to show, in or out of the UP/DOWN loop.
 # FACE is firmware 1.x's, where it draws cards; firmware 2 has no face. The
 # timer, stopwatch and world clock screens came with firmware 2.8.
-KNOWN_SCREENS = ("FACE", "CLOCK", "TASKS", "SPOTIFY", "SYSTEM", "TIMER", "STOPWATCH", "WORLD", "MEMORY")
+KNOWN_SCREENS = ("FACE", "CLOCK", "TASKS", "SPOTIFY", "SYSTEM", "TIMER", "STOPWATCH", "WORLD", "MEMORY",
+                 "MISSED", "RAIN")   # these two came with firmware 2.25
 
 
 # The clock's font only has ASCII, so the usual typographic marks are swapped
@@ -92,6 +93,7 @@ class DeskController:
         self.action_for: Optional[Callable[[str], str]] = None
         self.other_action: Optional[Callable[[str], Awaitable[None]]] = None
         self.clock_extra: Optional[Callable[[], dict]] = None
+        self.lights_extra: Optional[Callable[[], dict]] = None
         self.after_redraw: Optional[Callable[[], Awaitable[None]]] = None
         self.on_screen: Optional[Callable[[str], Awaitable[None]]] = None
         link.on_ready = self.redraw
@@ -133,7 +135,10 @@ class DeskController:
             await self.after_redraw()
 
     async def send_lights(self) -> None:
-        await self.link.send({"cmd": "LIGHTS", "mode": self.lights["mode"], "brightness": self.lights["brightness"], "hue": self.lights.get("hue", 0)})
+        command = {"cmd": "LIGHTS", "mode": self.lights["mode"], "brightness": self.lights["brightness"], "hue": self.lights.get("hue", 0)}
+        if self.lights_extra:
+            command.update(self.lights_extra())
+        await self.link.send(command)
 
     async def show_screen(self, screen: str) -> None:
         if screen not in KNOWN_SCREENS:

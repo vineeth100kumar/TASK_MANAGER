@@ -33,6 +33,9 @@ FONTS = [
     ("AA_SEMI11",     "Inter-SemiBold.otf",           11, ASCII,  0),
     ("AA_DISP14",     "InterDisplay-Medium.otf",      14, ASCII,  0),
     ("AA_DISP20",     "InterDisplay-Medium.otf",      20, ASCII,  0),
+    ("AA_TIME76",     "InterDisplay-Light.otf",       76, DIGITS, 0),
+    ("AA_DISP17",     "InterDisplay-SemiBold.otf",    17, ASCII,  0),
+    ("AA_BODY13",     "Inter-Medium.otf",             13, ASCII,  0),
 ]
 
 

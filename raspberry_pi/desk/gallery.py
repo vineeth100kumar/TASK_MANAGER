@@ -9,7 +9,7 @@ protocol the old LUMO memories used: 0xAA 0xCC header).
 
 Content sources, all read through Sage:
 - Built-in quotes  – a curated set shipped with the module.
-- Completed items  – titles of recently finished tasks ("You finished …").
+- Completed items  – titles of tasks finished in the last week ("You finished").
 - Notes snippets   – short extracts from the user's notes.
 - Photos           – images uploaded to Sage's static/memories/library/.
 
@@ -17,12 +17,17 @@ The gallery is controlled by the `gallery` key in desk settings (see
 settings.py): enabled, intervalSeconds, sources list.
 """
 
+import datetime
+import json
 import logging
 import os
 import random
 import struct
 from pathlib import Path
 from typing import Any, Awaitable, Callable, List, Optional
+
+import item_shape
+import notifier
 
 log = logging.getLogger("desk.gallery")
 
@@ -139,154 +144,135 @@ QUOTES = [
 
 # --- Text-to-image rendering ---
 
-def _render_text_slide(
-    text: str,
-    attribution: str = "",
-    bg: tuple = (18, 22, 36),
-    text_color: tuple = (224, 247, 250),
-    accent_color: tuple = (0, 180, 216),
-    muted_color: tuple = (120, 140, 160),
-) -> "Image":
-    """Render a text slide as a 320×240 Pillow image with word-wrapped text."""
-    from PIL import Image, ImageDraw, ImageFont
+# The clock's card (lumo/esp32_client/display.h): what the case window shows,
+# inside the Even Frame's black border when that is on.
+FRAME_SIDE, FRAME_VERT = 18, 20
+DEFAULT_SCREEN = {"left": 6, "right": 0, "top": 0, "bottom": 4, "frame": False}
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), bg)
-    draw = ImageDraw.Draw(img)
+# The warm dark gradient, and the text on it.
+GRADIENT_LEFT, GRADIENT_RIGHT, GRADIENT_FOOT = (88, 62, 72), (40, 46, 78), (18, 18, 30)
+INK, MUTED, GREEN = (240, 238, 244), (206, 190, 200), (120, 224, 160)
 
-    # Decorative top accent line
-    draw.line([(20, 20), (WIDTH - 20, 20)], fill=accent_color, width=1)
+_BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+_FONT_DIRS = ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/dejavu-sans-fonts")
 
-    # Try to load a nice font; fall back to default
-    font_main = ImageFont.load_default()
-    font_attr = ImageFont.load_default()
-    try:
-        for path in ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                     "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                     "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"]:
-            if os.path.exists(path):
-                font_main = ImageFont.truetype(path, 18)
-                font_attr = ImageFont.truetype(path, 14)
-                break
-    except Exception:
-        pass
 
-    # Word-wrap the text
+def card_rect(screen: dict) -> tuple:
+    """(x, y, w, h) of the card for these "screen" settings."""
+    s = {**DEFAULT_SCREEN, **(screen or {})}
+    x, y = s["left"], s["top"]
+    if not s["frame"]:
+        return x, y, WIDTH - x - s["right"], HEIGHT - y - s["bottom"]
+    x, y = x + FRAME_SIDE, y + FRAME_VERT
+    return x, y, WIDTH - s["right"] - x, HEIGHT - s["bottom"] - FRAME_VERT - y
+
+
+def _font(size: int, bold: bool = False):
+    from PIL import ImageFont
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    for folder in _FONT_DIRS:
+        path = os.path.join(folder, name)
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
+
+
+def _card(screen: Optional[dict]):
+    """A black 320x240 image with the gradient card on it, and its rectangle.
+    Dithered, as the panel's 16-bit colour would otherwise band it."""
+    from PIL import Image
+    x0, y0, w, h = card_rect(screen or {})
+    img = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    px = img.load()
+    for y in range(h):
+        v = y / max(1, h - 1)
+        for x in range(w):
+            u = x / max(1, w - 1)
+            dither = _BAYER[y & 3][x & 3] / 16
+            colour = []
+            for left, right, foot, step in zip(GRADIENT_LEFT, GRADIENT_RIGHT, GRADIENT_FOOT, (8, 4, 8)):
+                top = left + (right - left) * u
+                colour.append(min(255, int(top + (foot - top) * v + dither * step)))
+            px[x0 + x, y0 + y] = tuple(colour)
+    return img, (x0, y0, w, h)
+
+
+def _wrap(draw, text: str, font, width: int) -> list:
+    """`text` in lines no wider than `width`, keeping its own line breaks. A
+    word too long for a line is cut into pieces."""
     lines = []
     for paragraph in text.split("\n"):
-        words = paragraph.split()
-        if not words:
-            lines.append("")
-            continue
-        current = words[0]
-        for word in words[1:]:
-            test = current + " " + word
-            bbox = draw.textbbox((0, 0), test, font=font_main)
-            if bbox[2] - bbox[0] > WIDTH - 50:
-                lines.append(current)
-                current = word
-            else:
+        current = ""
+        for word in paragraph.split():
+            test = f"{current} {word}".strip()
+            if draw.textlength(test, font=font) <= width:
                 current = test
-        lines.append(current)
-
-    # Center the block vertically
-    line_height = 26
-    total_h = len(lines) * line_height + (30 if attribution else 0)
-    y_start = max(35, (HEIGHT - total_h) // 2)
-
-    # Draw opening quote mark
-    draw.text((20, y_start - 8), "“", fill=accent_color, font=font_main)
-
-    for i, line in enumerate(lines):
-        y = y_start + i * line_height
-        # Center each line
-        bbox = draw.textbbox((0, 0), line, font=font_main)
-        w = bbox[2] - bbox[0]
-        x = (WIDTH - w) // 2
-        draw.text((x, y), line, fill=text_color, font=font_main)
-
-    if attribution:
-        attr_text = f"— {attribution}"
-        bbox = draw.textbbox((0, 0), attr_text, font=font_attr)
-        w = bbox[2] - bbox[0]
-        y = y_start + len(lines) * line_height + 12
-        draw.text(((WIDTH - w) // 2, y), attr_text, fill=muted_color, font=font_attr)
-
-    # Decorative bottom accent line
-    draw.line([(20, HEIGHT - 20), (WIDTH - 20, HEIGHT - 20)], fill=accent_color, width=1)
-
-    return img
+                continue
+            if current:
+                lines.append(current)
+            while draw.textlength(word, font=font) > width and len(word) > 1:
+                n = len(word) - 1
+                while n > 1 and draw.textlength(word[:n], font=font) > width:
+                    n -= 1
+                lines.append(word[:n])
+                word = word[n:]
+            current = word
+        if current:
+            lines.append(current)
+    return lines
 
 
-def _render_memory_slide(
-    title: str,
-    subtitle: str = "",
-    bg: tuple = (18, 22, 36),
-    text_color: tuple = (224, 247, 250),
-    accent_color: tuple = (0, 180, 216),
-    muted_color: tuple = (120, 140, 160),
-) -> "Image":
-    """A completed-task or note memory as a slide."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    img = Image.new("RGB", (WIDTH, HEIGHT), bg)
+def _render_slide(text: str, footer: str = "", label: str = "", label_color: tuple = MUTED,
+                  screen: Optional[dict] = None) -> "Image":
+    """Big text, left aligned and centred in the card's height, with a small
+    label above it and a small line under it. The text shrinks to fit."""
+    from PIL import ImageDraw
+    img, (x, y, w, h) = _card(screen)
     draw = ImageDraw.Draw(img)
+    pad, width = 22, w - 44
+    above, below = (24 if label else 0), (30 if footer else 0)
+    # The text's own line breaks are kept when every line fits as it is, else
+    # it is wrapped afresh.
+    own = text.split("\n")
+    for size in (22, 20, 18):
+        font = _font(size)
+        line_h = size + 6
+        if len(own) > 1 and all(draw.textlength(t, font=font) <= width for t in own) \
+                and len(own) * line_h + above + below <= h - 32:
+            text_lines = own
+            break
+    else:
+        text_lines = None
+    for size in ((size,) if text_lines else (22, 20, 18, 16, 14)):
+        font = _font(size)
+        line_h = size + 6
+        lines = text_lines or _wrap(draw, " ".join(own), font, width)
+        if len(lines) * line_h + above + below <= h - 32:
+            break
+    else:
+        room = max(1, (h - 32 - above - below) // line_h)
+        if len(lines) > room:
+            lines = lines[:room]
+            lines[-1] = lines[-1][:-3].rstrip() + "..."
+    top = y + (h - (len(lines) * line_h + above + below)) // 2
 
-    font_main = ImageFont.load_default()
-    font_sub = ImageFont.load_default()
-    font_label = ImageFont.load_default()
-    try:
-        for path in ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                     "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                     "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"]:
-            if os.path.exists(path):
-                font_main = ImageFont.truetype(path, 16)
-                font_sub = ImageFont.truetype(path, 13)
-                font_label = ImageFont.truetype(path, 11)
-                break
-    except Exception:
-        pass
+    def one_line(value: str, font) -> str:
+        if draw.textlength(value, font=font) <= width:
+            return value
+        while value and draw.textlength(value + "...", font=font) > width:
+            value = value[:-1]
+        return value.rstrip() + "..."
 
-    # Checkmark icon area
-    draw.ellipse([(WIDTH // 2 - 20, 50), (WIDTH // 2 + 20, 90)], outline=accent_color, width=2)
-    draw.text((WIDTH // 2 - 5, 58), "✓", fill=accent_color, font=font_main)
-
-    # Label
-    label = "COMPLETED"
-    bbox = draw.textbbox((0, 0), label, font=font_label)
-    w = bbox[2] - bbox[0]
-    draw.text(((WIDTH - w) // 2, 100), label, fill=muted_color, font=font_label)
-
-    # Word-wrap the title
-    lines = []
-    words = title.split()
-    if words:
-        current = words[0]
-        for word in words[1:]:
-            test = current + " " + word
-            bbox = draw.textbbox((0, 0), test, font=font_main)
-            if bbox[2] - bbox[0] > WIDTH - 60:
-                lines.append(current)
-                current = word
-            else:
-                current = test
-        lines.append(current)
-
-    line_h = 24
-    y = 125
-    for line in lines[:5]:
-        bbox = draw.textbbox((0, 0), line, font=font_main)
-        w = bbox[2] - bbox[0]
-        draw.text(((WIDTH - w) // 2, y), line, fill=text_color, font=font_main)
-        y += line_h
-
-    if subtitle:
-        bbox = draw.textbbox((0, 0), subtitle, font=font_sub)
-        w = bbox[2] - bbox[0]
-        draw.text(((WIDTH - w) // 2, y + 8), subtitle, fill=muted_color, font=font_sub)
-
-    # Bottom accent
-    draw.line([(20, HEIGHT - 20), (WIDTH - 20, HEIGHT - 20)], fill=accent_color, width=1)
-
+    if label:
+        small = _font(12, bold=True)
+        draw.text((x + pad, top), one_line(label, small), fill=label_color, font=small)
+        top += above
+    for line in lines:
+        draw.text((x + pad, top), line, fill=INK, font=font)
+        top += line_h
+    if footer:
+        small = _font(13)
+        draw.text((x + pad, top + 10), one_line(footer, small), fill=MUTED, font=small)
     return img
 
 
@@ -314,6 +300,35 @@ def _render_photo_slide(image_path: str) -> Optional["Image"]:
         return None
 
 
+# --- Content ---
+
+MEMORY_DAYS = 7   # how far back finished tasks come from
+PRIVATE_NOTE_FLAGS = ("isHidden", "locked", "isLocked", "isPrivate", "private")
+
+
+def load_notes() -> List[dict]:
+    """Sage's notes, as stored."""
+    conn = notifier._connect()
+    try:
+        rows = conn.execute("SELECT payload FROM entities WHERE table_name = 'notes' AND deleted = 0").fetchall()
+    finally:
+        conn.close()
+    notes = []
+    for (payload,) in rows:
+        try:
+            notes.append(json.loads(payload))
+        except ValueError:
+            continue
+    return notes
+
+
+def plain_note(note: dict) -> bool:
+    """One the gallery may show: written text (not a report, code or thought
+    map) that isn't locked, hidden or private."""
+    return (not note.get("kind") and not note.get("deletedAt")
+            and not any(item_shape._truthy(note.get(flag)) for flag in PRIVATE_NOTE_FLAGS))
+
+
 # --- Gallery engine ---
 
 class Gallery:
@@ -325,14 +340,16 @@ class Gallery:
         self,
         send_binary: Callable[[bytes], Awaitable[bool]],
         send_json: Callable[[dict], Awaitable[bool]],
-        items: Callable[[], List[dict]],
-        notes: Callable[[], List[dict]] = lambda: [],
+        completed: Callable[[], List[dict]],
+        notes: Callable[[], List[dict]] = load_notes,
         photos_dir: str = "",
     ) -> None:
         self.send_binary = send_binary
         self.send_json = send_json
-        self.items = items
+        self.completed = completed
         self.notes = notes
+        self.screen: dict = {}
+        self.placed: Callable[[], bool] = lambda: False   # set by the desk: the clock draws slides as they are (2.25+)
         self.photos_dir = photos_dir
         self.active = False
         self.slides: List[dict] = []  # {"type": "quote"|"memory"|"photo", ...}
@@ -340,8 +357,9 @@ class Gallery:
         self.interval = 30  # seconds between slides
         self.sources = ["quotes", "memories", "photos"]
 
-    def configure(self, settings: dict) -> None:
-        """Apply the gallery section from desk settings."""
+    def configure(self, settings: dict, screen: Optional[dict] = None) -> None:
+        """Apply the gallery section from desk settings, and the case window."""
+        self.screen = screen or {}
         self.interval = max(10, settings.get("intervalSeconds", 30))
         self.sources = settings.get("sources", ["quotes", "memories", "photos"])
 
@@ -356,8 +374,7 @@ class Gallery:
 
         if "memories" in self.sources:
             try:
-                items = self.items()
-                done = [it for it in items if it.get("status") == "done" and it.get("title")]
+                done = [it for it in self.completed() if it.get("title") and not item_shape.is_hidden(it)]
                 for it in done[-15:]:
                     date_str = ""
                     if it.get("completedAt"):
@@ -380,7 +397,7 @@ class Gallery:
 
         if "notes" in self.sources:
             try:
-                for note in self.notes():
+                for note in filter(plain_note, self.notes()):
                     content = (note.get("content") or "").strip()
                     title = note.get("title") or ""
                     if content and len(content) < 200 and title:
@@ -430,7 +447,10 @@ class Gallery:
                 return
             # Send caption
             caption = self._caption(slide)
-            await self.send_json({"cmd": "MEMORY_META", "caption": caption})
+            meta = {"cmd": "MEMORY_META", "caption": caption}
+            if self.placed() and slide["type"] != "photo":
+                meta["placed"] = True
+            await self.send_json(meta)
             # Send image strips
             strips = image_to_strips(img)
             for strip in strips:
@@ -453,26 +473,31 @@ class Gallery:
         """Render a slide dict to a Pillow Image, off the event loop."""
         import asyncio
         stype = slide["type"]
+        # An older clock squeezes the picture's width into its window itself.
+        screen = self.screen if self.placed() else {**self.screen, "left": 0, "right": 0, "frame": False}
         if stype == "quote":
-            return await asyncio.to_thread(_render_text_slide, slide["text"], slide.get("author", ""))
+            return await asyncio.to_thread(_render_slide, slide["text"], slide.get("author", ""), screen=screen)
         elif stype == "memory":
-            title = f"You finished: {slide['title']}"
-            return await asyncio.to_thread(_render_memory_slide, title, slide.get("date", ""))
+            return await asyncio.to_thread(_render_slide, slide["title"], _day(slide.get("date", "")),
+                                           "You finished", GREEN, screen)
         elif stype == "note":
-            return await asyncio.to_thread(_render_text_slide, slide["text"], slide.get("title", ""))
+            return await asyncio.to_thread(_render_slide, slide["text"], label=slide.get("title", ""), screen=screen)
         elif stype == "photo":
             return await asyncio.to_thread(_render_photo_slide, slide["path"])
         return None
 
     def _caption(self, slide: dict) -> str:
-        stype = slide["type"]
-        if stype == "quote":
-            return slide.get("author", "")[:23]
-        elif stype == "memory":
-            return slide.get("date", "")[:23]
-        elif stype == "note":
-            return (slide.get("title") or "")[:23]
-        elif stype == "photo":
-            name = os.path.splitext(os.path.basename(slide["path"]))[0]
-            return name[:23]
+        """The strip the clock draws over the foot of the picture. Only photos
+        take one: the other slides carry their own words."""
+        if slide["type"] == "photo":
+            return os.path.splitext(os.path.basename(slide["path"]))[0][:23]
         return ""
+
+
+def _day(date: str) -> str:
+    """"2026-10-06" as "6 Oct"."""
+    try:
+        d = datetime.date.fromisoformat(date[:10])
+    except ValueError:
+        return ""
+    return f"{d.day} {d:%b}"
