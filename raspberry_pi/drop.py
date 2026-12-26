@@ -76,9 +76,9 @@ import system_health
 
 DB_PATH = "sage_sync.db"
 DROP_DIR = Path(os.getenv("SAGE_DROP_DIR", "") or "drops")
-MAX_MB = int(os.getenv("SAGE_DROP_MAX_MB", "200"))
+MAX_MB = int(os.getenv("SAGE_DROP_MAX_MB", "500"))
 MAX_BYTES = MAX_MB * 1024 * 1024
-MAX_FILES = 1000
+MAX_FILES = 20000
 MAX_ACTIVE = 50
 MAX_HOURS = 30 * 24
 DEFAULT_HOURS = 24
@@ -1076,7 +1076,7 @@ async def drops_create(request: Request):
     length = request.headers.get("content-length")
     if not length or not length.isdigit():
         return JSONResponse({"success": False, "error": "Upload size unknown."}, status_code=411)
-    if int(length) > MAX_BYTES + 2 * 1024 * 1024:
+    if int(length) > MAX_BYTES + 16 * 1024 * 1024:  # room for every file's form headers
         return JSONResponse({"success": False, "error": f"That's more than {MAX_MB} MB."}, status_code=413)
     try:
         form = await request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + 10)
