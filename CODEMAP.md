@@ -1,7 +1,7 @@
 # Code map
 
 A guide for finding code in this repo. Rebuilt from the code on 2026-11-16
-(LUMO firmware 2.24.1). Update it when you add a folder, module, endpoint or
+(LUMO firmware 2.25.0). Update it when you add a folder, module, endpoint or
 feature.
 
 **Branches:** `main` is behind. The Pi deploys the branch set in `SAGE_BRANCH`
@@ -132,7 +132,7 @@ Radar, Data and Migration, Server and Reset).
 | Radar: research, Studio, Vault, Ideas | `radar/StudioTab`, `VaultTab`, `IdeasTab`, `IdeaPage` | `radar_research.py` |
 | Radar: Lab | `radar/LabTab`, `EdgeEditor` | `sparks.py` |
 | Radar: industry search | `radar/IndustrySearch`, `IndustryPage` | `industry.py` |
-| LUMO page | `components/lumo/*Tab.tsx`, `DepthFacePanel`, `ScreenFitPanel`, `alarmSounds.ts`, `modals/DeskClockSettings` | `desk/` (below) |
+| LUMO page | `components/lumo/*Tab.tsx`, `DepthFacePanel`, `ScreenFitPanel`, `alarmSounds.ts`, `modals/DeskClockSettings`, face pictures in `public/lumo-faces/`; light scenes on the Lights tab, sunrise on Alarms, focus sessions on Timers (types and Today button labels in `services/lumo.ts`; the 2.25 controls hide when the Pi doesn't send their settings) | `desk/` (below) |
 | Where you are (Home/Work/out via iPhone Shortcuts) | `modals/LocationGuide` (inside `CaptureGuide`), `services/location.ts` | `location.py`, `notifier.place_nudge` (tasks labelled `@Place`), `/api/presence/location`, `/api/presence/places/{name}`, `/ws` WHERE |
 | Bluetooth, phone link | `modals/BluetoothSettings`, `common/PhoneCorner`, `PresenceCard` | `bluetooth_control.py`, `phone_link.py`, `presence.py` (tests: `test_phone_robust.py`). Every phone notification is saved by `notification_log.py` (table `phone_notification_log`, tests: `test_notification_log.py`); the connector tool `sage_notifications` reads only that table (temporary, for debugging; contains message text). Each watcher pass has a limit (`SAGE_PHONE_TICK_TIMEOUT`, 60 s) and a watchdog outside it (`SAGE_PHONE_WATCHDOG_AFTER`, 150 s): a hung pass counts as "phone not seen" and names the stuck step; the watcher beats `system_health`. `/ws` sends have a limit too (`SAGE_SOCKET_SEND_TIMEOUT`, 5 s; tests: `test_event_hub.py`) |
 | Herald (voice on the soundbar) | `modals/SpeakerCard` (state line "Quiet until 1:45" / "Sleeping" / "Normal", buttons Quiet 1h / Sleep / Resume, learned bedtime, switch "Learn my bedtime"), `services/speaker.ts` | `speaker.py`, `herald_quiet.py` (keep quiet, sleep mode, learned bedtime, catch-up; tests `test_herald_quiet.py`), `day_sense.py` (Day Sense: one state out/settling/active/winding/asleep/waking/call from home, time in room, charging, your activity, good night; Settings: speaker card shows Day Sense (state, why, learned window, Hush 20 min / Call's over / That's wrong via `services/daySense.ts`, `POST /api/day-sense/wrong`), Shortcuts tab section "Calls and sleep for Herald" (`CaptureGuide.tsx`); quick goodbye: `life_mode.ArrivalWatch` `leaving` fires after `SAGE_EARLY_GOODBYE_SECONDS` (15) of being gone and calls `speaker.on_leaving` (goodbye + heads-up), the trip itself still counts after the 180 s hold (`on_leave` skips the goodbye if already said), `FLAP_S` 240 s; `day_rhythm.py` (learns your sleep start/wake per night from Day Sense's own changes, last 28 nights in `metadata` `daySenseNights`; from 5 nights a sleep window; tests `test_day_rhythm.py`), `herald_journal.late_returns` = final return of the night 90+ min past YOUR usual and after 23:00, nothing before 14 nights, remark said at most weekly by day in the briefing only, welcome fits quick/long/again trips (`speaker.trip_bucket`), the fixed quiet hours let go once your nights are learned, `speaker._quiet` holds lines while it says asleep (setting `daySense`), every line kind waits during a call (`CALL_EXEMPT_KINDS`), `POST /api/herald/hush` and `POST /api/presence/hint` (call_start/call_end/sleep_on/sleep_off) for calls Sage can't see; `GET /api/day-sense`, `daySense` in sage_health; tests `test_day_sense.py`, `test_day_sense_gate.py`), `herald_extras.py`, `herald_journal.py`, `plan_watch.py` (plans spotted in messages: names, numbers, amounts blanked before the AI, drafts you add or dismiss; tests: `test_plan_watch.py`), `speak_worker.py`, `/api/speaker/*`, `/api/herald/presence`, `/api/plans` |
@@ -182,11 +182,14 @@ Radar, Data and Migration, Server and Reset).
 | `settings.py`, `alarm_store.py`, `alarms.py`, `tools.py` | Clock settings, alarms, timer and stopwatch |
 | `song.py`, `art.py`, `ambient.py`, `today.py` | Now playing, album art, weather and vitals, Tasks screen |
 | `depth.py`, `gallery.py` | Depth clock face; away gallery and photo frame |
+| `scenes.py`, `complete.py`, `missed.py` | Firmware 2.25: ticking tasks, focus, next event, rain, away, voice, sunrise; finishing a repeating item from the clock; what you missed while out (tests: `test_desk_scenes.py`) |
 | `ota.py` | Firmware updates over Wi-Fi |
 
 Clock protocol: the clock sends `evt` HELLO, READY, STATUS, BTN, TRIAL, OFFLINE,
 DEPTH_NEED. The Pi sends `cmd` such as CLOCK, SCREEN, SHOW_TASKS, ALARMS,
-ALARM_RING, NOTIF, SONG_INFO, LIGHTS, HAPTIC, TONE, WEATHER, FIT, OTA, REBOOT.
+ALARM_RING, NOTIF, SONG_INFO, LIGHTS, HAPTIC, TONE, WEATHER, FIT, OTA, REBOOT,
+and on firmware 2.25+ TASK_SEL, TASK_DONE, TIMER focus fields, MISSED, RAIN,
+NEXT, VOICE_STATE, AWAY, SUNRISE, NIGHT.
 
 ### Content engine `raspberry_pi/content_engine/`
 
@@ -205,9 +208,14 @@ prompt, so the guide can't drift from the engine); `config/` holds brand and AI 
 | `config.h` | Pins, constants, `FW_VERSION` |
 | `secrets.example.h` | Copy to `secrets.h` (gitignored): Wi-Fi, Pi address |
 | `ws_client.cpp`, `lumo_socket.cpp` | Link to Sage: parses `cmd`, sends `evt` |
-| `display.cpp` | Screens, classic faces, screen fit |
-| `faces.cpp`, `aa_text.cpp`, `aa_fonts.h` | Premium faces, smooth text, generated fonts |
-| `peripherals.cpp`, `tones.h` | Buttons, LEDs, haptic engine, alarm sounds |
+| `display.cpp` | Screen switching, classic faces, backlight, screen fit, album art, connecting and update screens |
+| `faces.cpp` | Premium faces, the island, the Stopwatch and World screens, cards |
+| `faces_horizon.cpp` | Horizon face (the sky at this time of day, also the sunrise before an alarm) |
+| `screens.cpp`, `screens.h` | Screens that aren't a clock face: Today, Pi vitals, alarm, timer and focus, missed messages, rain, Sage speaking |
+| `screens_music.cpp` | Now playing (the music screen) |
+| `draw.cpp`, `draw.h` | Shapes, gradients and the strip painter those screens use |
+| `aa_text.cpp`, `aa_fonts.h` | Smooth text, generated fonts |
+| `peripherals.cpp`, `tones.h` | Buttons, the row of six lights and its scenes, haptic engine, alarm sounds |
 | `clockkeeper.cpp`, `store.cpp` | Free-running clock; settings kept in flash |
 | `ota.cpp`, `perf.cpp`, `anim.h`, `partitions.csv` | OTA with trial boot; frame meter; easing; flash layout |
 
@@ -307,7 +315,7 @@ needs adding there and in `db.ts`.
 | A new view | `App.tsx`, `views/lazyViews.tsx`, `layout/Sidebar.tsx`, `MobileTabBar.tsx` |
 | What the clock shows or a button does | `raspberry_pi/desk/controller.py`, `desk.py` |
 | A clock setting | `desk/settings.py`, `src/components/lumo/`, firmware `ws_client.cpp` |
-| Clock drawing, lights, buzzer | `lumo/esp32_client/display.cpp`, `faces.cpp`, `peripherals.cpp`, `tones.h` |
+| Clock drawing, lights, buzzer | `lumo/esp32_client/display.cpp`, `faces.cpp`, `faces_horizon.cpp`, `screens.cpp`, `screens_music.cpp`, `draw.cpp`, `peripherals.cpp`, `tones.h` |
 | Firmware release | bump `FW_VERSION` in `config.h`; CI builds it and `desk/ota.py` delivers it |
 | Radar data sources | `raspberry_pi/radar.py` (`SAGE_RADAR_FEEDS`), `prices.py` |
 | Slide or reel look | `raspberry_pi/content_engine/src/autocontent/render/`, `reel/`, `styles/` |

@@ -87,7 +87,7 @@ int aaText(AASurface& s, int x, int baseline, const char* txt, const AAFont& f, 
       const AAGlyph& g = f.glyphs[i];
       const uint8_t* bits = f.bits + g.offset;
       int gx = x + g.left, gy = baseline + g.top;
-      for (int row = 0; row < g.h; row++) {
+      for (int row = gx + g.w <= s.x ? g.h : 0; row < g.h; row++) {
         int sy = gy + row - s.y;
         if ((unsigned)sy >= (unsigned)s.h) continue;
         for (int col = 0; col < g.w; col++) {
@@ -220,8 +220,10 @@ void aaRing(AASurface& s, float cx, float cy, float r, float width, uint16_t col
 void aaRoundRect(AASurface& s, float x, float y, float w, float h, float r, uint16_t color) {
   if (!s.buf) return;
   float cx = x + w / 2, cy = y + h / 2, hx = w / 2 - r, hy = h / 2 - r;
-  for (int py = (int)floorf(y); py <= (int)ceilf(y + h); py++) {
-    for (int px = (int)floorf(x); px <= (int)ceilf(x + w); px++) {
+  int py0 = max((int)floorf(y), (int)s.y), py1 = min((int)ceilf(y + h), s.y + s.h - 1);
+  int px0 = max((int)floorf(x), (int)s.x), px1 = min((int)ceilf(x + w), s.x + s.w - 1);
+  for (int py = py0; py <= py1; py++) {
+    for (int px = px0; px <= px1; px++) {
       float qx = fmaxf(fabsf(px + 0.5f - cx) - hx, 0), qy = fmaxf(fabsf(py + 0.5f - cy) - hy, 0);
       float cov = r + 0.5f - sqrtf(qx * qx + qy * qy);
       if (cov > 0) plot(s, px, py, color, cov >= 1 ? 255 : (uint8_t)(cov * 255));

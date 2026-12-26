@@ -142,14 +142,29 @@ export interface LumoStatus {
 
 export type GalleryMode = 'away' | 'always';
 
+// The light row's scenes (firmware 2.25), each switched on or off by itself.
+export interface LumoScenes { press: boolean; next: boolean; rain: boolean; missed: boolean; voice: boolean }
+
+// Focus sessions (firmware 2.25): work, a short break, and how many in a set.
+export interface LumoFocus { minutes: number; breakMinutes: number; sessions: number }
+
+// What the buttons can do on the Today screen (firmware 2.25), by the Pi's names.
+export const TASK_ACTION_LABELS: Record<string, string> = {
+  task_prev: 'Previous task', task_next: 'Next task', task_done: 'Tick task', focus_start: 'Start focus',
+};
+
+// An older Pi doesn't send the settings marked "?" (they came with firmware
+// 2.25), and the page hides their controls.
+
 export interface LumoSettings {
   screens: string[];
   homeScreen: string;
   clock: { style: string; hour24: boolean; seconds: boolean; secondZone: string };
-  alarm: { snoozeMinutes: number; ringMinutes: number; tone: AlarmTone; volume: number };
-  lights: { mode: string; brightness: number };
+  alarm: { snoozeMinutes: number; ringMinutes: number; tone: AlarmTone; volume: number; sunriseMinutes?: number };
+  lights: { mode: string; brightness: number; scenes?: LumoScenes };   // brightness 0-100 (0-255 on an older Pi)
   world: { zones: string[] };
-  night: { enabled: boolean; start: string; end: string; face: string; lightsMode: string; brightness: number };
+  night: { enabled: boolean; start: string; end: string; face: string; lightsMode: string; brightness: number; screenBrightness?: number };
+  focus?: LumoFocus;
   haptics: { strength: number; buttons: boolean; notifications: boolean };
   // What the case window hides on each side (px, firmware 2.15+), the Even Frame and its island.
   screen: { left: number; right: number; top: number; bottom: number; frame: boolean; island: boolean; brightness: number };
@@ -160,7 +175,7 @@ export interface LumoSettings {
   buttons: { locked: boolean; map: Record<string, Record<string, string>> };
 }
 
-type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends any[] ? T[K] : DeepPartial<T[K]>) : T[K] };
+type DeepPartial<T> = { [K in keyof T]?: NonNullable<T[K]> extends object ? (NonNullable<T[K]> extends any[] ? T[K] : DeepPartial<NonNullable<T[K]>>) : T[K] };
 export type LumoSettingsUpdate = DeepPartial<LumoSettings>;
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {

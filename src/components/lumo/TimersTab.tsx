@@ -2,10 +2,11 @@
 // with this page closed and show on the clock; this page counts along from
 // the times the Pi gives it.
 import { useEffect, useState } from 'react';
-import { Flag, Hourglass, Pause, Play, Plus, RotateCcw, Timer as TimerIcon, X } from 'lucide-react';
-import { LumoStopwatch, LumoTimer, duration, lumoApi } from '../../services/lumo';
+import { Flag, Hourglass, Pause, Play, Plus, RotateCcw, Target, Timer as TimerIcon, X } from 'lucide-react';
+import { LumoFocus, LumoSettingsUpdate, LumoStopwatch, LumoTimer, duration, lumoApi } from '../../services/lumo';
 import { useToast } from '../../context/ToastContext';
-import { Panel, btnPrimary, btnQuiet, selectCls } from './parts';
+import { Panel, Row, btnPrimary, btnQuiet, selectCls } from './parts';
+import { Select } from '../common/Select';
 
 const PRESETS = [1, 3, 5, 10, 15, 25, 30, 45, 60];
 
@@ -33,8 +34,9 @@ function Ring({ fraction, children, tone }: { fraction: number; children: React.
   );
 }
 
-export function TimersTab({ timer, stopwatch, enabled, onChange }: {
+export function TimersTab({ timer, stopwatch, enabled, onChange, focus, save, fw225 }: {
   timer: LumoTimer | null; stopwatch: LumoStopwatch | null; enabled: boolean; onChange: () => void;
+  focus?: LumoFocus; save: (u: LumoSettingsUpdate) => void; fw225: boolean;
 }) {
   const { showToast } = useToast();
   const run = async (fn: () => Promise<unknown>) => {
@@ -54,7 +56,32 @@ export function TimersTab({ timer, stopwatch, enabled, onChange }: {
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
       <TimerPanel timer={timer} run={run} />
       <StopwatchPanel stopwatch={stopwatch} run={run} />
+      {focus && <FocusPanel focus={focus} save={save} supported={fw225} />}
     </div>
+  );
+}
+
+const FOCUS_FIELDS: { key: keyof LumoFocus; title: string; choices: number[]; unit: string }[] = [
+  { key: 'minutes', title: 'Focus for', choices: [5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90], unit: ' min' },
+  { key: 'breakMinutes', title: 'Break for', choices: [1, 3, 5, 10, 15, 20, 30], unit: ' min' },
+  { key: 'sessions', title: 'Sessions', choices: [1, 2, 3, 4, 5, 6, 7, 8], unit: '' },
+];
+
+function FocusPanel({ focus, save, supported }: { focus: LumoFocus; save: (u: LumoSettingsUpdate) => void; supported: boolean }) {
+  return (
+    <Panel icon={<Target size={16} className="text-violet-500" />} title="Focus sessions" note={supported ? undefined : 'Needs firmware 2.25'}>
+      <p className="text-[13px] text-gray-500 dark:text-gray-400">Hold OK on a task on LUMO's Today screen to focus on it. A break follows each session.</p>
+      <div className="space-y-1">
+        {FOCUS_FIELDS.map(f => (
+          <Row key={f.key} title={f.title}>
+            <Select className={selectCls} value={focus[f.key]} onChange={v => save({ focus: { [f.key]: Number(v) } })} aria-label={f.title}>
+              {(f.choices.includes(focus[f.key]) ? f.choices : [...f.choices, focus[f.key]].sort((a, b) => a - b)).map(n => <option key={n} value={n}>{n}{f.unit}</option>)}
+            </Select>
+          </Row>
+        ))}
+      </div>
+      {!supported && <p className="text-[12px] text-amber-700 dark:text-amber-400">Focus sessions need LUMO firmware 2.25.</p>}
+    </Panel>
   );
 }
 

@@ -10,6 +10,7 @@
 #include "store.h"
 #include "ota.h"
 #include "faces.h"
+#include "screens.h"
 #include "perf.h"
 #include "anim.h"
 
@@ -239,6 +240,7 @@ void loop() {
   wsMark("update");
   if (otaPoll()) displayDrawScreen(currentScreen, lumoState, true);   // the update failed: back to the screen
   wsMark("screen");
+  backlightApply(lumoState);
   backlightTick();
   hapticUpdate();
   // Type "buzz" in the serial monitor to test the motor with no shaping.
@@ -264,7 +266,8 @@ void loop() {
   Button btn = readButton();
   if (btn != BTN_NONE) {
     if (lumoState.hap_buttons) hapticPlay(btn == BTN_HOLD_OK ? HAP_HOLD : HAP_TICK);
-    if (lumoState.tm_state == TOOL_DONE && !lumoState.alarm_ringing) {
+    if (lumoState.light_press) neoPress(btn == BTN_UP || btn == BTN_LEFT ? -1 : btn == BTN_DOWN || btn == BTN_RIGHT ? 1 : 0);
+    if (lumoState.tm_state == TOOL_DONE && !lumoState.alarm_ringing && !(lumoState.tm_focus && talkingToSage())) {
       // Any button stops a finished timer; Sage hears it too and agrees
       // (now, or when it's back).
       lumoState.tm_state = TOOL_IDLE;
@@ -294,9 +297,11 @@ void loop() {
   // A ringing alarm (Sage's or the clock's own) takes the screen; afterwards,
   // back to what was there.
   bool timerDone = lumoState.tm_state == TOOL_DONE;
-  neoSetAlarm(lumoState.alarm_ringing || timerDone);
+  neoSetAlarm(lumoState.alarm_ringing);
+  neoSetTimerDone(timerDone);
+  if (lumoState.sunrise && (int32_t)(millis() - lumoState.sunrise_end) >= 0) lumoState.sunrise = false;
   if (lumoState.alarm_ringing && currentScreen != SCREEN_ALARM) {
-    if (currentScreen != SCREEN_CARD && currentScreen != SCREEN_CONNECTING) returnScreen = currentScreen;
+    if (currentScreen != SCREEN_CARD && currentScreen != SCREEN_CONNECTING && currentScreen != SCREEN_VOICE) returnScreen = currentScreen;
     switchScreen(SCREEN_ALARM);
   } else if (!lumoState.alarm_ringing && currentScreen == SCREEN_ALARM) {
     switchScreen(returnScreen);
@@ -305,7 +310,7 @@ void loop() {
   // A finished timer shows itself; when it's answered, back to what was there.
   if (timerDone && !lumoState.alarm_ringing && currentScreen != SCREEN_TIMER &&
       currentScreen != SCREEN_ALARM && currentScreen != SCREEN_CONNECTING) {
-    if (currentScreen != SCREEN_CARD) returnScreen = currentScreen;
+    if (currentScreen != SCREEN_CARD && currentScreen != SCREEN_VOICE) returnScreen = currentScreen;
     timerTookScreen = true;
     switchScreen(SCREEN_TIMER);
   } else if (!timerDone && timerTookScreen && currentScreen == SCREEN_TIMER) {
@@ -326,14 +331,14 @@ void loop() {
   // Sage asked for a screen. Under a card or an alarm, it's where they return to.
   if (lumoState.flag_screen_switch) {
     lumoState.flag_screen_switch = false;
-    if (currentScreen == SCREEN_CARD || currentScreen == SCREEN_ALARM) returnScreen = lumoState.next_screen;
+    if (currentScreen == SCREEN_CARD || currentScreen == SCREEN_ALARM || currentScreen == SCREEN_VOICE) returnScreen = lumoState.next_screen;
     else switchScreen(lumoState.next_screen);
   }
 
   // Cards show over any screen and go back to it when done.
   bool card = cardShowing();
   if (card && currentScreen != SCREEN_CARD && currentScreen != SCREEN_ALARM && currentScreen != SCREEN_CONNECTING) {
-    returnScreen = currentScreen;
+    if (currentScreen != SCREEN_VOICE) returnScreen = currentScreen;
     lumoState.flag_card_changed = false;
     switchScreen(SCREEN_CARD);
   } else if (currentScreen == SCREEN_CARD && !card) {
@@ -342,6 +347,21 @@ void loop() {
   } else if (currentScreen == SCREEN_CARD && lumoState.flag_card_changed) {
     lumoState.flag_card_changed = false;
     displayDrawScreen(SCREEN_CARD, lumoState, true);
+  }
+
+  // Cut off from Sage in the middle of its words: they're over.
+  if (lumoState.voice_state[0] && strcmp(lumoState.voice_state, "IDLE") && !talkingToSage()) {
+    strcpy(lumoState.voice_state, "IDLE");
+    neoSetVoice(VFX_NONE, 0);
+  }
+  // Sage is speaking: its words over whatever was on screen, back when it stops.
+  bool voice = !strcmp(lumoState.voice_state, "SPEAKING") && lumoState.voice_subtitle[0] && talkingToSage();
+  if (voice && currentScreen != SCREEN_VOICE && currentScreen != SCREEN_CARD && currentScreen != SCREEN_ALARM &&
+      currentScreen != SCREEN_CONNECTING && !timerDone) {
+    returnScreen = currentScreen;
+    switchScreen(SCREEN_VOICE);
+  } else if (!voice && currentScreen == SCREEN_VOICE) {
+    switchScreen(returnScreen);
   }
 
   // A ringing alarm sounds the tone chosen for it in Sage (the light beats
@@ -371,12 +391,6 @@ void loop() {
     }
   }
   else if (currentScreen == SCREEN_SPOTIFY) {
-    static unsigned long lastProgressTick = 0;
-    if (lumoState.sp_playing && millis() - lastProgressTick >= 500) {
-      lastProgressTick = millis();
-      lumoState.sp_progress_ms = min(lumoState.sp_progress_ms + 500, lumoState.sp_duration_ms);
-      displayDrawScreen(SCREEN_SPOTIFY, lumoState, false);
-    }
     if (lumoState.flag_spotify_changed || newArtReady) {
       lumoState.flag_spotify_changed = false;
       displayDrawScreen(SCREEN_SPOTIFY, lumoState, false);
@@ -388,6 +402,14 @@ void loop() {
       lumoState.flag_tasks_changed = false;
       displayDrawScreen(SCREEN_TASKS, lumoState, false);
     }
+    tasksTick(lumoState);
+  }
+  else if (currentScreen == SCREEN_MISSED || currentScreen == SCREEN_RAIN || currentScreen == SCREEN_VOICE) {
+    if (lumoState.flag_info_changed || lumoState.flag_voice_changed) {
+      lumoState.flag_info_changed = lumoState.flag_voice_changed = false;
+      displayDrawScreen(currentScreen, lumoState, false);
+    }
+    infoTick(currentScreen, lumoState);
   }
   else if (currentScreen == SCREEN_ALARM) {
     displayAlarmTick(lumoState);

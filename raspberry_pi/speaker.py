@@ -1302,6 +1302,9 @@ Emit = Callable[[dict], Awaitable[None]]
 
 
 class Speaker:
+    # Set by db_server: async fn(text) as a line starts playing, "" when it stops.
+    on_voice: Optional[Callable[[str], Awaitable[None]]] = None
+
     def __init__(self) -> None:
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.emit: Optional[Emit] = None
@@ -1694,7 +1697,11 @@ class Speaker:
         if not ready or wav is None:
             return
         try:
-            played = await self._play(wav, settings)
+            await self._voice(text)
+            try:
+                played = await self._play(wav, settings)
+            finally:
+                await self._voice("")
             self.last = {"text": text, "kind": kind, "at": int(time.time() * 1000)}
             self._note(kind, "spoke" if played else "silent", "" if played else "the sound didn't play")
             if played and kind == "greeting":
@@ -1705,6 +1712,15 @@ class Speaker:
                     os.unlink(wav)
                 except OSError:
                     pass
+
+    async def _voice(self, text: str) -> None:
+        """Tell whoever shows Sage's words (the desk clock) that `text` is
+        playing now, or "" that it has stopped. Never gets in the way."""
+        if self.on_voice is not None:
+            try:
+                await self.on_voice(text)
+            except Exception as e:
+                log.info("Voice hook failed: %s", e)
 
     async def _render(self, text: str, settings: dict, chime: str, cache: Optional[Path] = None) -> Optional[str]:
         if cache and cache_ok(cache):

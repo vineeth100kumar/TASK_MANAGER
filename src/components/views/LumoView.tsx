@@ -32,6 +32,7 @@ const DEPTH_FIRMWARE = '2.9.0';
 const SOUNDS_FIRMWARE = '2.11.0';
 const FIT_FIRMWARE = '2.15.0';
 const BRIGHTNESS_FIRMWARE = '2.23.0';
+const SCENES_FIRMWARE = '2.25.0';   // light scenes, Horizon, sunrise, focus
 
 export function LumoView() {
   const [tab, setTabState] = useState<Tab>(() => {
@@ -93,6 +94,7 @@ export function LumoView() {
   const soundsSupported = connected ? compareVersions(status?.firmware ?? null, SOUNDS_FIRMWARE) >= 0 : true;
   const fitSupported = connected ? compareVersions(status?.firmware ?? null, FIT_FIRMWARE) >= 0 : true;
   const brightnessSupported = connected ? compareVersions(status?.firmware ?? null, BRIGHTNESS_FIRMWARE) >= 0 : true;
+  const fw225 = connected ? compareVersions(status?.firmware ?? null, SCENES_FIRMWARE) >= 0 : true;
   const next = (alarms || []).filter(a => a.enabled && a.nextRing).sort((a, b) => a.nextRing!.localeCompare(b.nextRing!))[0];
 
   const tagline = error ? `Can't reach the Pi right now (${error}).`
@@ -134,18 +136,19 @@ export function LumoView() {
       </div>
 
       {tab === 'alarms' && (
-        <AlarmsTab alarms={alarms} settings={settings} save={save} reload={loadAlarms} connected={connected} tonesSupported={toolsSupported} soundsSupported={soundsSupported} />
+        <AlarmsTab alarms={alarms} settings={settings} save={save} reload={loadAlarms} connected={connected} tonesSupported={toolsSupported} soundsSupported={soundsSupported} fw225={fw225} />
       )}
       {tab === 'timers' && (
-        <TimersTab timer={live?.timer ?? null} stopwatch={live?.stopwatch ?? null} enabled={status?.enabled !== false} onChange={loadStatus} />
+        <TimersTab timer={live?.timer ?? null} stopwatch={live?.stopwatch ?? null} enabled={status?.enabled !== false} onChange={loadStatus}
+          focus={settings?.focus} save={save} fw225={fw225} />
       )}
       {(tab === 'clock' || tab === 'lights') && !settings && (
         settingsError
           ? <p className="text-[14px] text-gray-500 text-center py-10">Can't load LUMO's settings: {settingsError}</p>
           : <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-busy="true"><div className="skeleton h-72" /><div className="skeleton h-72" /></div>
       )}
-      {tab === 'clock' && settings && <ClockTab settings={settings} save={save} toolsSupported={toolsSupported} depthSupported={depthSupported} fitSupported={fitSupported} brightnessSupported={brightnessSupported} fitTest={!!live?.fitTest} connected={connected} />}
-      {tab === 'lights' && settings && <LightsTab settings={settings} save={save} night={!!live?.night} toolsSupported={toolsSupported} />}
+      {tab === 'clock' && settings && <ClockTab settings={settings} save={save} toolsSupported={toolsSupported} depthSupported={depthSupported} fitSupported={fitSupported} brightnessSupported={brightnessSupported} fw225={fw225} fitTest={!!live?.fitTest} connected={connected} />}
+      {tab === 'lights' && settings && <LightsTab settings={settings} save={save} night={!!live?.night} toolsSupported={toolsSupported} fw225={fw225} />}
       {tab === 'device' && <DeviceTab status={status} updates={live?.updates ?? status?.state?.updates ?? null} settings={settings} save={save} onChange={loadStatus} />}
     </div>
   );

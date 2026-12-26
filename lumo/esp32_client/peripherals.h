@@ -15,6 +15,10 @@ void     neoSetClockScreen(bool onClock);             // unlocks the seconds com
 void     neoSetContext(ScreenMode screen, const LumoState& s);  // AUTO follows the screen and clock face
 void     neoSetSleep(bool sleeping);                  // sleep schedule: AUTO glow drops to a whisper
 void     neoSetAlarm(bool ringing);
+void     neoSetTimerDone(bool done);                  // a finished timer: bright at once, unlike the alarm's rise
+void     neoSetAway(bool away);                       // nobody home: dark; coming back sweeps on
+void     neoPress(int dir);                           // a button: light runs right (+1), left (-1) or out from the buttons (0)
+void     neoTaskDone(uint8_t done, uint8_t total);    // a task ticked: a green sweep, then how much of today is done
 void     neoSetVoice(VoiceFx fx, float level);
 void     neoPing(uint8_t r, uint8_t g, uint8_t b);    // two soft pulses
 // A card came up (2.20): the row opens out in the app's colour from the

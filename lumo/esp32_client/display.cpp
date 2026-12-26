@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "clockkeeper.h"
 #include "faces.h"
+#include "screens.h"
 #include "aa_text.h"
 #include "ws_client.h"
 #include <Fonts/FreeSans9pt7b.h>
@@ -42,9 +43,7 @@ static const uint16_t COLOR_BG_STEALTH= 0x0842; // Deep stealth black/navy
 static const uint16_t COLOR_WHITE     = 0xFFFF;
 static const uint16_t COLOR_MUTED     = 0x632C; // Slate gray
 static const uint16_t COLOR_ACCENT    = 0x073F; // Electric Cyan
-static const uint16_t COLOR_GREEN     = 0x07E6; // Matrix Green
 static const uint16_t COLOR_RED_PULSE = 0xF8A4; // Tactical Red
-static const uint16_t COLOR_RED_DARK  = 0x7800;
 
 static ScreenMode lastModeDrawn = SCREEN_CONNECTING;
 
@@ -104,6 +103,7 @@ void backlightInit(uint8_t level) {
 
 void backlightSet(uint8_t level, bool immediate) {
   if (blCur < 0) { backlightInit(level); return; }
+  if (blCur == blTarget) blLastTick = millis();   // a new fade starts now, not at the last one
   blTarget = level;
   if (immediate) { blCur = level; blWriteDuty(blCur); }
 }
@@ -118,6 +118,20 @@ void backlightTick() {
   if (blCur < blTarget) { blCur += step; if (blCur > blTarget) blCur = blTarget; }
   else                  { blCur -= step; if (blCur < blTarget) blCur = blTarget; }
   blWriteDuty(blCur);
+}
+
+// The level for this moment: the day's, the night's (never above the day's),
+// or on the way from one to the other while a sunrise runs. A ringing alarm
+// and a card are always at the day's.
+void backlightApply(const LumoState& s) {
+  if (blCur < 0) return;                        // not set up yet
+  int day = s.backlight, level = day;
+  if (!s.alarm_ringing && lastModeDrawn != SCREEN_CARD) {
+    int night = s.night ? min(day, (int)s.night_backlight) : day;
+    level = s.sunrise ? night + (int)((day - night) * sunriseK(s)) : night;
+  }
+  if (s.backlight_off) level = 0;
+  backlightSet(level);
 }
 
 // A one-time gentle glow up from black at power-on.
@@ -300,6 +314,13 @@ static char lastMemoryCaption[28] = "";
 static uint16_t stripBuf[320 * 20]; // 12.8 KB static aligned buffer
 static bool memoryImageLoaded = false;
 
+static bool memoryPlaced = false;
+
+void memoryMeta(const char* caption, bool placed) {
+  strlcpy(lastMemoryCaption, caption, sizeof(lastMemoryCaption));
+  memoryPlaced = placed;
+}
+
 void onNewMemoryStrip(const uint8_t* data, size_t len) {
   if (len < 8) return;
   if (data[0] != 0xAA || data[1] != 0xCC) return;
@@ -318,7 +339,10 @@ void onNewMemoryStrip(const uint8_t* data, size_t len) {
   memcpy(stripBuf, data + 8, expected_pixels * 2);
 
   // Stream directly into display hardware
+  bool fit = tft.fit;
+  if (memoryPlaced) tft.fit = false;
   tft.drawRGBBitmap(0, y_off, stripBuf, strip_w, strip_h);
+  tft.fit = fit;
 
   // If this strip reaches the bottom, re-draw caption overlay if present
   if (y_off + strip_h > CAPTION_Y && lastMemoryCaption[0] != '\0') {
@@ -799,12 +823,22 @@ static void drawLinkBadge() {
 }
 
 static void clockTick(const LumoState& s);
+static void drawClockScreen(const LumoState& s, bool full);
+
+// Drawn by faces.cpp. While a sunrise runs that is every style (as Horizon).
+static bool smoothFace(const LumoState& s) { return s.sunrise || faceIsPremium(s.clock_style); }
 
 // Called every loop while the clock is on screen; paces itself to ~30 fps.
 void displayClockTick(const LumoState& s) {
+  static bool dawn = false;
+  if (dawn != s.sunrise) {               // a sunrise starts or ends: another face, from the top
+    dawn = s.sunrise;
+    drawClockScreen(s, true);
+    return;
+  }
   clockTick(s);
   drawLinkBadge();
-  displayFitApply(!faceIsPremium(s.clock_style));
+  displayFitApply(!smoothFace(s));
 }
 
 static void clockTick(const LumoState& s) {
@@ -813,7 +847,7 @@ static void clockTick(const LumoState& s) {
   unsigned long now = millis();
   bool entering = (now - clockEnterMs) < 700;
   bool moving = entering || clkTurning || (now - clockEnterMs) < 900 ||
-                (faceIsPremium(s.clock_style) && faceAnimating());
+                (smoothFace(s) && faceAnimating());
   if (!framePace(nextDraw, now, moving ? FRAME_FAST_MS : FRAME_CALM_MS, clockNeedsStatic)) return;
 
   ClockNow c = clockNow();
@@ -821,7 +855,7 @@ static void clockTick(const LumoState& s) {
     c.h = s.h; c.m = s.m; c.s = 0; c.secFrac = 0; c.minuteOfDay = s.h * 60.0f + s.m;
   }
 
-  depthOn = s.clock_style == CLOCK_DEPTH;
+  depthOn = s.clock_style == CLOCK_DEPTH && !s.sunrise;
   if (depthOn) {
     displayFitApply(true);                 // the Pi's picture is drawn for the whole panel
     bool drawn = depthTick(clockNeedsStatic);
@@ -831,8 +865,8 @@ static void clockTick(const LumoState& s) {
       return;
     }
   }
-  displayFitApply(!faceIsPremium(s.clock_style));
-  if (faceIsPremium(s.clock_style)) {
+  displayFitApply(!smoothFace(s));
+  if (smoothFace(s)) {
     faceTick(s, c);
     clockNeedsStatic = false;
     return;
@@ -920,7 +954,8 @@ static void drawClockScreen(const LumoState& s, bool full) {
     return;
   }
   if (full) {
-    tft.fillScreen(COLOR_BG_BLACK);
+    // The Dial and Horizon paint every pixel themselves, straight over the last screen.
+    if (!s.sunrise && s.clock_style != CLOCK_DIAL && s.clock_style != CLOCK_HORIZON) tft.fillScreen(COLOR_BG_BLACK);
     clockEnterMs = millis();
     clockNeedsStatic = true;
     clockLastBarPx = -1;
@@ -932,7 +967,7 @@ static void drawClockScreen(const LumoState& s, bool full) {
     faceReset();
     // The classic time canvas and the smooth faces' buffer are big; keep only
     // the one the current style uses.
-    if (faceIsPremium(s.clock_style)) {
+    if (smoothFace(s)) {
       delete timeCanvas;
       timeCanvas = nullptr;
       canvasTried = false;
@@ -943,253 +978,34 @@ static void drawClockScreen(const LumoState& s, bool full) {
   displayClockTick(s);
 }
 
-static void drawSystemScreen(const LumoState& s, bool full) {
-  tft.setFont(NULL);
-
-  if (full) {
-    tft.fillScreen(COLOR_BG_BLACK);
-    tft.setTextSize(2);
-    tft.setTextColor(COLOR_ACCENT);
-    tft.setCursor(12, 10);
-    tft.print("Raspberry Pi 5 Vitals");
-    tft.drawFastHLine(10, 32, 300, tft.color565(50, 50, 60));
-
-    tft.setTextSize(1);
-    tft.setTextColor(COLOR_MUTED);
-    tft.setCursor(65, SY(220));
-    tft.print("Controlled via Web Dashboard");
-  }
-
-  tft.fillRect(14, SY(42), 292, 18, COLOR_BG_BLACK);
-  tft.setTextSize(2);
-  tft.setTextColor(COLOR_WHITE);
-  tft.setCursor(14, SY(42));
-  tft.printf("CPU Temp: %.1f C", s.cpu_temp);
-  drawProgressBar(14, SY(64), 292, 8, s.cpu_temp / 85.0f, (s.cpu_temp > 70.0f ? COLOR_RED_PULSE : COLOR_ACCENT), tft.color565(40, 40, 50));
-
-  tft.fillRect(14, SY(82), 292, 18, COLOR_BG_BLACK);
-  tft.setCursor(14, SY(82));
-  tft.printf("CPU Load: %d%%", s.cpu_pct);
-  drawProgressBar(14, SY(104), 292, 8, s.cpu_pct / 100.0f, COLOR_GREEN, tft.color565(40, 40, 50));
-
-  tft.fillRect(14, SY(122), 292, 18, COLOR_BG_BLACK);
-  tft.setCursor(14, SY(122));
-  tft.printf("RAM:      %d%%", s.ram_pct);
-  drawProgressBar(14, SY(144), 292, 8, s.ram_pct / 100.0f, COLOR_ACCENT, tft.color565(40, 40, 50));
-
-  tft.fillRect(14, SY(162), 292, 18, COLOR_BG_BLACK);
-  tft.setCursor(14, SY(162));
-  tft.printf("Disk:     %d%%", s.disk_pct);
-  drawProgressBar(14, SY(184), 292, 8, s.disk_pct / 100.0f, COLOR_MUTED, tft.color565(40, 40, 50));
-}
-
-static void drawSpotifyScreen(const LumoState& s, bool full) {
-  if (full) {
-    // The clock's time canvas is big; the music screen draws through aa_text.
-    delete timeCanvas;
-    timeCanvas = nullptr;
-    canvasTried = false;
-    nowPlayingReset();
-  }
+// The music screen is drawn in screens_music.cpp.
+void displaySpotifyTick(const LumoState& s) {
+  displayFitApply(false);
   nowPlayingTick(s);
 }
 
-// The music screen lives with the smooth faces (faces.cpp).
-void displaySpotifyTick(const LumoState& s) { nowPlayingTick(s); }
-
-static void drawTasksScreen(const LumoState& s) {
-  tft.setFont(NULL);
-  tft.fillScreen(COLOR_BG_BLACK);
-
-  // Header
-  tft.setTextSize(2);
-  tft.setTextColor(COLOR_WHITE);
-  tft.setCursor(12, 10);
-  if (s.task_count > 0) {
-    char hdr[24];
-    snprintf(hdr, sizeof(hdr), "Tasks (%d)", s.task_count);
-    tft.print(hdr);
-  } else {
-    tft.print("Tasks");
-  }
-
-  // Date indicator on the right of header if available
-  if (s.date[0] != '\0') {
-    tft.setTextSize(1);
-    tft.setTextColor(COLOR_MUTED);
-    tft.setCursor(215, 14);
-    tft.print(s.date);
-  }
-
-  tft.drawFastHLine(10, 30, 300, tft.color565(50, 50, 60));
-
-  if (s.task_count == 0) {
-    tft.setTextSize(2);
-    tft.setTextColor(COLOR_MUTED);
-    tft.setCursor(55, SY(100));
-    tft.print("All tasks done!");
-  } else {
-    int y = 44;
-    int drawn = 0;
-    const int maxCharsPerLine = 44; // At textSize 1, 44 chars * 6px = 264px (fits comfortably in 320-30=290px)
-
-    for (int i = 0; i < s.task_count && i < 5; i++) {
-      if (y > SY(195)) break;
-
-      // Draw bullet indicator
-      tft.setTextSize(1);
-      tft.setTextColor(COLOR_ACCENT);
-      tft.setCursor(12, y);
-      tft.print(">");
-
-      // Split task into up to 2 lines cleanly
-      const char* taskStr = s.tasks[i];
-      int len = (int)strlen(taskStr);
-
-      char line1[48];
-      char line2[48];
-      line1[0] = '\0';
-      line2[0] = '\0';
-
-      if (len <= maxCharsPerLine) {
-        strncpy(line1, taskStr, sizeof(line1) - 1);
-        line1[sizeof(line1) - 1] = '\0';
-      } else {
-        // Find last space before or at maxCharsPerLine
-        int splitIdx = maxCharsPerLine;
-        while (splitIdx > 15 && taskStr[splitIdx] != ' ') {
-          splitIdx--;
-        }
-        if (taskStr[splitIdx] != ' ') {
-          splitIdx = maxCharsPerLine; // Fallback hard break if no space found
-        }
-
-        int copyLen = splitIdx;
-        if (copyLen > (int)sizeof(line1) - 1) copyLen = sizeof(line1) - 1;
-        strncpy(line1, taskStr, copyLen);
-        line1[copyLen] = '\0';
-
-        // Skip spaces for line 2
-        int start2 = splitIdx;
-        while (taskStr[start2] == ' ' && start2 < len) start2++;
-
-        if (start2 < len) {
-          int remLen = len - start2;
-          if (remLen > maxCharsPerLine) {
-            strncpy(line2, taskStr + start2, maxCharsPerLine - 3);
-            line2[maxCharsPerLine - 3] = '\0';
-            strcat(line2, "...");
-          } else {
-            strncpy(line2, taskStr + start2, sizeof(line2) - 1);
-            line2[sizeof(line2) - 1] = '\0';
-          }
-        }
-      }
-
-      // Render Line 1 (primary title in bright white)
-      tft.setTextColor(COLOR_WHITE);
-      tft.setCursor(24, y);
-      tft.print(line1);
-
-      // Render Line 2 if present (secondary continuation in muted silver)
-      if (line2[0] != '\0') {
-        y += 11;
-        tft.setTextColor(tft.color565(170, 180, 195));
-        tft.setCursor(24, y);
-        tft.print(line2);
-      }
-
-      y += 18;
-      drawn++;
-    }
-
-    // If more tasks remain that could not fit
-    if (s.task_count > drawn && y <= SY(208)) {
-      tft.setTextSize(1);
-      tft.setTextColor(COLOR_MUTED);
-      tft.setCursor(24, y);
-      char overflow[32];
-      snprintf(overflow, sizeof(overflow), "+ %d more on dashboard", s.task_count - drawn);
-      tft.print(overflow);
-    }
-  }
-
-  tft.setTextSize(1);
-  tft.setTextColor(COLOR_MUTED);
-  tft.setCursor(65, VIS_B - 14);
-  tft.print("Controlled via Web Dashboard");
-}
-
-// Alarm: drawn once, then only a pulsing frame and the minute change. No more
-// full-screen strobing; it is urgent without being harsh.
+// The alarm screen is drawn in screens.cpp.
 static bool alarmNeedsStatic = true;
-static unsigned long alarmShownMs = 0;
-
-static void drawAlarmFrame(float pulse) {
-  uint16_t col = mix565(0x2000, COLOR_RED_PULSE, pulse);
-  const int t = 5;
-  tft.fillRect(0, VIS_T, 320, t, col);
-  tft.fillRect(0, VIS_B - t, 320, t, col);
-  tft.fillRect(0, VIS_T + t, t, VIS_H - 2 * t, col);
-  tft.fillRect(320 - t, VIS_T + t, t, VIS_H - 2 * t, col);
-}
 
 void displayAlarmReset() { alarmNeedsStatic = true; }
 
 void displayAlarmTick(const LumoState& s) {
-  static unsigned long lastDraw = 0;
-  static int lastMin = -1;
-  unsigned long now = millis();
-  if (!alarmNeedsStatic && now - lastDraw < 50) return;
-  lastDraw = now;
-
-  ClockNow c = clockNow();
-  if (!c.synced) { c.h = s.h; c.m = s.m; }
-
+  displayFitApply(false);
   if (alarmNeedsStatic) {
-    alarmShownMs = now;
-    tft.fillScreen(COLOR_BG_BLACK);
-    centerText("ALARM", SY(52), COLOR_RED_PULSE, &FreeSans12pt7b);
-    char hint[48];
-    snprintf(hint, sizeof(hint), s.local_ringing ? "RIGHT: %u more min    Other: stop" : "Press a button to stop", s.snooze_minutes);
-    centerText(hint, SY(214), COLOR_MUTED, &FreeSans9pt7b);
-    lastMin = -1;
     alarmNeedsStatic = false;
+    alarmDraw(s, true);
+  } else {
+    alarmTick(s);
   }
-
-  if (c.m != lastMin) {
-    lastMin = c.m;
-    tft.fillRect(10, SY(140) - 70, 300, 90, COLOR_BG_BLACK);
-    uint8_t dh = c.h % 12; if (dh == 0) dh = 12;
-    char tb[8];
-    snprintf(tb, sizeof(tb), "%d:%02d", dh, c.m);
-    int16_t x1, y1; uint16_t w, h;
-    tft.setFont(&FreeSans24pt7b);
-    tft.setTextSize(2);
-    tft.getTextBounds(tb, 0, SY(140), &x1, &y1, &w, &h);
-    tft.setTextColor(COLOR_WHITE);
-    tft.setCursor((320 - (int)w) / 2 - x1, SY(140));
-    tft.print(tb);
-    tft.setTextSize(1);
-    tft.setFont(NULL);
-  }
-
-  // The frame beats with the motor and the light: "bu-bump" every 1.3 s.
-  float u = fmodf((now - alarmShownMs) / 1000.0f, 1.3f);
-  auto swell = [](float x, float len) {
-    if (x < 0 || x >= len) return 0.0f;
-    float r = animClamp(x / 0.15f), f = 1 - x / len;
-    return r * r * (3 - 2 * r) * f * f;
-  };
-  float pulse = animClamp(swell(u, 0.5f) + 0.7f * swell(u - 0.26f, 0.6f));
-  drawAlarmFrame(pulse);
 }
 
 void displayUpdateScreen(const char* version, int pct, const char* error) {
   static const int BAR_X = 40, BAR_W = 240, BAR_H = 8;
   const int barY = SY(170);
+  displayFitApply(true);                       // the screen it takes over may have drawn unsqueezed
   if (pct <= 0) {
     tft.fillScreen(COLOR_BG_STEALTH);
+    fitMargins();
     centerText("LUMO", SY(92), COLOR_WHITE, &FreeSans24pt7b);
     char line[40];
     snprintf(line, sizeof(line), "v" FW_VERSION "  >  v%s", version && version[0] ? version : "?");
@@ -1313,29 +1129,41 @@ void displayDrawScreen(ScreenMode mode, const LumoState& s, bool forceFullRedraw
   if (mode != SCREEN_CLOCK) depthOn = false;
   bool modeChanged = (mode != lastModeDrawn) || forceFullRedraw;
   lastModeDrawn = mode;
-  // Every screen fits the window; the smooth faces place themselves.
-  displayFitApply(mode != SCREEN_CLOCK || !faceIsPremium(s.clock_style));
+  // The old screens are squeezed into the window; the smooth faces, cards and
+  // the 2.25 screens place themselves and paint every pixel they need.
+  bool old = mode == SCREEN_CONNECTING || mode == SCREEN_MEMORY || (mode == SCREEN_CLOCK && !smoothFace(s));
+  displayFitApply(old);
   if (modeChanged) fitMargins();
+  // The clock's time canvas is big: give it back to the smooth screens.
+  if (modeChanged && !old && mode != SCREEN_CLOCK) {
+    delete timeCanvas;
+    timeCanvas = nullptr;
+    canvasTried = false;
+  }
 
   switch (mode) {
     case SCREEN_CARD:
       // A reminder or notification, over whatever was on screen (the sketch
-      // goes back to it when the card is answered or times out). Drawn
-      // smooth, straight onto the card, so not squeezed (faces.cpp).
-      displayFitApply(false);
+      // goes back to it when the card is answered or times out), drawn in faces.cpp.
       cardDraw(s);
       break;
     case SCREEN_CLOCK:
       drawClockScreen(s, modeChanged);
       break;
     case SCREEN_SYSTEM:
-      drawSystemScreen(s, modeChanged);
+      systemDraw(s, modeChanged);
       break;
     case SCREEN_SPOTIFY:
-      drawSpotifyScreen(s, modeChanged);
+      if (modeChanged) nowPlayingReset();
+      nowPlayingTick(s);
       break;
     case SCREEN_TASKS:
-      drawTasksScreen(s);
+      tasksDraw(s, modeChanged);
+      break;
+    case SCREEN_MISSED:
+    case SCREEN_RAIN:
+    case SCREEN_VOICE:
+      infoDraw(mode, s, modeChanged);
       break;
     case SCREEN_ALARM:
       if (modeChanged) displayAlarmReset();
@@ -1351,10 +1179,7 @@ void displayDrawScreen(ScreenMode mode, const LumoState& s, bool forceFullRedraw
     case SCREEN_TIMER:
     case SCREEN_STOPWATCH:
     case SCREEN_WORLD:
-      if (modeChanged) {
-        tft.fillScreen(0x0841);
-        toolScreenReset();
-      }
+      if (modeChanged) toolScreenReset();
       toolScreenTick(mode, s);
       break;
   }

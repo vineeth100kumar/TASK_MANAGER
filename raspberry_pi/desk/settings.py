@@ -38,11 +38,14 @@ ACTIONS = (
     "lights_toggle",
     "timer_toggle", "timer_cancel", "timer_add_minute",
     "stopwatch_toggle", "stopwatch_lap", "stopwatch_reset",
+    # The Tasks screen and focus sessions (firmware 2.25+).
+    "task_prev", "task_next", "task_done", "focus_start", "focus_toggle",
 ) + tuple(f"screen:{s}" for s in SCREENS)
 # The first three are LUMO's classic styles; the rest are the smooth faces
 # added in firmware 2.1, and the depth face (a photo, see depth.py) in 2.9.
 # An older clock keeps its style if sent one it doesn't know.
-CLOCK_STYLES = ("digital", "minimal", "analog", "monolith", "stacked", "nightstand", "dial", "depth")
+CLOCK_STYLES = ("digital", "minimal", "analog", "monolith", "stacked", "nightstand", "dial", "depth",
+                "horizon")
 # PHOTO: the main colour of the depth photo (see depth.ring_hue); LUMO gets it
 # as COLOR with a hue, so any firmware with COLOR mode shows it.
 LIGHT_MODES = ("AUTO", "WARM", "BREATHE", "AURORA", "PHOTO", "OFF")
@@ -58,14 +61,21 @@ DEFAULTS: Dict[str, Any] = {
     "screens": ["CLOCK", "TASKS", "SPOTIFY", "SYSTEM"],
     "homeScreen": "CLOCK",
     "clock": {"style": "digital", "hour24": True, "seconds": True, "secondZone": ""},
-    "alarm": {"snoozeMinutes": 5, "ringMinutes": 10, "tone": "pulse", "volume": 80},
-    "lights": {"mode": "AUTO", "brightness": 100},
+    # sunriseMinutes: the light rises this long before an alarm (0 is off).
+    "alarm": {"snoozeMinutes": 5, "ringMinutes": 10, "tone": "pulse", "volume": 80, "sunriseMinutes": 10},
+    # Focus sessions started from the Tasks screen.
+    "focus": {"minutes": 25, "breakMinutes": 5, "sessions": 4},
+    # scenes (firmware 2.25+): what the light row and screen may do by
+    # themselves: answer presses, count down to the next event, warn of rain,
+    # sum up what you missed and show what Sage is saying.
+    "lights": {"mode": "AUTO", "brightness": 100,
+               "scenes": {"press": True, "next": True, "rain": True, "missed": True, "voice": True}},
     # Up to three places for the World screen, as time zone names.
     "world": {"zones": []},
     # Between start and end the ring dims, the clock shows `face` ("" keeps
     # the usual one) and knocks are softer.
     "night": {"enabled": False, "start": "22:30", "end": "07:00", "face": "nightstand",
-              "lightsMode": "WARM", "brightness": 12},
+              "lightsMode": "WARM", "brightness": 12, "screenBrightness": 30},
     # The silent knocks: how hard the motor knocks, 0-100 (0 = off; firmware
     # 2.7+), and whether to knock on each button press and twice for a
     # notification or reminder (firmware 2.8+). The alarm always rings.
@@ -90,6 +100,7 @@ DEFAULTS: Dict[str, Any] = {
         "locked": False,
         "map": {
             "default": {"UP": "prev_screen", "DOWN": "next_screen", "LEFT": "none", "OK": "none", "RIGHT": "none", "HOLD_OK": "none"},
+            "TASKS": {"LEFT": "task_prev", "RIGHT": "task_next", "OK": "task_done", "HOLD_OK": "focus_start"},
             "SPOTIFY": {"LEFT": "media_previous", "OK": "media_toggle", "RIGHT": "media_next"},
             "TIMER": {"LEFT": "timer_cancel", "OK": "timer_toggle", "RIGHT": "timer_add_minute"},
             "STOPWATCH": {"LEFT": "stopwatch_reset", "OK": "stopwatch_toggle", "RIGHT": "stopwatch_lap"},
@@ -194,6 +205,14 @@ def merge(current: dict, update: dict) -> dict:
             out["alarm"]["tone"] = _choice(alarm["tone"], "alarm.tone", ALARM_TONES)
         if "volume" in alarm:
             out["alarm"]["volume"] = _int(alarm["volume"], "alarm.volume", 0, 100)
+        if "sunriseMinutes" in alarm:
+            out["alarm"]["sunriseMinutes"] = _int(alarm["sunriseMinutes"], "alarm.sunriseMinutes", 0, 30)
+
+    if "focus" in update:
+        focus = _section(update["focus"], "focus")
+        for name, low, high in (("minutes", 5, 90), ("breakMinutes", 1, 30), ("sessions", 1, 8)):
+            if name in focus:
+                out["focus"][name] = _int(focus[name], f"focus.{name}", low, high)
 
     if "world" in update:
         world = _section(update["world"], "world")
@@ -218,14 +237,21 @@ def merge(current: dict, update: dict) -> dict:
         if "lightsMode" in night:
             out["night"]["lightsMode"] = _choice(night["lightsMode"], "night.lightsMode", LIGHT_MODES)
         if "brightness" in night:
-            out["night"]["brightness"] = _int(night["brightness"], "night.brightness", 0, 255)
+            out["night"]["brightness"] = _int(night["brightness"], "night.brightness", 0, 100)
+        if "screenBrightness" in night:
+            out["night"]["screenBrightness"] = _int(night["screenBrightness"], "night.screenBrightness", 10, 100)
 
     if "lights" in update:
         lights = _section(update["lights"], "lights")
         if "mode" in lights:
             out["lights"]["mode"] = _choice(lights["mode"], "lights.mode", LIGHT_MODES)
         if "brightness" in lights:
-            out["lights"]["brightness"] = _int(lights["brightness"], "lights.brightness", 0, 255)
+            out["lights"]["brightness"] = _int(lights["brightness"], "lights.brightness", 0, 100)
+        if "scenes" in lights:
+            scenes = _section(lights["scenes"], "lights.scenes")
+            for name, on in scenes.items():
+                _choice(name, "lights.scenes", tuple(DEFAULTS["lights"]["scenes"]))
+                out["lights"]["scenes"][name] = _bool(on, f"lights.scenes.{name}")
 
     if "haptics" in update:
         haptics = _section(update["haptics"], "haptics")
@@ -388,8 +414,14 @@ def load() -> dict:
         saved = json.loads(row[0]) if row else {}
         # 40 was the old default, saved along with any other change; the
         # light now runs at full brightness unless you choose otherwise.
-        if (saved.get("lights") or {}).get("brightness") == 40:
+        lights = saved.get("lights") or {}
+        if lights.get("brightness") == 40 and "scenes" not in lights:   # saved before 2.25: 40 of 255
             saved["lights"]["brightness"] = 100
+        # Brightness used to go up to 255; the clock's is a percentage.
+        for section in ("lights", "night"):
+            level = (saved.get(section) or {}).get("brightness")
+            if isinstance(level, int) and level > 100:
+                saved[section]["brightness"] = 100
         return merge(defaults(), _without_face(saved))
     except ValueError:
         return defaults()  # a hand-edited row that no longer checks out

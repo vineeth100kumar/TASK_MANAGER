@@ -117,6 +117,7 @@ static float    hScale = 1, hFrom = 0;      // on a tone, hScale is the loudest 
 static uint32_t hBuildMs = 0, hStopMs = 0;   // a tone's build-up, and a preview's length (0: until off)
 static int64_t  hSegAt = 0, hStartAt = 0;
 static int32_t  hDuty = -1;                  // the on-time last written, -1 = unknown
+static volatile float hLevel = 0;            // the playing effect's envelope 0..1: the alarm light beats with it
 
 static uint8_t  hapStrength = HAPTIC_STRENGTH;
 static bool     hapAlarm = false;            // loop()'s view: an alarm is ringing
@@ -164,6 +165,7 @@ static void hapTick(void*) {
   int64_t ringing = now - hStartAt;
   hUrgent = hRing && ringing > ((int64_t)ALARM_SILENT_MS + ALARM_URGENT_MS) * 1000;
   if (!hf) {
+    hLevel = 0;
     hapCarrier(false);
     hapWrite(0);
     esp_timer_stop(hapTimer);                // idle: no ticks until the next effect
@@ -184,6 +186,7 @@ static void hapTick(void*) {
   float t = len ? (float)(now - hSegAt) / len : 1;
   t = t * t * (3 - 2 * t);                   // S-curve: no corners to click
   float level = (hFrom + (f.level - hFrom) * t) / 255.0f;
+  hLevel = level;
 
   float on;
   if (hRing && ringing < (int64_t)ALARM_SILENT_MS * 1000) {
@@ -393,7 +396,8 @@ void hapticSelfTest() {
 //  Every scene is a pure function of time that fills a float RGB frame in
 //  *perceptual* space (0..1). A final stage smooths the frame, applies gamma,
 //  scales by the master brightness and rounds to 8 bits with hysteresis, so a
-//  still light never shimmers.
+//  still light never shimmers. The six LEDs are a straight row, LED 0 at the
+//  left: nothing wraps from one end to the other.
 // =====================================================================
 
 struct Rgb { float r, g, b; };
@@ -457,6 +461,15 @@ static ScreenMode       ctxScreen = SCREEN_CONNECTING;
 static const LumoState* ctx       = nullptr;
 static unsigned long    ctxSince  = 0;
 
+// 2.25: what else the row is told about (see pickScene).
+static bool          timerDoneOn = false, awayOn = false, welcoming = false;
+static unsigned long timerDoneSince = 0, welcomeAt = 0;
+static unsigned long pressAt = 0, doneAt = 0, sunriseSeen = 0;
+static bool          pressOn = false, doneOn = false;
+static int8_t        pressDir = 0;
+static uint8_t       doneCount = 0, doneTotal = 0;
+static float         frameDt = 0.016f;          // this frame's step, seconds
+
 void initNeoPixels() {
   pixels.begin();
   pixels.setBrightness(255);   // scaling is done in the engine, in linear light
@@ -486,9 +499,34 @@ void neoSetContext(ScreenMode screen, const LumoState& s) {
   ctx = &s;
 }
 void neoSetSleep(bool s)        { sleeping = s; }
+// A ringing alarm starts gently, unless a sunrise has just brought the light up.
 void neoSetAlarm(bool r) {
-  if (r && !alarmOn) alarmSince = millis();
+  if (r && !alarmOn) alarmSince = millis() - (sunriseSeen && millis() - sunriseSeen < 10000 ? 30000 : 0);
   alarmOn = r;
+}
+void neoSetTimerDone(bool done) {
+  if (done && !timerDoneOn) timerDoneSince = millis();
+  timerDoneOn = done;
+}
+void neoSetAway(bool away) {
+  if (away) welcoming = false;
+  else if (awayOn) { welcoming = true; welcomeAt = millis(); }
+  awayOn = away;
+}
+// The press and tick lights stay out of the way of anything that wants you.
+static bool overlaysHeld() { return alarmOn || timerDoneOn || notifyActive; }
+void neoPress(int dir) {
+  if (overlaysHeld()) return;
+  pressDir = dir > 0 ? 1 : dir < 0 ? -1 : 0;
+  pressAt = millis();
+  pressOn = true;
+}
+void neoTaskDone(uint8_t done, uint8_t total) {
+  if (alarmOn || timerDoneOn) return;          // a card still fading only delays it
+  doneCount = done;
+  doneTotal = total;
+  doneAt = millis();
+  doneOn = true;
 }
 void neoSetVoice(VoiceFx fx, float level) { voiceFx = fx; voiceLevel = constrain(level, 0.0f, 1.0f); }
 void neoPing(uint8_t r, uint8_t g, uint8_t b) {
@@ -511,13 +549,10 @@ void neoClear() {
   memset(lastOut, 0, sizeof(lastOut));
 }
 
-// A bright head sweeping round the ring with a tail behind it. `pos` is in
+// A bright head sweeping along the row with a tail behind it. `pos` is in
 // pixel units, so the head glides *between* LEDs instead of hopping.
 static float cometAt(float pos, int i, float tailK) {
   float d = pos - i;
-  const float half = NUMPIXELS / 2.0f;
-  while (d >  half) d -= NUMPIXELS;
-  while (d <= -half) d += NUMPIXELS;
   if (d >= 0.0f)  return expf(-d * tailK);
   if (d > -1.0f)  return 1.0f + d;   // soft leading edge
   return 0.0f;
@@ -561,14 +596,16 @@ struct Look {
   bool     minuteSwell;
 };
 
-// A soft blob of light centred at `pos` (in pixels, wrapping round the ring),
-// so the mark glides between LEDs instead of hopping.
+// A soft blob of light centred at `pos` (in pixels along the row), so the mark
+// glides between LEDs instead of hopping.
 static float blobAt(float pos, int i, float width) {
   float d = fabsf(pos - i);
-  d = fmodf(d, (float)NUMPIXELS);
-  if (d > NUMPIXELS / 2.0f) d = NUMPIXELS - d;
   return d >= width ? 0.0f : 0.5f + 0.5f * cosf(3.14159f * d / width);
 }
+
+// Where a moving mark is, `frac` (0..1) of the way through its turn: it comes
+// in from off the left end and leaves off the right, never jumping across.
+static float rowPos(float frac) { return frac * (NUMPIXELS - 1 + 2 * MARK_W) - MARK_W; }
 
 static inline Rgb rgb8(uint8_t r, uint8_t g, uint8_t b) { return rgb(r / 255.0f, g / 255.0f, b / 255.0f); }
 static inline float breathe(float t, float period) { return 0.5f - 0.5f * cosf(t * TWO_PI_F / period); }
@@ -632,10 +669,10 @@ static void renderLook(const Look& k, float t, const ClockNow& c, Rgb* out) {
     Rgb o = scalec(k.color, glow);
     switch (k.mark) {
       case MARK_SECONDS:
-        o = addc(o, scalec(k.markColor, MARK_GAIN * k.level * blobAt(sec / 60.0f * NUMPIXELS, i, MARK_W)));
+        o = addc(o, scalec(k.markColor, MARK_GAIN * k.level * blobAt(rowPos(sec / 60.0f), i, MARK_W)));
         break;
       case MARK_SPIN:                              // one turn every 1.6 s, like a spinner
-        o = addc(o, scalec(k.markColor, MARK_GAIN * k.level * 1.6f * cometAt(fmodf(t / 1.6f, 1.0f) * NUMPIXELS, i, 1.2f)));
+        o = addc(o, scalec(k.markColor, MARK_GAIN * k.level * 1.6f * cometAt(fmodf(t / 1.6f, 1.0f) * (NUMPIXELS + 4) - 1, i, 1.2f)));
         break;
       case MARK_COUNT:
         o = i < k.count ? scalec(k.color, (GLOW + 0.22f) * k.level * b) : scalec(k.color, 0.05f * k.level);
@@ -688,7 +725,7 @@ static void renderFace(ClockStyle style, const LumoState& s, const ClockNow& c, 
       // or the minute when seconds are hidden.
       float rise = smooth01(since / 1.2f);
       float dot  = smooth01((since - 0.9f) / 0.5f);
-      float pos  = secs ? sec / 60.0f * N : (c.m + sec / 60.0f) / 60.0f * N;
+      float pos  = secs ? rowPos(sec / 60.0f) : (c.m + sec / 60.0f) / 60.0f * (N - 1);
       Rgb white = rgb8(236, 228, 214), gold = rgb8(222, 168, 96);
       for (int i = 0; i < NUMPIXELS; i++)
         out[i] = addc(scalec(white, glow * rise * (1 + SWELL_GAIN * swell)),
@@ -724,12 +761,12 @@ static void renderFace(ClockStyle style, const LumoState& s, const ClockNow& c, 
       break;
     }
     case CLOCK_DIAL: {
-      // The dial's hands on the ring: a bright steel minute hand, and the
-      // orange second hand sweeping round. Both spin in from twelve with the
+      // The dial's hands on the row: a bright steel minute hand, and the
+      // orange second hand sweeping along. Both run in from the left with the
       // hands on screen.
       float e = easeOutBack(since / 0.65f);
-      float mn = (c.m + sec / 60.0f) / 60.0f * N * e;
-      float sc = sec / 60.0f * N * e;
+      float mn = (c.m + sec / 60.0f) / 60.0f * (N - 1) * e;
+      float sc = rowPos(sec / 60.0f * e);
       Rgb steel = rgb8(196, 204, 214), orange = rgb8(255, 110, 45);
       float base = smooth01(since / 0.5f);
       for (int i = 0; i < NUMPIXELS; i++) {
@@ -741,12 +778,13 @@ static void renderFace(ClockStyle style, const LumoState& s, const ClockNow& c, 
       break;
     }
     case CLOCK_ANALOG: {
-      // The second hand on the ring, ticking like the quartz hand on screen,
-      // and spinning in from twelve with it when the clock opens.
+      // The second hand on the row, ticking like the quartz hand on screen,
+      // and running in from the left with it when the clock opens.
       Rgb mark = mixc(dayColor, rgb(1, 1, 1), 0.5f);
       float tick = (c.s - 1) + easeTick(c.secFrac / 0.22f);
       if (tick < 0) tick += 60;
-      float pos = (secs ? tick : c.m + sec / 60.0f) / 60.0f * N * easeOutBack(since / 0.9f);
+      float spin = easeOutBack(since / 0.9f);
+      float pos = secs ? rowPos(tick / 60.0f * spin) : (c.m + sec / 60.0f) / 60.0f * (N - 1) * spin;
       float base = smooth01(since / 0.5f);
       for (int i = 0; i < NUMPIXELS; i++)
         out[i] = addc(scalec(dayColor, glow * base * (1 + SWELL_GAIN * swell)),
@@ -755,10 +793,10 @@ static void renderFace(ClockStyle style, const LumoState& s, const ClockNow& c, 
     }
     case CLOCK_DIGITAL:
     default: {
-      // The light comes on round the ring as the digits fade in, then the
-      // seconds glide round it and every minute swells once.
+      // The light comes on along the row as the digits fade in, then the
+      // seconds glide along it and every minute swells once.
       Rgb mark = mixc(dayColor, rgb(1, 1, 1), 0.5f);
-      float pos = (secs ? sec : c.m + sec / 60.0f) / 60.0f * N;
+      float pos = secs ? rowPos(sec / 60.0f) : (c.m + sec / 60.0f) / 60.0f * (N - 1);
       float on = since / 0.6f * (N + 1);
       float dot = smooth01((since - 0.5f) / 0.4f);
       for (int i = 0; i < NUMPIXELS; i++)
@@ -772,7 +810,7 @@ static void renderFace(ClockStyle style, const LumoState& s, const ClockNow& c, 
 // One screen's light, whatever the screen: the clock faces above, the
 // rest from their Look.
 // The timer's ring is what's left of it: amber, emptying as it runs down
-// (still while paused). The stopwatch's is a teal dot going round once a
+// (still while paused). The stopwatch's is a teal dot crossing the row once a
 // minute, like a second hand, standing still when it's stopped.
 static void renderTool(ScreenMode screen, const LumoState& s, float t, float day, Rgb* out) {
   const float N = (float)NUMPIXELS;
@@ -792,7 +830,7 @@ static void renderTool(ScreenMode screen, const LumoState& s, float t, float day
   }
   Rgb teal = rgb8(60, 220, 190);
   uint32_t ms = s.sw_base_ms + (s.sw_running ? millis() - s.sw_mark : 0);
-  float pos = fmodf(ms / 60000.0f, 1.0f) * N;
+  float pos = rowPos(fmodf(ms / 60000.0f, 1.0f));
   for (int i = 0; i < NUMPIXELS; i++) {
     Rgb o = scalec(teal, GLOW * 0.6f * day * b);
     if (ms) o = addc(o, scalec(teal, MARK_GAIN * day * blobAt(pos, i, MARK_W)));
@@ -938,7 +976,7 @@ static void sceneAurora(float t, Rgb* out, float& tau) {
 
 static void sceneComet(float t, Rgb* out, float& tau) {
   tau = 0.04f;
-  float pos = fmodf(t / 2.4f, 1.0f) * NUMPIXELS;
+  float pos = fmodf(t / 2.4f, 1.0f) * (NUMPIXELS + 5) - 1;
   Rgb c = hsv(baseHue / 360.0f, 0.85f, 1.0f);
   for (int i = 0; i < NUMPIXELS; i++) {
     float k = cometAt(pos, i, 0.85f);
@@ -946,19 +984,45 @@ static void sceneComet(float t, Rgb* out, float& tau) {
   }
 }
 
-// A sunrise that beats with the haptic heartbeat: over the first 30 s the
-// light climbs from a low ember to warm white, and each "bu-bump" of the
-// motor is a double swell of light at the same moment (see HAP_ALARM).
+// The sound's beat as the light feels it: up with each note at once, then a
+// softer fall, so quick beeps read as pulses and never as a flicker.
+static float ringBeat() {
+  static float beat = 0;
+  float lvl = hRing ? hLevel : 0;
+  beat += (lvl - beat) * (1 - expf(-frameDt / (lvl > beat ? 0.03f : 0.16f)));
+  return beat;
+}
+
+// A sunrise that beats with the alarm's own sound: over the first 30 s the
+// light climbs from a low ember to warm white, and each note of the tone being
+// played (tones.h) is a swell of light at the same moment.
 static void sceneAlarm(float t, Rgb* out, float& tau) {
   tau = 0.03f;
   float since = (millis() - alarmSince) / 1000.0f;
   float rise = clamp01(since / 30.0f);
   rise = rise * rise * (3 - 2 * rise);
   Rgb c = mixc(rgb8(255, 80, 20), rgb8(255, 214, 170), rise);
-  float u = fmodf(since, 1.3f);
-  float beat = swellAt(u, 0.5f) + 0.7f * swellAt(u - 0.26f, 0.6f);
-  float k = (0.25f + 0.55f * rise) * (1 + 0.6f * beat);
+  float k = (0.25f + 0.55f * rise) * (1 + 0.6f * ringBeat());
   for (int i = 0; i < NUMPIXELS; i++) out[i] = scalec(c, k);
+}
+
+// A finished timer, bright at once and lifting with each chirp. A focus
+// session or its break blooms green from the middle; a plain one is amber.
+static void sceneDone(Rgb* out, float& tau) {
+  tau = 0.03f;
+  float u = (millis() - timerDoneSince) / 1000.0f;
+  bool focus = ctx && ctx->tm_focus;
+  float beat = ringBeat();
+  for (int i = 0; i < NUMPIXELS; i++) {
+    float x = fabsf(i - (NUMPIXELS - 1) / 2.0f) / ((NUMPIXELS - 1) / 2.0f);   // 0 middle .. 1 ends
+    if (focus) {
+      float sw = 0;
+      for (int k = 0; k < 3; k++) sw += swellAt(u - k * 0.55f - x * 0.22f, 0.9f);
+      out[i] = scalec(rgb8(70, 225, 140), smooth01(u * 8 - x * 1.5f) * (0.70f + 0.30f * clamp01(sw + beat)));
+    } else {
+      out[i] = scalec(rgb8(255, 160, 50), 0.75f + 0.25f * beat);
+    }
+  }
 }
 
 static void sceneVoice(float t, Rgb* out, float& tau) {
@@ -967,12 +1031,18 @@ static void sceneVoice(float t, Rgb* out, float& tau) {
     float b = 0.5f - 0.5f * cosf(t * TWO_PI_F / 1.4f);
     for (int i = 0; i < NUMPIXELS; i++) out[i] = scalec(rgb(0.1f, 1.0f, 0.4f), 0.30f + 0.70f * b);
   } else if (voiceFx == VFX_THINK) {
-    float pos = fmodf(t / 0.9f, 1.0f) * NUMPIXELS;
+    float pos = fmodf(t / 0.9f, 1.0f) * (NUMPIXELS + 4) - 1;
     for (int i = 0; i < NUMPIXELS; i++) out[i] = scalec(rgb(1.0f, 0.70f, 0.0f), 0.06f + 0.94f * cometAt(pos, i, 0.9f));
   } else {
-    float wob = 0.85f + 0.15f * sinf(t * 9.0f);
-    float lvl = (0.30f + 0.70f * voiceLevel) * wob;
-    for (int i = 0; i < NUMPIXELS; i++) out[i] = scalec(rgb(0.2f, 0.55f, 1.0f), lvl);
+    // Speaking: blue light opening from the middle with a made-up speech
+    // envelope (the clock isn't told how loud the words are).
+    static float v = 0;
+    float lvl = 0.35f + 0.65f * fabsf(sinf(t * 5.1f) * 0.6f + sinf(t * 8.7f + 1) * 0.4f);
+    v += (lvl - v) * (1 - expf(-frameDt / 0.08f));
+    for (int i = 0; i < NUMPIXELS; i++) {
+      float d = fabsf(i - (NUMPIXELS - 1) / 2.0f);
+      out[i] = scalec(rgb8(70, 190, 255), 0.10f + 0.85f * clamp01(v * 3.4f - d + 0.3f) * (1 - 0.12f * d));
+    }
   }
 }
 
@@ -1015,6 +1085,186 @@ static void notifyLight(Rgb* target, float dt) {
     target[i] = mixc(target[i], scalec(notifyColor, night), clamp01(w[i] * notifyHold) * 0.95f);
 }
 
+// ---- 2.25: the row's other jobs ----------------------------------------
+//
+// One scene at a time, the first that applies (pickScene). The press and tick
+// lights ride on top (overlay), and so do cards and calls (notifyLight).
+enum Scene { SC_ALARM, SC_DONE, SC_VOICE, SC_SUNRISE, SC_OFF, SC_AWAY, SC_HOME,
+             SC_FOCUS, SC_NEXT, SC_RAIN, SC_MISSED, SC_NIGHT, SC_EVERY };
+
+static const float    SCENE_FADE_S    = 0.4f;    // one scene into the next
+static const float    AWAY_FADE_S     = 1.5f;    // out to dark when everyone's gone
+static const uint32_t HOME_MS         = 2400;    // the welcome sweep
+static const uint32_t NEXT_AHEAD_MS   = 3600000; // the event shows for its last hour, a light per 10 minutes
+static const uint32_t NEXT_END_MS     = 4000;    // and fades away once it starts
+static const uint8_t  NIGHT_LOW_BRI   = 20;      // under this, night is two amber lights
+static const float    NIGHT_LOW_R     = 9.0f;    // what those are sent at brightness 12
+static const float    NIGHT_LOW_G     = 2.0f;
+
+static Scene         sceneNow = SC_EVERY;
+static unsigned long sceneAt  = 0;
+static Rgb           fadeFrom[NUMPIXELS];
+static float         masterCur = 1;
+static uint32_t      eventAt = 0;                // the event being counted down to
+static bool          eventLive = false;
+
+static bool nextShowing(uint32_t ms) {
+  if (ctx->next_set) {
+    int32_t left = (int32_t)(ctx->next_at - ms);
+    if (left > 0 && left <= (int32_t)NEXT_AHEAD_MS) { eventAt = ctx->next_at; eventLive = true; return true; }
+  }
+  if (!eventLive) return false;
+  int32_t past = (int32_t)(ms - eventAt);
+  if (past >= -3000 && past < (int32_t)NEXT_END_MS) return true;   // it has started: the gentle end
+  eventLive = false;
+  return false;
+}
+
+static Scene pickScene(uint32_t ms) {
+  if (alarmOn) return SC_ALARM;
+  if (timerDoneOn) return SC_DONE;
+  if (voiceFx != VFX_NONE) return SC_VOICE;
+  if (ctx && ctx->sunrise) return SC_SUNRISE;
+  if (baseMode == NEO_OFF) return SC_OFF;
+  if (awayOn) return SC_AWAY;
+  if (notifyActive) return SC_EVERY;             // a card's light goes over the everyday one
+  if (welcoming && ms - welcomeAt < HOME_MS) return SC_HOME;
+  welcoming = false;
+  if (!ctx) return SC_EVERY;
+  const LumoState& s = *ctx;
+  if (s.tm_focus && (s.tm_state == TOOL_RUNNING || s.tm_state == TOOL_PAUSED)) return SC_FOCUS;
+  // Music playing on the Music screen keeps its own light.
+  if (baseMode == NEO_AUTO && ctxScreen == SCREEN_SPOTIFY && s.sp_playing) return SC_EVERY;
+  if (nextShowing(ms)) return SC_NEXT;
+  if (s.rain) return SC_RAIN;
+  if (s.missed_count > 0) return SC_MISSED;
+  bool counting = ctxScreen == SCREEN_TIMER && (s.tm_state == TOOL_RUNNING || s.tm_state == TOOL_PAUSED);
+  if (sleeping && baseBri < NIGHT_LOW_BRI && (baseMode == NEO_WARM || (baseMode == NEO_AUTO && !counting)))
+    return SC_NIGHT;
+  return SC_EVERY;
+}
+
+// Two still amber lights in the middle. Worked backwards from the bytes the
+// LEDs should get, as the gamma stage would crush a dim amber to plain red.
+// Perfectly steady: at these values a breath would only step between two.
+static void sceneNight(Rgb* out) {
+  static const float r = powf(NIGHT_LOW_R / 0.12f / 255.0f, 1 / 2.2f);
+  static const float g = powf(NIGHT_LOW_G / 0.12f / 255.0f, 1 / 2.2f);
+  for (int i = 0; i < NUMPIXELS; i++) out[i] = (i == 2 || i == 3) ? rgb(r, g, 0) : rgb(0, 0, 0);
+}
+
+// Light spreading from the middle, deep red to warm white, until the alarm.
+static void sceneSunrise(Rgb* out) {
+  int32_t left = (int32_t)(ctx->sunrise_end - millis());
+  float k = ctx->sunrise_total_ms ? clamp01(1 - (float)left / ctx->sunrise_total_ms) : 1;
+  Rgb c = k < 0.5f ? mixc(rgb(1, 0.24f, 0.04f), rgb(1, 0.54f, 0.20f), k * 2)
+                   : mixc(rgb(1, 0.54f, 0.20f), rgb(1, 0.84f, 0.62f), k * 2 - 1);
+  float w = 1.2f + 2.6f * smooth01(k);
+  for (int i = 0; i < NUMPIXELS; i++) {
+    float d = fabsf(i - (NUMPIXELS - 1) / 2.0f);
+    out[i] = scalec(c, smooth01((w - d) / 1.6f) * (0.42f + 0.56f * k));
+  }
+}
+
+// Warm lights coming on one by one from the left: you're home.
+static void sceneHome(Rgb* out) {
+  float u = (millis() - welcomeAt) / 1000.0f;
+  for (int i = 0; i < NUMPIXELS; i++) {
+    float v = u - i * 0.16f;
+    out[i] = scalec(rgb8(255, 190, 120), smooth01(v / 0.7f) * 0.72f + 0.35f * swellAt(v, 1.3f));
+  }
+}
+
+// A violet bar emptying with the session; paused, it holds, dimmer.
+static void sceneFocus(float t, Rgb* out) {
+  const LumoState& s = *ctx;
+  bool paused = s.tm_state == TOOL_PAUSED;
+  float left = paused ? (float)s.tm_left_ms : (float)(int32_t)(s.tm_end - millis());
+  float p = s.tm_total_ms ? clamp01(left / s.tm_total_ms) * NUMPIXELS : 0;
+  int tip = (int)ceilf(p) - 1;
+  for (int i = 0; i < NUMPIXELS; i++) {
+    out[i] = scalec(rgb8(150, 120, 255), (0.10f + 0.72f * clamp01(p - i)) * (paused ? 0.6f : 1.0f));
+    if (i == tip && !paused) out[i] = addc(out[i], scalec(rgb(1, 1, 1), 0.22f * breathe(t, 2.4f)));
+  }
+}
+
+// One orange light for every 10 minutes left, the last one slowly breathing;
+// when the event starts, one soft swell along the row and it's over.
+static void sceneNext(float t, Rgb* out) {
+  Rgb orange = rgb8(255, 110, 45);
+  int32_t left = (int32_t)(eventAt - millis());
+  int32_t past = (int32_t)(millis() - eventAt);
+  float n = left > 0 ? fmaxf(left / 600000.0f, 0.25f) : 0;   // the last light stays on to the start
+  int tip = (int)ceilf(n) - 1;
+  for (int i = 0; i < NUMPIXELS; i++) {
+    float v = clamp01(n - i);
+    float k = (0.22f + 0.55f * v) * clamp01(v * 8);
+    if (i == tip) k *= 1 - 0.25f * breathe(t, 3.0f);
+    if (past > 0) k = 0.6f * swellAt(past / 1000.0f - i * 0.08f, 3.5f);
+    out[i] = scalec(orange, k);
+  }
+}
+
+// Calm blue with soft drops.
+static float dropRand(int n) { float x = fabsf(sinf(n * 127.1f) * 43758.5f); return x - floorf(x); }
+
+static void sceneRain(float u, Rgb* out) {
+  for (int i = 0; i < NUMPIXELS; i++) out[i] = scalec(rgb8(40, 90, 200), 0.30f);
+  int now = (int)(u / 0.36f);
+  for (int n = now > 3 ? now - 3 : 0; n <= now; n++) {
+    int k = n % 997;
+    float du = u - (n * 0.36f + 0.2f * dropRand(k));
+    int at = (int)(dropRand(k + 40) * (NUMPIXELS - 0.01f));
+    for (int i = at - 1; i <= at + 1; i++) {
+      if (i < 0 || i >= NUMPIXELS) continue;
+      out[i] = addc(out[i], i == at ? scalec(rgb8(150, 215, 255), 0.75f * swellAt(du, 0.9f))
+                                    : scalec(rgb8(70, 150, 255), 0.22f * swellAt(du - 0.12f, 0.8f)));
+    }
+  }
+}
+
+// What came in while you were out: a bead per app, in its colour.
+static void sceneMissed(float t, float u, Rgb* out) {
+  for (int i = 0; i < NUMPIXELS; i++) out[i] = rgb(0, 0, 0);
+  for (int i = 0; i < ctx->missed_count && i < NUMPIXELS; i++) {
+    const MissedApp& m = ctx->missed[i];
+    float v = u - i * 0.35f;
+    out[i] = scalec(rgb8(m.r, m.g, m.b),
+                    smooth01(v / 0.4f) * (0.42f + 0.5f * swellAt(v, 1.1f)) * (1 - 0.12f * breathe(t, 5.0f)));
+  }
+}
+
+// A button: a short white run the way you moved, or (OK) a puff out from the
+// left end, where the buttons are. A ticked task: a green sweep, then how much
+// of today is done, then back.
+static void overlay(uint32_t ms, Rgb* px) {
+  const float N = (float)NUMPIXELS;
+  if (pressOn) {
+    float u = (ms - pressAt) / 350.0f;
+    if (u >= 1) pressOn = false;
+    else for (int i = 0; i < NUMPIXELS; i++) {
+      float k;
+      if (pressDir == 0) k = smooth01(u * 8 - i) * (1 - i / N) * (1 - smooth01((u - 0.4f) / 0.6f));
+      else {
+        float p = u * (N + 1.4f) - 1.2f;
+        k = blobAt(pressDir > 0 ? p : N - 1 - p, i, 1.7f) * (1 - 0.5f * u);
+      }
+      px[i] = mixc(px[i], rgb(1, 1, 1), 0.85f * k);
+    }
+  }
+  if (doneOn) {
+    float u = (ms - doneAt) / 1000.0f;
+    if (u >= 3.3f) { doneOn = false; return; }
+    float show = smooth01(u / 0.2f) * (1 - smooth01((u - 2.8f) / 0.5f));
+    float n = doneCount ? doneCount - 1 + smooth01((u - 0.6f) / 0.3f) : 0;   // the new one fills after the sweep
+    float fill = doneTotal ? n / doneTotal * N : 0;
+    for (int i = 0; i < NUMPIXELS; i++) {
+      px[i] = mixc(px[i], scalec(rgb8(70, 225, 140), 0.12f + 0.6f * clamp01(fill - i)), show);
+      px[i] = mixc(px[i], rgb8(180, 255, 210), 0.95f * blobAt(u * 8.5f - 1.5f, i, 1.9f));
+    }
+  }
+}
+
 void neoTick() {
   unsigned long ms = millis();
   if (ms - lastFrameMs < 16) return;
@@ -1023,34 +1273,59 @@ void neoTick() {
   lastFrameMs = ms;
   float t = ms / 1000.0f;
 
+  frameDt = dt;
+
   Rgb target[NUMPIXELS];
   float tau = 0.2f;
   float master = (baseBri > 100 ? 100 : baseBri) / 100.0f;   // 100% is the LEDs' full power
 
-  if (alarmOn) {
-    sceneAlarm(t, target, tau);
-    master = 1.0f;
-  } else if (voiceFx != VFX_NONE) {
-    sceneVoice(t, target, tau);
-  } else {
-    switch (baseMode) {
-      case NEO_OFF:
-        for (int i = 0; i < NUMPIXELS; i++) target[i] = rgb(0, 0, 0);
-        tau = 0.3f;
-        break;
-      case NEO_WARM:    sceneWarm(t, target, tau);    break;
-      case NEO_COLOR:   sceneColor(t, target, tau);   break;
-      case NEO_BREATHE: sceneBreathe(t, target, tau); break;
-      case NEO_AURORA:  sceneAurora(t, target, tau);  break;
-      case NEO_COMET:   sceneComet(t, target, tau);   break;
-      case NEO_ALARM:   sceneAlarm(t, target, tau);   break;
-      case NEO_AUTO:
-      default:          sceneAuto(t, target, tau);    break;
-    }
+  Scene sc = pickScene(ms);
+  if (sc != sceneNow) {                          // cross-fade from what's showing
+    for (int i = 0; i < NUMPIXELS; i++) fadeFrom[i] = frameCur[i];
+    sceneNow = sc;
+    sceneAt = ms;
   }
+  float since = (ms - sceneAt) / 1000.0f;
+
+  switch (sc) {
+    case SC_ALARM:   sceneAlarm(t, target, tau); master = 1.0f; break;
+    case SC_DONE:    sceneDone(target, tau);        master = fmaxf(master, 0.6f); break;
+    case SC_VOICE:   sceneVoice(t, target, tau);    break;
+    case SC_SUNRISE: sceneSunrise(target);          tau = 0.1f; master = fmaxf(master, 0.6f);
+                     sunriseSeen = ms; break;
+    case SC_OFF:
+    case SC_AWAY:    for (int i = 0; i < NUMPIXELS; i++) target[i] = rgb(0, 0, 0);
+                     tau = 0.1f; break;
+    case SC_HOME:    sceneHome(target);             tau = 0.06f; break;
+    case SC_FOCUS:   sceneFocus(t, target);         tau = 0.06f; break;
+    case SC_NEXT:    sceneNext(t, target);          tau = 0.06f; break;
+    case SC_RAIN:    sceneRain(since, target);      tau = 0.04f; break;
+    case SC_MISSED:  sceneMissed(t, since, target); tau = 0.06f; break;
+    case SC_NIGHT:   sceneNight(target);            tau = 0.1f; break;
+    case SC_EVERY:
+    default:
+      switch (baseMode) {
+        case NEO_OFF:
+          for (int i = 0; i < NUMPIXELS; i++) target[i] = rgb(0, 0, 0);
+          tau = 0.3f;
+          break;
+        case NEO_WARM:    sceneWarm(t, target, tau);    break;
+        case NEO_COLOR:   sceneColor(t, target, tau);   break;
+        case NEO_BREATHE: sceneBreathe(t, target, tau); break;
+        case NEO_AURORA:  sceneAurora(t, target, tau);  break;
+        case NEO_COMET:   sceneComet(t, target, tau);   break;
+        case NEO_ALARM:   sceneAlarm(t, target, tau);   break;
+        case NEO_AUTO:
+        default:          sceneAuto(t, target, tau);    break;
+      }
+      break;
+  }
+  float fade = smooth01(since / (sc == SC_AWAY ? AWAY_FADE_S : SCENE_FADE_S));
+  if (fade < 1) for (int i = 0; i < NUMPIXELS; i++) target[i] = mixc(fadeFrom[i], target[i], fade);
+  masterCur += (master - masterCur) * (1 - expf(-dt / 0.15f));   // brightness eases too
 
   // A card's light rides on top of whatever is playing (not a ringing alarm's).
-  if (!alarmOn) notifyLight(target, dt);
+  if (!alarmOn && !timerDoneOn) notifyLight(target, dt);
 
   // Notification ping rides on top of whatever is playing.
   if (pingActive) {
@@ -1069,12 +1344,15 @@ void neoTick() {
   // (hysteresis), so a still light is perfectly still and a fade steps once.
   float a = 1.0f - expf(-dt / tau);
   bool changed = forceShow;
+  for (int i = 0; i < NUMPIXELS; i++) frameCur[i] = mixc(frameCur[i], target[i], a);
+  Rgb shown[NUMPIXELS];
+  memcpy(shown, frameCur, sizeof(shown));
+  // Not over voice or sunrise, which come before them.
+  if (!overlaysHeld() && sc != SC_VOICE && sc != SC_SUNRISE && sc != SC_OFF) overlay(ms, shown);
   for (int i = 0; i < NUMPIXELS; i++) {
-    float* cur = &frameCur[i].r;
-    const float* tg = &target[i].r;
+    const float* px = &shown[i].r;
     for (int c = 0; c < 3; c++) {
-      cur[c] += (tg[c] - cur[c]) * a;
-      float f = 255.0f * master * powf(clamp01(cur[c]), 2.2f);
+      float f = 255.0f * masterCur * powf(clamp01(px[c]), 2.2f);
       int last = lastOut[i][c];
       if (fabsf(f - last) > 0.65f || (f < 0.35f && last != 0)) {
         int q = (int)(f + 0.5f);
@@ -1094,6 +1372,45 @@ void neoTick() {
 // =====================================================================
 //  Button ladder
 // =====================================================================
+// The five buttons share one ADC pin, each pulling it to its own voltage
+// (V_* in config.h). OK and DOWN are close, so their windows meet half way.
+static Button buttonAt(float v) {
+  const float okDown = (V_OK + V_DOWN) / 2;
+  if (v >= V_OK - V_TOL && v < okDown)     return BTN_OK;
+  if (v >= okDown && v <= V_DOWN + V_TOL)  return BTN_DOWN;
+  if (fabsf(v - V_UP) <= V_TOL)            return BTN_UP;
+  if (fabsf(v - V_LEFT) <= V_TOL)          return BTN_LEFT;
+  if (fabsf(v - V_RIGHT) <= V_TOL)         return BTN_RIGHT;
+  return BTN_NONE;
+}
+
+// The middle of five quick reads, so one noisy sample counts for nothing.
+static int buttonRaw() {
+  int r[5];
+  for (int n = 0; n < 5; n++) {
+    int x = analogRead(BUTTON_PIN);
+    int j = n;
+    while (j > 0 && r[j - 1] > x) { r[j] = r[j - 1]; j--; }
+    r[j] = x;
+  }
+  return r[2];
+}
+
+// What is held down: a reading counts once the next one, BUTTON_SETTLE_MS
+// later, says the same. Never waits.
+static Button buttonHeld() {
+  const unsigned long BUTTON_SETTLE_MS = 12;
+  static Button held = BTN_NONE, last = BTN_NONE;
+  static unsigned long lastAt = 0;
+  if (millis() - lastAt >= BUTTON_SETTLE_MS) {
+    lastAt = millis();
+    Button now = buttonAt(buttonRaw() / 4095.0f * 3.3f);
+    if (now == last) held = now;
+    last = now;
+  }
+  return held;
+}
+
 // OK reports on release, so a long hold can be told apart: held for
 // HOLD_OK_MS it is BTN_HOLD_OK (once), shorter it is BTN_OK.
 Button readButton() {
@@ -1105,15 +1422,7 @@ Button readButton() {
   const unsigned long HOLD_START_MS  = 350;
   const unsigned long HOLD_REPEAT_MS = 120;
 
-  int raw = analogRead(BUTTON_PIN);
-  float v = (raw / 4095.0f) * 3.3f;
-
-  Button cur = BTN_NONE;
-  if (fabs(v - V_OK) <= V_TOL)        cur = BTN_OK;
-  else if (fabs(v - V_UP) <= V_TOL)   cur = BTN_UP;
-  else if (fabs(v - V_DOWN) <= V_TOL) cur = BTN_DOWN;
-  else if (fabs(v - V_LEFT) <= V_TOL) cur = BTN_LEFT;
-  else if (fabs(v - V_RIGHT) <= V_TOL)cur = BTN_RIGHT;
+  Button cur = buttonHeld();
 
   if (cur != BTN_NONE && lastStable == BTN_NONE) {
     lastStable = cur;

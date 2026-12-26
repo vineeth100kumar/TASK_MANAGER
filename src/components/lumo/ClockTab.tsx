@@ -9,11 +9,12 @@ import { DepthFacePanel } from './DepthFacePanel';
 import { ScreenFitPanel } from './ScreenFitPanel';
 import { Select } from '../common/Select';
 
-export const FACES: { id: string; name: string; hint: string; classic?: boolean }[] = [
+export const FACES: { id: string; name: string; hint: string; classic?: boolean; fw225?: boolean }[] = [
   { id: 'monolith', name: 'Monolith', hint: 'One large, light time' },
   { id: 'stacked', name: 'Stacked', hint: 'Hours over minutes' },
   { id: 'nightstand', name: 'Nightstand', hint: 'Warm amber for the bedside' },
   { id: 'dial', name: 'Dial', hint: 'A watch dial with a date' },
+  { id: 'horizon', name: 'Horizon', hint: 'The sky at this time of day', fw225: true },
   { id: 'digital', name: 'Classic', hint: 'Greeting, time, weather', classic: true },
   { id: 'minimal', name: 'Classic minimal', hint: 'Time and date', classic: true },
   { id: 'analog', name: 'Classic analog', hint: 'Thin dial and hands', classic: true },
@@ -43,7 +44,7 @@ function zoneNow(zone: string, hour24: boolean) {
   }
 }
 
-export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSupported, brightnessSupported, fitTest, connected }: { settings: LumoSettings; save: (u: LumoSettingsUpdate) => void; toolsSupported: boolean; depthSupported: boolean; fitSupported: boolean; brightnessSupported: boolean; fitTest: boolean; connected: boolean }) {
+export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSupported, brightnessSupported, fw225, fitTest, connected }: { settings: LumoSettings; save: (u: LumoSettingsUpdate) => void; toolsSupported: boolean; depthSupported: boolean; fitSupported: boolean; brightnessSupported: boolean; fw225: boolean; fitTest: boolean; connected: boolean }) {
   const zones = useMemo<string[]>(() => {
     try { return (Intl as any).supportedValuesOf('timeZone'); } catch { return COMMON_ZONES; }
   }, []);
@@ -64,8 +65,8 @@ export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSu
   return (
     <div className="space-y-4 md:space-y-6">
       <Panel icon={<Clock size={16} className="text-blue-600" />} title="Clock face" note="Changes on LUMO straight away">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {FACES.filter(f => !f.classic).map(f => <Face key={f.id} face={f} chosen={settings.clock.style === f.id} onPick={() => save({ clock: { style: f.id } })} />)}
+        <div className={`grid grid-cols-2 gap-3 ${settings.lights.scenes ? 'md:grid-cols-3 lg:grid-cols-5' : 'md:grid-cols-4'}`}>
+          {FACES.filter(f => !f.classic && (!f.fw225 || settings.lights.scenes)).map(f => <Face key={f.id} face={f.fw225 && !fw225 ? { ...f, hint: 'Needs firmware 2.25' } : f} chosen={settings.clock.style === f.id} onPick={() => save({ clock: { style: f.id } })} />)}
         </div>
         <div className="grid grid-cols-3 gap-2 md:max-w-[75%]">
           {FACES.filter(f => f.classic).map(f => <Face key={f.id} face={f} chosen={settings.clock.style === f.id} onPick={() => save({ clock: { style: f.id } })} small />)}

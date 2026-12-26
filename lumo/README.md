@@ -2,7 +2,7 @@
 
 A distributed IoT smart desk clock and companion system featuring:
 - **Raspberry Pi 5 ("The Brain")**: Handles Spotify API, Open-Meteo weather, multi-alarm scheduling, task syncing, circadian emotion logic, and serves a modern glassmorphic web dashboard.
-- **ESP32-C3 ("The Display Node")**: Operates as a zero-lag, dedicated peripheral and display driver pushing pixels over 40 MHz SPI to a 2.8" ILI9341 display with dirty-rectangle redraws, WS2812B NeoPixel lighting, and an active-low haptic buzzer.
+- **ESP32-C3 ("The Display Node")**: Operates as a zero-lag, dedicated peripheral and display driver pushing pixels over 40 MHz SPI to a 2.8" ILI9341 display with dirty-rectangle redraws, a row of six WS2812B NeoPixels, and an active-low haptic buzzer.
 
 ---
 
@@ -17,7 +17,7 @@ A distributed IoT smart desk clock and companion system featuring:
 | **TFT Display VCC** | 3.3V / 5V | Depending on module voltage regulator |
 | **TFT Display GND** | GND | Common Ground |
 | **Button Ladder** | GPIO 1 (ADC) | 5-way resistor ladder: OK (~0.15V), UP (~0.60V), DOWN (~0.22V), LEFT (~3.30V), RIGHT (~0.33V) |
-| **NeoPixel Ring** | GPIO 10 | 6x WS2812B RGB LEDs |
+| **NeoPixel lights** | GPIO 10 | 6x WS2812B RGB LEDs in a straight row on the lid |
 | **Haptic Buzzer** | GPIO 9 | Active-low PWM: silent 50 kHz knocks for button presses and a double knock for notifications; an audible 2.7 kHz tone only for alarms |
 
 *Note: Battery monitoring has been completely omitted. Power the ESP32 directly via USB-C.*
@@ -159,7 +159,7 @@ and Lumo reconnects on its own.
 
 ---
 
-## 6. Screens and buttons (firmware 2.0)
+## 6. Screens and buttons (firmware 2.0 and later)
 
 The clock has no character any more. It starts on the Clock screen. UP and
 DOWN step through Clock, Tasks, Now playing and System. You can change what
@@ -183,3 +183,15 @@ sends each press to Sage, and Sage decides what it does:
   time, it rings the alarm itself. RIGHT snoozes for the length set in Sage,
   any other button stops it, and it gives up after 10 minutes. It still needs
   Wi-Fi to know the time (NTP), because the board has no clock battery.
+
+Firmware 2.25 adds:
+
+- **Today:** LEFT and RIGHT choose a task, OK ticks it, hold OK starts a focus
+  session on it. When a session ends, OK ticks the task and RIGHT starts the
+  break. When a break ends, OK starts the next session.
+- **Missed messages and Rain** screens: OK, LEFT or RIGHT closes them. Rain
+  also goes back by itself after 30 seconds.
+- **Sage speaking** shows the words while Sage talks.
+- **Horizon** clock face, and a sunrise before an alarm.
+- **Light scenes** for button presses, the next event, rain, missed messages
+  and Sage speaking. Each can be switched off on Sage's LUMO page.

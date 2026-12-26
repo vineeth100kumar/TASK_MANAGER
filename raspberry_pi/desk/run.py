@@ -179,6 +179,24 @@ async def press(button: str) -> bool:
     return True
 
 
+# Hooks for db_server: Sage's voice, and the phone's older notifications.
+
+async def voice(text: str) -> None:
+    """speaker.py: the line it starts playing now, or "" when it has stopped."""
+    if desk is not None:
+        await desk.voice(text)
+
+
+def wants_existing() -> bool:
+    """phone_link asks: should the older notifications be read (just back home)?"""
+    return desk is not None and desk.wants_missed()
+
+
+def phone_note(entry: dict) -> None:
+    if desk is not None:
+        desk.phone_note(entry)
+
+
 async def show_screen(screen: str) -> None:
     """Show one of the clock's screens now (from a voice command)."""
     if desk is None:
@@ -204,9 +222,9 @@ async def set_lights(cmd: dict) -> dict:
         update["mode"] = cmd["mode"]
     now = int(desk.settings["lights"]["brightness"])
     if cmd.get("brightness") is not None:
-        update["brightness"] = round(cmd["brightness"] * 255 / 100)
+        update["brightness"] = max(0, min(100, int(cmd["brightness"])))
     elif cmd.get("delta") is not None:
-        update["brightness"] = max(5, min(255, now + round(cmd["delta"] * 255 / 100)))
+        update["brightness"] = max(5, min(100, now + int(cmd["delta"])))
     if update:
         await save_settings({"lights": update})
     if desk.lights_off:
@@ -214,7 +232,7 @@ async def set_lights(cmd: dict) -> dict:
         desk.controller.lights = desk.lights()
         await desk.controller.send_lights()
         await desk.announce()
-    pct = round(int(desk.settings["lights"]["brightness"]) * 100 / 255)
+    pct = int(desk.settings["lights"]["brightness"])
     if cmd.get("mode"):
         return {"say": f"Lights set to {cmd['mode'].lower()}"}
     if update:

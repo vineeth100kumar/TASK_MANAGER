@@ -43,7 +43,7 @@ class Merge(unittest.TestCase):
 
     def test_untouched_fields_stay(self):
         s = settings.merge(settings.defaults(), {"alarm": {"snoozeMinutes": 9}})
-        self.assertEqual(s["alarm"], {"snoozeMinutes": 9, "ringMinutes": 10, "tone": "pulse", "volume": 80})
+        self.assertEqual(s["alarm"], {"snoozeMinutes": 9, "ringMinutes": 10, "tone": "pulse", "volume": 80, "sunriseMinutes": 10})
         self.assertEqual(s["screens"], ["CLOCK", "TASKS", "SPOTIFY", "SYSTEM"])
 
     def test_home_screen_follows_the_screens(self):
@@ -101,7 +101,7 @@ class Merge(unittest.TestCase):
             ({"screens": ["SPACESHIP"]}, "screens must be one of"),
             ({"alarm": {"snoozeMinutes": 0}}, "1 to 60"),
             ({"alarm": {"ringMinutes": True}}, "whole number"),
-            ({"lights": {"brightness": 300}}, "0 to 255"),
+            ({"lights": {"brightness": 101}}, "0 to 100"),
             ({"haptics": {"strength": 101}}, "0 to 100"),
             ({"welcome": {"message": "  "}}, "1 to 27"),
             ({"welcome": {"message": "x" * 28}}, "1 to 27"),

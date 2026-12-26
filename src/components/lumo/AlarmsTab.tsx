@@ -95,6 +95,7 @@ const PRESETS: { name: string; days: number[] }[] = [
 ];
 
 const SNOOZES = [1, 3, 5, 9, 10, 15, 20, 30];
+const SUNRISES = [0, 5, 10, 15, 20, 30];
 
 const BLANK: AlarmDraft = { label: 'Alarm', time: '07:00', days: [0, 1, 2, 3, 4], enabled: true, tone: null, volume: null, snoozeMinutes: null, wake: false };
 
@@ -106,9 +107,10 @@ interface AlarmsTabProps {
   connected: boolean;
   tonesSupported: boolean;
   soundsSupported: boolean;
+  fw225: boolean;
 }
 
-export function AlarmsTab({ alarms, settings, save, reload, connected, tonesSupported, soundsSupported }: AlarmsTabProps) {
+export function AlarmsTab({ alarms, settings, save, reload, connected, tonesSupported, soundsSupported, fw225 }: AlarmsTabProps) {
   const { showToast } = useToast();
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -116,6 +118,7 @@ export function AlarmsTab({ alarms, settings, save, reload, connected, tonesSupp
   const [local, setLocal] = useState<LumoAlarm[] | null>(alarms);
   useEffect(() => setLocal(alarms), [alarms]);
   const hour24 = settings?.clock.hour24 ?? false;
+  const sunrise = settings?.alarm.sunriseMinutes;
 
   const toggle = async (a: LumoAlarm, on: boolean) => {
     setLocal(list => list?.map(x => (x.id === a.id ? { ...x, enabled: on } : x)) || null);
@@ -243,6 +246,17 @@ export function AlarmsTab({ alarms, settings, save, reload, connected, tonesSupp
                   {[1, 2, 5, 10, 15, 20, 30].map(m => <option key={m} value={m}>{m} min</option>)}
                 </Select>
               </Row>
+              {sunrise !== undefined && (
+                <div className="space-y-1">
+                  <Row title="Sunrise before the alarm">
+                    <Select className={`${selectCls} shrink-0`} value={sunrise} onChange={v => save({ alarm: { sunriseMinutes: Number(v) } })} aria-label="Sunrise before the alarm">
+                      {(SUNRISES.includes(sunrise) ? SUNRISES : [...SUNRISES, sunrise].sort((a, b) => a - b)).map(m => <option key={m} value={m}>{m ? `${m} min` : 'Off'}</option>)}
+                    </Select>
+                  </Row>
+                  <p className="text-[12px] text-gray-500 dark:text-gray-400">The screen and lights slowly brighten like a dawn until the alarm rings.</p>
+                  {!fw225 && <p className="text-[12px] text-amber-700 dark:text-amber-400">This needs LUMO firmware 2.25.</p>}
+                </div>
+              )}
               {!tonesSupported && <p className="text-[12px] text-amber-700 dark:text-amber-400">The sound and volume need LUMO firmware 2.8. Until it's flashed, every alarm pulses.</p>}
               {tonesSupported && !soundsSupported && <p className="text-[12px] text-amber-700 dark:text-amber-400">Chime, Dawn, Melody and Urgent need LUMO firmware 2.11. Until it's flashed they ring as Pulse.</p>}
             </div>

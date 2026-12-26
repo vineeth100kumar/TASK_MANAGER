@@ -109,6 +109,13 @@ class State(unittest.TestCase):
         self.assertEqual(shown[0]["title"], "n23")
         self.assertEqual(self.sent[-1], {"type": "PHONE_NOTIFICATION_REMOVED", "id": "25"})
 
+    def test_an_old_one_only_the_clock_wants_is_not_kept(self):
+        with mock.patch.object(self.link, "_save_to_log") as save:
+            entry = self.run_async(self.link.add_notification({"uid": 5, "title": "Priya", "preExisting": True}, keep=False))
+        save.assert_not_called()
+        self.assertEqual(entry["title"], "Priya")
+        self.assertEqual((self.sent, self.link.snapshot()["notifications"]), ([], []))
+
     def test_allowlist(self):
         with mock.patch.object(phone_link, "ALLOWED_APPS", {"com.apple.MobileSMS"}):
             self.run_async(self.link.add_notification({"uid": 1, "appId": "com.foo.game", "title": "Play!"}))

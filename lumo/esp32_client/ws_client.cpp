@@ -149,6 +149,7 @@ static void applyClockStyle(LumoState& s, JsonDocument& doc) {
   else if (strcmp(st, "nightstand") == 0) style = CLOCK_NIGHTSTAND;
   else if (strcmp(st, "dial") == 0)       style = CLOCK_DIAL;
   else if (strcmp(st, "depth") == 0)      style = CLOCK_DEPTH;
+  else if (strcmp(st, "horizon") == 0)    style = CLOCK_HORIZON;
   bool h24  = doc["hour24"].is<bool>() ? doc["hour24"].as<bool>() : s.hour24;
   bool secs = doc["show_seconds"].is<bool>() ? doc["show_seconds"].as<bool>() : s.show_seconds;
 
@@ -238,6 +239,8 @@ static void handleTextMessage(const char* payload, size_t len) {
     else if (strcmp(m, "TIMER") == 0)   s.next_screen = SCREEN_TIMER;
     else if (strcmp(m, "STOPWATCH") == 0) s.next_screen = SCREEN_STOPWATCH;
     else if (strcmp(m, "WORLD") == 0)   s.next_screen = SCREEN_WORLD;
+    else if (strcmp(m, "MISSED") == 0)  s.next_screen = SCREEN_MISSED;
+    else if (strcmp(m, "RAIN") == 0)    s.next_screen = SCREEN_RAIN;
     s.flag_screen_switch = true;
     Serial.printf("[WS] Remote screen switch: %s\n", m);
   }
@@ -248,6 +251,7 @@ static void handleTextMessage(const char* payload, size_t len) {
     } else {
       s.mem_caption[0] = '\0';
     }
+    memoryMeta(s.mem_caption, doc["placed"] | false);
     s.next_screen = SCREEN_MEMORY;
     s.flag_screen_switch = true;
     s.flag_memory_changed = true;
@@ -334,6 +338,10 @@ static void handleTextMessage(const char* payload, size_t len) {
     if (doc["icon"].is<const char*>()) {
       strncpy(s.weather_icon, doc["icon"], sizeof(s.weather_icon) - 1);
     }
+    s.wx_day = doc["hi"].is<int>() && doc["lo"].is<int>();
+    if (s.wx_day) { s.wx_hi = doc["hi"]; s.wx_lo = doc["lo"]; }
+    s.sun_up   = doc["sunrise"] | -1;
+    s.sun_down = doc["sunset"]  | -1;
   }
   else if (strcmp(cmd, "SPOTIFY") == 0) {
     if (doc["title"].is<const char*>()) {
@@ -349,6 +357,7 @@ static void handleTextMessage(const char* payload, size_t len) {
     }
     s.sp_progress_ms = doc["progress_ms"] | s.sp_progress_ms;
     s.sp_duration_ms = doc["duration_ms"] | s.sp_duration_ms;
+    s.sp_at          = millis();
     s.sp_playing     = doc["playing"]     | s.sp_playing;
     s.flag_spotify_changed = true;
   }
@@ -386,6 +395,7 @@ static void handleTextMessage(const char* payload, size_t len) {
     s.neo_mode       = nm;
     s.neo_brightness = bri;
     s.neo_hue        = hue;
+    s.light_press    = doc["press"] | true;
     neoSetMode(nm, bri, hue);
   }
   else if (strcmp(cmd, "HAPTIC") == 0) {
@@ -437,6 +447,10 @@ static void handleTextMessage(const char* payload, size_t len) {
     s.tm_end      = millis() + left;
     s.tm_total_ms = doc["total_ms"] | 0;
     strlcpy(s.tm_label, doc["label"] | "", sizeof(s.tm_label));
+    s.tm_focus    = doc["focus"] | false;
+    s.tm_break    = doc["break"] | false;
+    s.tm_session  = doc["session"]  | 0;
+    s.tm_sessions = doc["sessions"] | 0;
     s.tm_state = next;
     s.flag_tools_changed = true;
   }
@@ -463,6 +477,7 @@ static void handleTextMessage(const char* payload, size_t len) {
   }
   else if (strcmp(cmd, "NIGHT") == 0) {
     s.night = doc["on"] | false;
+    s.night_backlight = constrain((int)(doc["screen"] | 100), 0, 100);
     neoSetSleep(s.night);
   }
   else if (strcmp(cmd, "IDENTIFY") == 0) {
@@ -482,14 +497,13 @@ static void handleTextMessage(const char* payload, size_t len) {
       s.backlight = level;
       storeSaveBacklight(s);
     }
-    backlightSet(level);
     Serial.printf("[WS] Brightness %d%%\n", level);
   }
   else if (strcmp(cmd, "BACKLIGHT") == 0) {
     // The on/off test (2.22): off dims the screen to black, on restores the
     // set brightness. Both ease through the backlight engine (2.23).
     bool on = doc["on"] | true;
-    backlightSet(on ? s.backlight : 0);
+    s.backlight_off = !on;
     Serial.printf("[WS] Backlight %s\n", on ? "on" : "off");
   }
   else if (strcmp(cmd, "DISPLAY_RESET") == 0) {
@@ -517,7 +531,73 @@ static void handleTextMessage(const char* payload, size_t len) {
         s.task_count++;
       }
     }
+    s.tasks_done  = doc["done"]  | 0;
+    s.tasks_total = doc["total"] | (int)s.task_count;
+    s.task_sel    = constrain((int)(doc["sel"] | -1), -1, (int)s.task_count - 1);
+    s.task_ticked = -1;
     s.flag_tasks_changed = true;
+  }
+  else if (strcmp(cmd, "TASK_SEL") == 0) {
+    s.task_sel = constrain((int)(doc["i"] | -1), -1, (int)s.task_count - 1);
+    s.flag_tasks_changed = true;
+  }
+  else if (strcmp(cmd, "TASK_DONE") == 0) {
+    // A task ticked, on the clock or anywhere in Sage. i is its row, or -1
+    // when it wasn't on the list. The new list follows once the tick has shown.
+    s.tasks_done  = doc["done"]  | (int)s.tasks_done;
+    s.tasks_total = doc["total"] | (int)s.tasks_total;
+    s.task_ticked = constrain((int)(doc["i"] | -1), -1, (int)s.task_count - 1);
+    s.task_ticked_at = millis();
+    s.flag_tasks_changed = true;
+    neoTaskDone(s.tasks_done, s.tasks_total);
+    if (s.hap_notify) hapticPlay(HAP_SUCCESS);
+  }
+  else if (strcmp(cmd, "NEXT") == 0) {
+    // The next event today, in_s seconds from now; without one, none.
+    s.next_set = doc["in_s"].is<int>();
+    if (s.next_set) {
+      strlcpy(s.next_title, doc["title"] | "", sizeof(s.next_title));
+      s.next_h = doc["h"] | 0;
+      s.next_m = doc["m"] | 0;
+      s.next_at = millis() + (uint32_t)max(0, doc["in_s"].as<int>()) * 1000UL;
+    }
+  }
+  else if (strcmp(cmd, "SUNRISE") == 0) {
+    // The alarm rings in left_s seconds; the light has total_s to rise in.
+    int left = doc["left_s"] | 0, total = doc["total_s"] | 0;
+    s.sunrise = left > 0 && total > 0;
+    s.sunrise_end = millis() + (uint32_t)max(0, left) * 1000UL;
+    s.sunrise_total_ms = (uint32_t)max(0, total) * 1000UL;
+  }
+  else if (strcmp(cmd, "AWAY") == 0) {
+    s.away = doc["on"] | false;
+    neoSetAway(s.away);
+  }
+  else if (strcmp(cmd, "MISSED") == 0) {
+    s.missed_count = 0;
+    for (JsonObject a : doc["list"].as<JsonArray>()) {
+      if (s.missed_count >= MAX_MISSED) break;
+      MissedApp& m = s.missed[s.missed_count++];
+      strlcpy(m.app,  a["app"]  | "", sizeof(m.app));
+      strlcpy(m.text, a["text"] | "", sizeof(m.text));
+      m.n = constrain((int)(a["n"] | 1), 1, 99);
+      const char* color = a["color"] | "";
+      unsigned long c = color[0] == '#' && strlen(color) == 7 ? strtoul(color + 1, nullptr, 16) : 0x5AC8FA;
+      m.r = (c >> 16) & 0xFF; m.g = (c >> 8) & 0xFF; m.b = c & 0xFF;
+    }
+    s.flag_info_changed = true;
+  }
+  else if (strcmp(cmd, "RAIN") == 0) {
+    s.rain = doc["on"] | false;
+    if (s.rain) {
+      strlcpy(s.rain_title, doc["title"] | "Rain soon", sizeof(s.rain_title));
+      strlcpy(s.rain_note,  doc["note"]  | "", sizeof(s.rain_note));
+      s.rain_h0 = doc["h0"] | 0;
+      JsonArray bars = doc["pct"];
+      for (int i = 0; i < RAIN_HOURS; i++) s.rain_pct[i] = constrain((int)(bars[i] | 0), 0, 100);
+      if ((doc["alert"] | false) && s.hap_notify) hapticPlay(HAP_WARNING);
+    }
+    s.flag_info_changed = true;
   }
   else if (strcmp(cmd, "VOICE_STATE") == 0) {
     const char* st = doc["state"] | "IDLE";

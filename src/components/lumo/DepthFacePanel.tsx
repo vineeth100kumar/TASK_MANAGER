@@ -137,12 +137,12 @@ export function DepthFacePanel({ settings, save, supported }: { settings: LumoSe
 
           {face.hasPhoto && (
             <>
-              <Row title="Ring light" hint={face.ringColor
+              <Row title="Lights" hint={face.ringColor
                 ? 'Match the photo\'s main colour'
-                : 'This photo has no strong colour, so the ring stays warm white'}>
+                : 'This photo has no strong colour, so the lights stay warm white'}>
                 <div className="flex items-center gap-2">
                   {face.ringColor && <span className="w-5 h-5 rounded-full ring-1 ring-black/10 dark:ring-white/20" style={{ background: face.ringColor }} />}
-                  <Toggle on={settings.lights.mode === 'PHOTO'} label="Ring light matches the photo"
+                  <Toggle on={settings.lights.mode === 'PHOTO'} label="Lights match the photo"
                     onChange={on => save({ lights: { mode: on ? 'PHOTO' : 'AUTO' } })} />
                 </div>
               </Row>
