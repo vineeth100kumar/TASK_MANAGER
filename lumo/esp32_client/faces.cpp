@@ -481,7 +481,7 @@ static void dialDish(AASurface& sf) {
     for (int x = xa; x <= xb; x++) {
       int dx = 2 * (x - dialCX) + 1, d2 = dx * dx + dy * dy;   // (2 x distance) squared
       if (d2 >= outer) continue;
-      int t = constrain((int)root[min(256U, (uint32_t)(d2 * inv) >> 16)] + down, 0, 256);
+      int t = constrain((int)root[min((uint32_t)256, (uint32_t)(d2 * inv) >> 16)] + down, 0, 256);
       Rgb8 f = rgbMix(near_, far_, t);
       if (d2 <= inner) { row[x] = ditherRGB(f, x, y); continue; }
       int d = isqrt32(d2 * 4096) / 8;        // the distance in 1/16 px
