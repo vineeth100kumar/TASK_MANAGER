@@ -68,7 +68,7 @@ class Together:
         """Herald has read the full briefing: the Today list for a while."""
         if not (self.link.connected and self.settings["herald"]["brief"] and not self.busy()
                 and not self.phone_away and not self.gallery.active and self.rows
-                and self.controller.screen == "CLOCK" and self.music_back is None):
+                and self.controller.screen == "CLOCK"):
             return
         self.brief_until = self.mono() + BRIEF_SECONDS
         await self.controller.show_screen("TASKS")

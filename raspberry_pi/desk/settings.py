@@ -71,8 +71,8 @@ DEFAULTS: Dict[str, Any] = {
     # sum up what you missed and show what Sage is saying.
     "lights": {"mode": "AUTO", "brightness": 100,
                "scenes": {"press": True, "next": True, "rain": True, "missed": True, "voice": True}},
-    # auto: turn to the now-playing screen while the phone plays music, and
-    # back when it stops.
+    # auto: turn to the now-playing screen while Spotify plays on the Pi,
+    # and to the clock when it stops.
     "music": {"auto": True},
     # Acting with Sage and Herald (together.py). sleep: the night look while
     # Day Sense says asleep. hold: no phone cards while asleep or on a call.

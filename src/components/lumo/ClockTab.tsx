@@ -147,7 +147,7 @@ export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSu
             })}
           </ul>
           {settings.music && (
-            <Row title="Show music when it plays" hint="Turns to Now playing, then back when it stops">
+            <Row title="Show music when it plays" hint="When Spotify plays on Sage. Back to the clock when it stops">
               <Toggle on={settings.music.auto} onChange={auto => save({ music: { auto } })} label="Show music when it plays" />
             </Row>
           )}

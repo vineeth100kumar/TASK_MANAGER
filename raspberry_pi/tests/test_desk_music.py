@@ -1,5 +1,5 @@
-"""Tests for LUMO turning to the now-playing screen while music plays
-(Desk.music_tick).
+"""Tests for LUMO turning to the now-playing screen while Spotify
+plays on the Pi (Desk.sage_music, Desk.music_tick).
 
     cd raspberry_pi && python -m unittest discover -s tests
 """
@@ -12,14 +12,19 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from desk import settings  # noqa: E402
+from desk import desk as desk_module, settings  # noqa: E402
 from desk.desk import MUSIC_BACK_SECONDS  # noqa: E402
 from test_desk_scenes import Scene  # noqa: E402
 
 
 class Music(Scene):
     def play(self, on=True):
-        self.phone.media = {"title": "Clocks", "artist": "Coldplay", "playing": on}
+        self.spotify(on)
+
+    def spotify(self, on=True, name="Clocks", position=5000, ready=True):
+        self.desk.on_event({"type": "SPOTIFY_STATE", "ready": ready, "player": {
+            "playing": on, "buffering": False,
+            "track": {"name": name, "artists": "Coldplay", "album": "", "duration": 307000, "position": position}}})
 
     async def run_for(self, seconds):
         for _ in range(seconds):
@@ -41,16 +46,16 @@ class Music(Scene):
         await self.run_for(3)
         self.assertEqual(self.screen, "SPOTIFY")
         self.play(False)
-        await self.run_for(MUSIC_BACK_SECONDS - 5)
+        await self.run_for(MUSIC_BACK_SECONDS - 2)
         self.assertEqual(self.screen, "SPOTIFY")
-        await self.run_for(10)
-        self.assertEqual(self.shown(), ["TASKS", "SPOTIFY", "TASKS"])
+        await self.run_for(5)
+        self.assertEqual(self.shown(), ["TASKS", "SPOTIFY", "CLOCK"])
 
-    async def test_a_short_pause_changes_nothing(self):
+    async def test_a_gap_between_songs_changes_nothing(self):
         self.play()
         await self.run_for(5)
         self.play(False)
-        await self.run_for(20)
+        await self.run_for(MUSIC_BACK_SECONDS - 2)
         self.play()
         await self.run_for(100)
         self.assertEqual(self.shown(), ["SPOTIFY"])
@@ -68,13 +73,63 @@ class Music(Scene):
         await self.run_for(5)
         self.assertEqual(self.screen, "SPOTIFY")
 
-    async def test_opened_by_hand_it_stays(self):
+    async def test_opened_by_hand_goes_to_the_clock_too(self):
         await self.desk.controller.show_screen("SPOTIFY")
         self.play()
         await self.run_for(5)
         self.play(False)
-        await self.run_for(100)
-        self.assertEqual(self.shown(), ["SPOTIFY"])
+        await self.run_for(MUSIC_BACK_SECONDS + 5)
+        self.assertEqual(self.shown(), ["SPOTIFY", "CLOCK"])
+
+    async def test_the_phones_own_music_does_not_turn_it(self):
+        self.phone.media = {"title": "A video", "artist": "Someone", "playing": True}
+        self.desk.on_event({"type": "PHONE_MEDIA", "media": self.phone.media})
+        await self.run_for(20)
+        await self.settle()
+        self.assertEqual(self.screen, "CLOCK")
+        self.assertEqual(self.link.last("SPOTIFY")["title"], "A video")
+
+    async def test_spotify_dying_counts_as_stopped(self):
+        self.play()
+        await self.run_for(5)
+        self.spotify(ready=False)
+        await self.run_for(MUSIC_BACK_SECONDS + 5)
+        self.assertEqual(self.screen, "CLOCK")
+
+    async def test_sages_song_wins_over_the_phones_listening_on_sage(self):
+        self.play()
+        remote = {"title": "Clocks \u2022 Coldplay", "artist": "Listening on Sage", "playing": True}
+        self.phone.media = remote
+        for on in (True, False):
+            self.play(on)
+            self.desk.on_event({"type": "PHONE_MEDIA", "media": remote})
+            await self.settle()
+            song = self.link.last("SPOTIFY")
+            self.assertEqual((song["title"], song["artist"], song["playing"]), ("Clocks", "Coldplay", on))
+
+    async def test_position_carries_over_a_pause(self):
+        with mock.patch("desk.desk.time.time", return_value=1000.0) as clock:
+            self.spotify(position=5000)
+            clock.return_value = 1010.0
+            self.spotify(False, position=5000)
+            self.assertEqual(self.desk.sage_media["elapsed"], 15)
+            clock.return_value = 1100.0
+            self.spotify(position=5000)
+            self.assertEqual(self.desk.song_position(), 15)
+            self.spotify(position=40000)
+            self.assertEqual(self.desk.song_position(), 40)
+            self.spotify(name="Yellow", position=40000)
+            self.assertEqual(self.desk.sage_media["elapsed"], 0)
+
+    async def test_buttons_go_to_spotify_on_sage(self):
+        control = mock.AsyncMock()
+        with mock.patch.object(desk_module, "on_spotify", control):
+            self.play()
+            await self.run_for(5)
+            await self.press("RIGHT")
+            await self.press("OK")
+        self.assertEqual([c.args[0] for c in control.await_args_list], ["next", "playpause"])
+        self.assertEqual(self.phone.commands, [])
 
     async def test_waits_for_a_card(self):
         await self.desk.controller.show_card("Reminder", "Gym", actions={"OK": ("Done", None)})
@@ -125,8 +180,9 @@ class Music(Scene):
             self.assertEqual(self.screen, "SPOTIFY")
             await self.desk.gallery_tick()
             advance.assert_not_awaited()
-            await self.press("OK")
-            self.assertEqual(self.phone.commands, ["toggle"])
+            with mock.patch.object(desk_module, "on_spotify", mock.AsyncMock()) as control:
+                await self.press("OK")
+            control.assert_awaited_once_with("playpause")
             self.play(False)
             await self.run_for(MUSIC_BACK_SECONDS + 5)
             photo.assert_awaited_once()

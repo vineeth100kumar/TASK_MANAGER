@@ -12,8 +12,8 @@ The clock only draws and reports button presses; this decides what it shows:
   and Snooze under LEFT, OK and RIGHT. Away from home they go
   to the phone as before (Sage's notifier asks clock_reminder first).
 - The phone's notifications appear as cards, and what it's playing shows on
-  the now-playing screen with its cover (LUMO turns to it by itself while
-  music plays, unless that's switched off), where LEFT, OK and RIGHT are
+  the now-playing screen with its cover (so does Spotify on the Pi, and LUMO
+  turns to it by itself while that plays, unless it's switched off), where LEFT, OK and RIGHT are
   previous, play/pause and next. Each song is looked up once (song.py): its
   genre, tempo and a few facts (SONG_INFO), and its lyrics, sent a line at
   a time as the song reaches them (LYRIC).
@@ -73,6 +73,8 @@ on_ring: Optional[Callable[[], None]] = None
 on_focus: Optional[Callable[[float, bool], None]] = None
 # Set by db_server: toggles Herald keeping quiet for an hour; True when now quiet.
 on_quiet: Optional[Callable[[], bool]] = None
+# Set by db_server: controls Spotify on the Pi ("prev", "playpause", "next").
+on_spotify: Optional[Callable[[str], Awaitable[None]]] = None
 WEATHER_EVERY = 30 * 60
 REFRESH_EVERY = 60
 REMINDER_SNOOZE_MINUTES = 60
@@ -80,9 +82,10 @@ REMINDER_SNOOZE_MINUTES = 60
 NOTE_CARD_SECONDS = 20
 CALL_CARD_SECONDS = 45
 MUSIC_SETTLE_SECONDS = 3     # playing this long before LUMO turns to the now-playing screen
-MUSIC_BACK_SECONDS = 60      # stopped this long before it goes back (a pause or a call is shorter)
+MUSIC_BACK_SECONDS = 10      # stopped this long before it goes back (longer than a gap between songs)
 GALLERY_PEEK_SECONDS = 120   # a button press in photo frame mode shows the clock this long
 MEDIA_ACTIONS = {"media_previous": "previous", "media_toggle": "toggle", "media_next": "next"}
+SPOTIFY_ACTIONS = {"media_previous": "prev", "media_toggle": "playpause", "media_next": "next"}   # spotify.py's names
 NIGHT_EVERY = 20
 WORLD_EVERY = 15 * 60
 # Firmware that draws the timer, stopwatch and world screens, plays the alarm
@@ -170,7 +173,9 @@ class Desk(Scenes, Together):
         self.music_since: Optional[float] = None     # when it started
         self.music_stopped: Optional[float] = None   # when it stopped
         self.music_turned = False                    # this listen already had its turn
-        self.music_back: Optional[str] = None        # the screen to go back to
+        # Spotify on the Pi (sage_music): its song, and what it last reported.
+        self.sage_media: dict = {}
+        self.sage_raw: tuple = ("", 0, False)
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self._refresh_soon = False
         self._tasks: Set[asyncio.Task] = set()
@@ -318,7 +323,11 @@ class Desk(Scenes, Together):
             # Read, cleared or answered on the phone: its card goes too.
             self._spawn(self._guard(self.controller.take_down(f"phone:{event.get('id')}")))
         elif kind == "PHONE_MEDIA":
-            self._spawn(self.show_media(event.get("media") or {}))
+            media = event.get("media") or {}
+            if not self.sage_leads(media):
+                self._spawn(self.show_media(media))
+        elif kind == "SPOTIFY_STATE":
+            self.sage_music(event)
         elif kind == "PHONE_STATUS":
             self._spawn(self._guard(self.phone_presence(bool(event.get("home")))))
 
@@ -461,18 +470,50 @@ class Desk(Scenes, Together):
             if self.track == track:
                 await self.send_cover()
 
+    def sage_music(self, event: dict) -> None:
+        """SPOTIFY_STATE: what Spotify on the Pi is doing, in the phone's media shape."""
+        player = event.get("player") or {}
+        track = player.get("track") or {}
+        raw = (track.get("name") or "", track.get("position") or 0,
+               bool(event.get("ready") and (player.get("playing") or player.get("buffering"))))
+        if raw == self.sage_raw:
+            return
+        old, was, now = self.sage_media, self.sage_raw, time.time()
+        self.sage_raw = raw
+        title, position, playing = raw
+        elapsed = position / 1000
+        if old and was[:2] == raw[:2]:
+            # Only play or pause changed: Spotify repeats the last position, so carry on from it.
+            elapsed = old["elapsed"] + (now - old["elapsedAt"] if was[2] else 0)
+        elif position == was[1]:
+            elapsed = 0.0   # a new song, its position not reported yet
+        self.sage_media = {
+            "title": title, "artist": track.get("artists") or "", "album": track.get("album") or "", "app": "Spotify",
+            "playing": playing, "duration": (track.get("duration") or 0) / 1000,
+            "elapsed": elapsed, "elapsedAt": now, "rate": 1.0,
+        } if title else {}
+        self._spawn(self.show_media(self.media()))
+
+    def sage_leads(self, phone: dict) -> bool:
+        """Whether the song to show is Sage's own Spotify, not the phone's. A
+        phone playing on Sage only says "Listening on Sage"."""
+        sage = self.sage_media
+        elsewhere = phone.get("playing") and not (phone.get("artist") or "").startswith("Listening on ")
+        return bool(sage) and (sage["playing"] or not elsewhere)
+
+    def media(self) -> dict:
+        phone = self.phone.media or {}
+        return self.sage_media if self.sage_leads(phone) else phone
+
     async def music_tick(self) -> None:
-        """Once a second: turn to the now-playing screen when music starts and
-        back when it has stopped. Once per listen, so stepping away with the
-        buttons sticks."""
+        """Once a second: turn to the now-playing screen when Spotify plays on
+        Sage, and to the clock when it stops. Once per listen, so stepping
+        away with the buttons sticks."""
         if not self.link.connected:
             return
-        media = self.phone.media or {}
         wanted = self.settings["music"]["auto"] and not self.phone_away
         screen = self.controller.screen
-        if self.music_back and screen != "SPOTIFY" and screen not in INFO_SCREENS:
-            self.music_back = None   # you stepped away
-        if wanted and media.get("playing") and media.get("title"):
+        if wanted and self.sage_media.get("playing"):
             self.music_stopped = None
             if self.music_since is None:
                 self.music_since = self.mono()
@@ -480,9 +521,7 @@ class Desk(Scenes, Together):
                 self.music_turned = True
                 if screen == "MISSED":
                     await self.clear_missed()
-                    screen = self.back_screen
                 if screen != "SPOTIFY" or self.gallery.active:
-                    self.music_back = screen
                     await self.controller.show_screen("SPOTIFY")
             return
         self.music_since = None
@@ -492,11 +531,15 @@ class Desk(Scenes, Together):
             self.music_stopped = self.mono()
         if wanted and self.mono() - self.music_stopped < MUSIC_BACK_SECONDS or self.busy() or screen in INFO_SCREENS:
             return
-        back, self.music_back, self.music_turned, self.music_stopped = self.music_back, None, False, None
-        if back:
-            await self.controller.show_screen(back)
+        self.music_turned, self.music_stopped = False, None
+        if screen == "SPOTIFY":
+            await self.controller.show_screen("CLOCK")
             if self.gallery.active:
                 await self.gallery.show_current()
+
+    def music_up(self) -> bool:
+        """The now-playing screen has the clock because music plays."""
+        return self.music_turned and self.controller.screen == "SPOTIFY"
 
     def music_waits(self) -> bool:
         """Something on the screen that music shouldn't cover yet."""
@@ -513,7 +556,7 @@ class Desk(Scenes, Together):
         await asyncio.sleep(1.0)
         if self.track != track:
             return
-        media = {**media, **(self.phone.media or {})} if (self.phone.media or {}).get("title") == track[0] else media
+        media = {**media, **self.media()} if self.media().get("title") == track[0] else media
         duration = media.get("duration") or 0
         about, lines = await asyncio.gather(
             self._guard(self.song_about(*track, album=media.get("album") or "", duration=duration, app=media.get("app") or "")),
@@ -535,7 +578,7 @@ class Desk(Scenes, Together):
     def song_position(self) -> Optional[float]:
         """Seconds into the song, from the phone's last report, or None when
         it hasn't said since this song started."""
-        media = self.phone.media
+        media = self.media()
         elapsed, heard = media.get("elapsed"), media.get("elapsedAt") or 0
         if elapsed is None or heard < self.track_started - 2:
             return None
@@ -668,7 +711,7 @@ class Desk(Scenes, Together):
                 and (remote or not self.settings["buttons"]["locked"]):
             await self.close_info()
             return True
-        if self.gallery.active and not self.phone_away and not self.music_back:
+        if self.gallery.active and not self.phone_away and not self.music_up():
             # Photo frame mode: a press brings the clock back for a while.
             peeking = time.time() < self.gallery_peek_until
             self.gallery_peek_until = time.time() + GALLERY_PEEK_SECONDS
@@ -687,7 +730,10 @@ class Desk(Scenes, Together):
 
     async def other_action(self, action: str) -> None:
         if action in MEDIA_ACTIONS:
-            await self.phone.send_command(MEDIA_ACTIONS[action])
+            if on_spotify is not None and self.sage_leads(self.phone.media or {}):
+                await self._guard(on_spotify(SPOTIFY_ACTIONS[action]))
+            else:
+                await self.phone.send_command(MEDIA_ACTIONS[action])
         elif action == "lights_toggle":
             self.lights_off = not self.lights_off
             self.controller.lights = self.lights()
@@ -852,10 +898,10 @@ class Desk(Scenes, Together):
         await self.send_alarms(force=True)
         if self.weather:
             await self.link.send(self.weather_command())
-        if not self.track and (self.phone.media or {}).get("playing"):
-            await self.show_media(self.phone.media)  # playing, title not known yet
+        if not self.track and self.media().get("playing"):
+            await self.show_media(self.media())  # playing, title not known yet
         if self.track:
-            await self.show_media(self.phone.media)
+            await self.show_media(self.media())
             await self.send_cover()
             if self.song_info:
                 await self.link.send(self.song_info)
@@ -1135,7 +1181,7 @@ class Desk(Scenes, Together):
         a peek at the clock (photo frame mode) holds it."""
         if not self.gallery.active or not self.link.connected:
             return
-        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until or self.music_back \
+        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until or self.music_up() \
                 or self.controller.screen in INFO_SCREENS:
             return
         await self.gallery.advance()

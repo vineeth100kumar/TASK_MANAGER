@@ -153,14 +153,14 @@ class Together(Scene):
 
     async def test_music_waits_for_today(self):
         await self.briefed()
-        self.phone.media = {"title": "Clocks", "artist": "Coldplay", "playing": True}
+        self.desk.sage_media = {"title": "Clocks", "artist": "Coldplay", "playing": True}
         for _ in range(10):
             self.t += 1
             await self.desk.music_tick()
         self.assertEqual(self.screen, "TASKS")
         await self.run_for(BRIEF_SECONDS)
         await self.desk.music_tick()
-        self.assertEqual((self.screen, self.desk.music_back), ("SPOTIFY", "CLOCK"))
+        self.assertEqual(self.screen, "SPOTIFY")
 
     async def test_info_screen_over_today_goes_back_to_the_clock(self):
         await self.briefed()
