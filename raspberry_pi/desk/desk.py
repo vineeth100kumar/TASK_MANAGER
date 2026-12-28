@@ -36,6 +36,8 @@ The clock only draws and reports button presses; this decides what it shows:
 - Firmware 2.25's extras (scenes.py): ticking tasks and focus sessions on the
   clock, the next event, rain, what you missed, Sage's words and a sunrise
   before the alarm.
+- Acting with Sage and Herald (together.py): night look while asleep, phone
+  cards held, Herald told about focus sessions, Today after the briefing.
 """
 
 import asyncio
@@ -51,6 +53,7 @@ from desk import ambient, art, depth, gallery as desk_gallery, settings as desk_
 from desk.alarms import TONE_CYCLE_MS, Alarms, is_alarm
 from desk.ota import ALARM_MARGIN_MINUTES, FirmwareUpdates
 from desk.scenes import INFO_SCREENS, MISSED_READ_SECONDS, SCENE_ACTIONS, Scenes
+from desk.together import Together
 from desk.tools import Stopwatch, Timer
 from desk.controller import DeskController, fit
 
@@ -65,6 +68,11 @@ SOURCE = "desk"
 on_wake: Optional[Callable[[], None]] = None
 # Set by db_server: called when an alarm starts ringing (it ends Herald's sleep mode).
 on_ring: Optional[Callable[[], None]] = None
+# Set by db_server: called with when the running focus work session ends (epoch
+# seconds, 0 when none runs) and whether it ran to its end.
+on_focus: Optional[Callable[[float, bool], None]] = None
+# Set by db_server: toggles Herald keeping quiet for an hour; True when now quiet.
+on_quiet: Optional[Callable[[], bool]] = None
 WEATHER_EVERY = 30 * 60
 REFRESH_EVERY = 60
 REMINDER_SNOOZE_MINUTES = 60
@@ -84,7 +92,7 @@ TOOLS_FIRMWARE = (2, 8)
 DEPTH_FIRMWARE = (2, 9)
 
 
-class Desk(Scenes):
+class Desk(Scenes, Together):
     def __init__(
         self,
         link,
@@ -119,6 +127,7 @@ class Desk(Scenes):
         self.morning_line = morning_line
         self.mono = mono
         self._init_scenes(completed)
+        self._init_together()
         self._refresh_lock = asyncio.Lock()
 
         self.settings = settings or desk_settings.defaults()
@@ -361,6 +370,8 @@ class Desk(Scenes):
             return
         note_id = str(note.get("id") or "")
         call = note.get("category") == "incoming call"
+        if not call and self.holds_notes():
+            return
         offers = note.get("actions") or {}
 
         def act(positive: bool):
@@ -490,7 +501,7 @@ class Desk(Scenes):
     def music_waits(self) -> bool:
         """Something on the screen that music shouldn't cover yet."""
         screen = self.controller.screen
-        return (self.busy() or self.timer.state == "done" or screen == "RAIN"
+        return (self.busy() or self.timer.state == "done" or screen == "RAIN" or self.brief_until is not None
                 or screen == "MISSED" and self.mono() - self.missed_shown_at < MISSED_READ_SECONDS
                 or screen == "TIMER" and self.timer.state == "running"
                 or screen == "STOPWATCH" and self.stopwatch.state == "running")
@@ -641,6 +652,7 @@ class Desk(Scenes):
     # --- Buttons and screens ---
 
     async def before_button(self, button: str, remote: bool = False) -> bool:
+        self.brief_until = None   # you've taken over: the Today list stays
         if self.alarms.ringing:
             action = desk_settings.action_for(self.settings, button, self.controller.screen, ringing=True)
             if action in ("snooze_alarm", "stop_alarm"):
@@ -686,6 +698,8 @@ class Desk(Scenes):
             await self.timer_do({"timer_toggle": "toggle", "timer_cancel": "cancel", "timer_add_minute": "add"}[action], seconds=60)
         elif action.startswith("stopwatch_"):
             await self.stopwatch_do(action.split("_", 1)[1])
+        elif action == "herald_quiet" and on_quiet is not None:
+            await self.quiet_button(on_quiet)
         elif action in SCENE_ACTIONS and self.has_scenes:
             if action == "focus_start":
                 await self.focus_start()
@@ -798,7 +812,7 @@ class Desk(Scenes):
         """Use settings just saved in Sage, and show them on the clock now."""
         self.settings = new
         self.gallery.configure(new.get("gallery", {}), new["screen"])
-        self.night = desk_settings.in_night(new, self.now().hour, self.now().minute)
+        self.night = self.night_now()
         self.controller.screens = new["screens"]
         self.controller.lights = self.lights()
         if not self.link.connected:
@@ -892,8 +906,7 @@ class Desk(Scenes):
         return command
 
     async def night_tick(self) -> None:
-        now = self.now()
-        night = desk_settings.in_night(self.settings, now.hour, now.minute)
+        night = self.night_now()
         if night == self.night:
             return
         self.night = night
@@ -937,6 +950,14 @@ class Desk(Scenes):
 
     async def tools_tick(self) -> None:
         change = self.timer.tick()
+        # Before any await, so a break can't start ahead of "it's done".
+        focus = self.focus_change()
+        if focus and on_focus is not None:
+            try:
+                on_focus(*focus)
+            except Exception as e:
+                log.warning("Focus hook failed: %s", e)
+        await self.brief_tick()
         if change:
             if change == "done":
                 log.info("Timer done: %s", self.timer.label or "timer")

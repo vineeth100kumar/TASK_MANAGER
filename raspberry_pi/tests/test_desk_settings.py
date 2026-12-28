@@ -28,7 +28,8 @@ class Merge(unittest.TestCase):
         s = settings.defaults()
         self.assertEqual(settings.action_for(s, "DOWN", "CLOCK", False), "next_screen")
         self.assertEqual(settings.action_for(s, "UP", "TASKS", False), "prev_screen")
-        self.assertEqual(settings.action_for(s, "HOLD_OK", "CLOCK", False), "none")
+        self.assertEqual(settings.action_for(s, "HOLD_OK", "CLOCK", False), "herald_quiet")
+        self.assertEqual(settings.action_for(s, "HOLD_OK", "SYSTEM", False), "none")
         self.assertEqual(settings.action_for(s, "OK", "CLOCK", False), "none")
         self.assertEqual(settings.action_for(s, "OK", "SPOTIFY", False), "media_toggle")
         self.assertEqual(settings.action_for(s, "RIGHT", "CLOCK", True), "snooze_alarm")
@@ -211,7 +212,7 @@ class DeskWithSettings(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(desk.controller.screen, "CLOCK")
 
     async def test_hold_ok_can_be_mapped(self):
-        desk = self.make({"buttons": {"map": {"default": {"HOLD_OK": "screen:SYSTEM"}}}})
+        desk = self.make({"buttons": {"map": {"CLOCK": {"HOLD_OK": "screen:SYSTEM"}}}})
         await desk.controller.on_button("HOLD_OK")
         self.assertEqual(desk.controller.screen, "SYSTEM")
 

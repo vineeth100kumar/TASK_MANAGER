@@ -18,6 +18,7 @@ BIND_RETRY = 5   # seconds between tries to open the clock's port
 
 link: Optional[ClockLink] = None
 desk: Optional[Desk] = None
+_moment = (False, False)   # the last (asleep, call), which can come before the desk is up
 
 
 async def run(now: Callable[[], datetime.datetime], events, phone) -> None:
@@ -26,6 +27,7 @@ async def run(now: Callable[[], datetime.datetime], events, phone) -> None:
     global link, desk
     link = ClockLink(load_token(), store=LINK_FILE)
     desk = Desk(link, now, phone, events.broadcast, settings=await asyncio.to_thread(desk_settings.load), morning_line=_radar_line)
+    desk.asleep, desk.on_call = _moment
     events.listeners.append(desk.on_event)
     notifier.clock_reminder = desk.clock_reminder
     jobs = asyncio.create_task(desk.run())
@@ -180,6 +182,20 @@ async def press(button: str) -> bool:
 
 
 # Hooks for db_server: Sage's voice, and the phone's older notifications.
+
+async def moment(asleep: bool, call: bool) -> None:
+    """speaker.py: whether Day Sense says asleep, or on a call, when either changes."""
+    global _moment
+    _moment = (asleep, call)
+    if desk is not None:
+        await desk.moment(asleep, call)
+
+
+async def briefed() -> None:
+    """speaker.py: the full briefing has just been read out."""
+    if desk is not None:
+        await desk.briefed()
+
 
 async def voice(text: str) -> None:
     """speaker.py: the line it starts playing now, or "" when it has stopped."""

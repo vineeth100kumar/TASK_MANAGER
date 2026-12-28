@@ -310,9 +310,9 @@ class Scenes:
         return {k: v for k, v in self.weather.items() if k in keys}
 
     def night_window(self) -> bool:
-        """Inside the night hours, whether or not night mode is switched on."""
+        """Asleep, or inside the night hours, whether or not night mode is switched on."""
         now = self.now()
-        return desk_settings.in_night({"night": {**self.settings["night"], "enabled": True}}, now.hour, now.minute)
+        return self.asleep or desk_settings.in_night({"night": {**self.settings["night"], "enabled": True}}, now.hour, now.minute)
 
     async def rain_off(self) -> None:
         if self.rain:

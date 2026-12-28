@@ -1,7 +1,7 @@
-// The LUMO page's lights and their scenes, night mode, haptics and welcome back message.
+// The LUMO page's lights and their scenes, night mode, haptics, Herald and welcome back message.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Home, ImageIcon, Lightbulb, Moon, Plus, Smartphone, Sparkles, Trash2, Vibrate } from 'lucide-react';
-import { GalleryMode, LumoScenes, LumoSettings, LumoSettingsUpdate, lumoApi } from '../../services/lumo';
+import { AudioLines, ChevronDown, ChevronRight, Home, ImageIcon, Lightbulb, Moon, Plus, Smartphone, Sparkles, Trash2, Vibrate } from 'lucide-react';
+import { GalleryMode, LumoHerald, LumoScenes, LumoSettings, LumoSettingsUpdate, lumoApi } from '../../services/lumo';
 import { FACES } from './ClockTab';
 import { Panel, Row, Segmented, Slider, Toggle, selectCls } from './parts';
 import { Select } from '../common/Select';
@@ -84,6 +84,33 @@ function ScenesPanel({ scenes, save, supported }: { scenes: LumoScenes; save: (u
   );
 }
 
+// What LUMO and Herald do for each other (desk/together.py on the Pi).
+const WITH_HERALD: { id: keyof LumoHerald; name: string; hint: string }[] = [
+  { id: 'sleep', name: 'Follow my sleep', hint: "Night look when Sage thinks you're asleep" },
+  { id: 'hold', name: 'Hold phone cards', hint: "None while you're on a call or asleep. Calls still show" },
+  { id: 'focus', name: 'Quiet focus', hint: 'Herald waits while a focus session runs, then sums up' },
+  { id: 'brief', name: 'Today after the briefing', hint: 'Shows your list when Herald finishes' },
+];
+
+function HeraldPanel({ herald, save }: { herald: LumoHerald; save: (u: LumoSettingsUpdate) => void }) {
+  return (
+    <Panel icon={<AudioLines size={16} className="text-emerald-500" />} title="With Herald">
+      <ul className="divide-y divide-black/5 dark:divide-white/5">
+        {WITH_HERALD.map(h => (
+          <li key={h.id} className="flex items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-medium text-gray-900 dark:text-white">{h.name}</div>
+              <div className="text-[12px] text-gray-500 dark:text-gray-400">{h.hint}</div>
+            </div>
+            <Toggle on={herald[h.id] !== false} onChange={on => save({ herald: { [h.id]: on } })} label={h.name} />
+          </li>
+        ))}
+      </ul>
+      <p className="text-[12px] text-gray-400">Hold OK on the clock face to keep Herald quiet for an hour. Hold it again to end it.</p>
+    </Panel>
+  );
+}
+
 export function LightsTab({ settings, save, night, toolsSupported, fw225 }: { settings: LumoSettings; save: (u: LumoSettingsUpdate) => void; night: boolean; toolsSupported: boolean; fw225: boolean }) {
   const n = settings.night;
   return (
@@ -144,6 +171,8 @@ export function LightsTab({ settings, save, night, toolsSupported, fw225 }: { se
       </Panel>
 
       {settings.lights.scenes && <ScenesPanel scenes={settings.lights.scenes} save={save} supported={fw225} />}
+
+      {settings.herald && <HeraldPanel herald={settings.herald} save={save} />}
 
       <Panel icon={<Vibrate size={16} className="text-rose-500" />} title="Haptics" note={toolsSupported ? undefined : 'The switches need firmware 2.8'}>
         <div className="space-y-2">

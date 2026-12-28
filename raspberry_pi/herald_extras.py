@@ -66,6 +66,13 @@ def _name(call_me: str) -> str:
 
 _RECAP_OPEN = ["While you were out{name},", "In your absence{name},", "Since you left{name},"]
 _CALL_OPEN = ["While you were on the call{name},", "During your call{name},"]
+_FOCUS_OPEN = ["While you were focusing{name},", "During your focus session{name},"]
+_FOCUS_DONE = ["That's your focus session done{name}.", "Your session is complete{name}. Nicely done.", "Time, and well spent{name}."]
+
+
+def focus_done_line(call_me: str = "", idx: int = 0) -> str:
+    """A focus session ran to its end. Pure."""
+    return _FOCUS_DONE[idx % len(_FOCUS_DONE)].format(name=_name(call_me))
 
 
 def _join_body(opener: str, body: List[str]) -> str:
@@ -85,15 +92,16 @@ def recap_line(messages: List[str], emails: List[str], calls: List[str], reminde
     return _join_body(opener, body)
 
 
-def replay_line(held: List[dict], call_me: str = "", idx: int = 0) -> str:
-    """One line for everything held during a call. Each held entry is {kind, who, title}. Pure."""
+def replay_line(held: List[dict], call_me: str = "", idx: int = 0, focus: bool = False) -> str:
+    """One line for everything held during a call (or, with `focus`, a focus session). Each held entry is {kind, who, title}. Pure."""
     messages = [h["who"] for h in held if h.get("kind") in ("whatsapp", "message", "reel", "video", "location", "link") and is_named(h.get("who", ""))]
     emails = [h["who"] for h in held if h.get("kind") == "email" and is_named(h.get("who", ""))]
     reminders = [h.get("title", "") for h in held if h.get("kind") == "reminder"]
     body = _sentences(messages, emails, [], reminders, "came up")
     if not body:
         return ""
-    opener = _CALL_OPEN[idx % len(_CALL_OPEN)].format(name=_name(call_me))
+    opens = _FOCUS_OPEN if focus else _CALL_OPEN
+    opener = opens[idx % len(opens)].format(name=_name(call_me))
     return _join_body(opener, body)
 
 
