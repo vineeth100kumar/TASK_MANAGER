@@ -146,6 +146,11 @@ export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSu
               );
             })}
           </ul>
+          {settings.music && (
+            <Row title="Show music when it plays" hint="When Spotify plays on Sage. Back to the clock when it stops">
+              <Toggle on={settings.music.auto} onChange={auto => save({ music: { auto } })} label="Show music when it plays" />
+            </Row>
+          )}
           <Row title="Home screen" hint="Where LUMO starts">
             <Select className={selectCls} value={settings.homeScreen} onChange={v => save({ homeScreen: v })}>
               {SCREENS.filter(s => settings.screens.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}

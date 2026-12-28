@@ -2371,8 +2371,13 @@ posts.on_post_due = speaker.speaker.on_post_due
 from desk import desk as desk_wake  # noqa: E402
 desk_wake.on_wake = speaker.speaker.on_wake
 desk_wake.on_ring = speaker.speaker.on_alarm_ring
+desk_wake.on_focus = speaker.speaker.on_focus   # Herald waits out a focus session
+desk_wake.on_spotify = spotify.connect.control   # LUMO's song buttons
+desk_wake.on_quiet = speaker.speaker.toggle_quiet
 from desk import run as desk_hooks  # noqa: E402
 speaker.speaker.on_voice = desk_hooks.voice     # Sage's words on the clock while it speaks
+speaker.speaker.on_moment = desk_hooks.moment   # night look, and no phone cards on a call or asleep
+speaker.speaker.on_briefed = desk_hooks.briefed
 
 
 # Herald's recap and the clock's Missed screen both want what the phone got while you were out.

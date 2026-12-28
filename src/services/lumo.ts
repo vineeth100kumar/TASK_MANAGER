@@ -148,6 +148,9 @@ export interface LumoScenes { press: boolean; next: boolean; rain: boolean; miss
 // Focus sessions (firmware 2.25): work, a short break, and how many in a set.
 export interface LumoFocus { minutes: number; breakMinutes: number; sessions: number }
 
+// LUMO, Sage and Herald acting together (desk/together.py), each switched by itself.
+export interface LumoHerald { sleep: boolean; hold: boolean; focus: boolean; brief: boolean }
+
 // What the buttons can do on the Today screen (firmware 2.25), by the Pi's names.
 export const TASK_ACTION_LABELS: Record<string, string> = {
   task_prev: 'Previous task', task_next: 'Next task', task_done: 'Tick task', focus_start: 'Start focus',
@@ -162,9 +165,11 @@ export interface LumoSettings {
   clock: { style: string; hour24: boolean; seconds: boolean; secondZone: string };
   alarm: { snoozeMinutes: number; ringMinutes: number; tone: AlarmTone; volume: number; sunriseMinutes?: number };
   lights: { mode: string; brightness: number; scenes?: LumoScenes };   // brightness 0-100 (0-255 on an older Pi)
+  music?: { auto: boolean };   // turn to Now playing while Spotify plays on Sage; an older Pi doesn't send it
   world: { zones: string[] };
   night: { enabled: boolean; start: string; end: string; face: string; lightsMode: string; brightness: number; screenBrightness?: number };
   focus?: LumoFocus;
+  herald?: LumoHerald;   // with Herald; an older Pi doesn't send it
   haptics: { strength: number; buttons: boolean; notifications: boolean };
   // What the case window hides on each side (px, firmware 2.15+), the Even Frame and its island.
   screen: { left: number; right: number; top: number; bottom: number; frame: boolean; island: boolean; brightness: number };

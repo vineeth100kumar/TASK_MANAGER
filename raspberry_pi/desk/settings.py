@@ -40,6 +40,7 @@ ACTIONS = (
     "stopwatch_toggle", "stopwatch_lap", "stopwatch_reset",
     # The Tasks screen and focus sessions (firmware 2.25+).
     "task_prev", "task_next", "task_done", "focus_start", "focus_toggle",
+    "herald_quiet",   # Herald keeps quiet for an hour, or speaks again
 ) + tuple(f"screen:{s}" for s in SCREENS)
 # The first three are LUMO's classic styles; the rest are the smooth faces
 # added in firmware 2.1, and the depth face (a photo, see depth.py) in 2.9.
@@ -70,6 +71,14 @@ DEFAULTS: Dict[str, Any] = {
     # sum up what you missed and show what Sage is saying.
     "lights": {"mode": "AUTO", "brightness": 100,
                "scenes": {"press": True, "next": True, "rain": True, "missed": True, "voice": True}},
+    # auto: turn to the now-playing screen while Spotify plays on the Pi,
+    # and to the clock when it stops.
+    "music": {"auto": True},
+    # Acting with Sage and Herald (together.py). sleep: the night look while
+    # Day Sense says asleep. hold: no phone cards while asleep or on a call.
+    # focus: tell Herald about focus sessions, and hold cards in them too.
+    # brief: the Today list after the full briefing.
+    "herald": {"sleep": True, "hold": True, "focus": True, "brief": True},
     # Up to three places for the World screen, as time zone names.
     "world": {"zones": []},
     # Between start and end the ring dims, the clock shows `face` ("" keeps
@@ -100,6 +109,7 @@ DEFAULTS: Dict[str, Any] = {
         "locked": False,
         "map": {
             "default": {"UP": "prev_screen", "DOWN": "next_screen", "LEFT": "none", "OK": "none", "RIGHT": "none", "HOLD_OK": "none"},
+            "CLOCK": {"HOLD_OK": "herald_quiet"},
             "TASKS": {"LEFT": "task_prev", "RIGHT": "task_next", "OK": "task_done", "HOLD_OK": "focus_start"},
             "SPOTIFY": {"LEFT": "media_previous", "OK": "media_toggle", "RIGHT": "media_next"},
             "TIMER": {"LEFT": "timer_cancel", "OK": "timer_toggle", "RIGHT": "timer_add_minute"},
@@ -213,6 +223,17 @@ def merge(current: dict, update: dict) -> dict:
         for name, low, high in (("minutes", 5, 90), ("breakMinutes", 1, 30), ("sessions", 1, 8)):
             if name in focus:
                 out["focus"][name] = _int(focus[name], f"focus.{name}", low, high)
+
+    if "music" in update:
+        music = _section(update["music"], "music")
+        if "auto" in music:
+            out["music"]["auto"] = _bool(music["auto"], "music.auto")
+
+    if "herald" in update:
+        herald = _section(update["herald"], "herald")
+        for name in ("sleep", "hold", "focus", "brief"):
+            if name in herald:
+                out["herald"][name] = _bool(herald[name], f"herald.{name}")
 
     if "world" in update:
         world = _section(update["world"], "world")

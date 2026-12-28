@@ -1304,6 +1304,9 @@ Emit = Callable[[dict], Awaitable[None]]
 class Speaker:
     # Set by db_server: async fn(text) as a line starts playing, "" when it stops.
     on_voice: Optional[Callable[[str], Awaitable[None]]] = None
+    # Also set by db_server, for the clock: async fn(asleep, call) when either changes, and async fn() after a full briefing.
+    on_moment: Optional[Callable[[bool, bool], Awaitable[None]]] = None
+    on_briefed: Optional[Callable[[], Awaitable[None]]] = None
 
     def __init__(self) -> None:
         self.loop: Optional[asyncio.AbstractEventLoop] = None
@@ -1365,6 +1368,8 @@ class Speaker:
         self._call_uids: set = set()
         self._call_until = 0.0                  # an answered call holds lines at most this long
         self._held: List[dict] = []             # lines held during the call: {kind, who, title}
+        self._focus_until = 0.0                 # a focus session on the clock holds lines until then
+        self._moment_sent = (False, False)      # the last (asleep, call) the clock was told
         self._wind_idx = 0
         self._heads_up_at = 0.0
         self.now: Callable[[], datetime.datetime] = datetime.datetime.now
@@ -1706,6 +1711,8 @@ class Speaker:
             self._note(kind, "spoke" if played else "silent", "" if played else "the sound didn't play")
             if played and kind == "greeting":
                 await asyncio.to_thread(_store_greet_time, time.time())
+            if played and kind in ("greeting", "wake"):    # the full briefing, at home or on waking
+                self._tell(self.on_briefed)
         finally:
             if not cache or wav != str(cache):    # a cached line stays for the rest of the day
                 try:
@@ -1721,6 +1728,27 @@ class Speaker:
                 await self.on_voice(text)
             except Exception as e:
                 log.info("Voice hook failed: %s", e)
+
+    def _tell(self, hook: Optional[Callable[..., Awaitable[None]]], *args: Any) -> None:
+        """Run a clock hook without waiting for it (on the loop). Never gets in the way."""
+        if hook is None:
+            return
+
+        async def run() -> None:
+            try:
+                await hook(*args)
+            except Exception as e:
+                log.info("Clock hook failed: %s", e)
+        asyncio.ensure_future(run())
+
+    def _moment(self, settings: Optional[dict] = None) -> None:
+        """Tell the clock when you fall asleep or wake, and when a call hold starts or ends (on the loop)."""
+        settings = settings or get_settings()
+        asleep = self._quiet_mode == "sleep" or bool(settings.get("daySense", True) and day_sense.view()["state"] == "asleep")
+        call = bool(settings.get("callEtiquette", True)) and time.time() < self._call_until
+        if (asleep, call) != self._moment_sent:
+            self._moment_sent = (asleep, call)
+            self._tell(self.on_moment, asleep, call)
 
     async def _render(self, text: str, settings: dict, chime: str, cache: Optional[Path] = None) -> Optional[str]:
         if cache and cache_ok(cache):
@@ -2053,6 +2081,7 @@ class Speaker:
         def apply() -> None:
             self._call_until = time.time() + max(1, min(120, minutes)) * 60
             day_sense.call(self._call_until)
+            self._moment()
         if self.loop:
             self.loop.call_soon_threadsafe(apply)
 
@@ -2077,6 +2106,7 @@ class Speaker:
             herald_quiet.set_off(now, "asked")
             say = "Back to normal."
         self._note(f"keep quiet: {mode}", "set")
+        self._day_at = 0.0                                # Day Sense looks again at the next tick
         self._quiet_changed()
         return say
 
@@ -2089,6 +2119,13 @@ class Speaker:
         until = herald_quiet.resolve_until(cmd["until"], bool(cmd.get("loose")), self.now()) if cmd.get("until") else None
         return self.apply_quiet("quiet", cmd.get("minutes"), until)
 
+    def toggle_quiet(self) -> bool:
+        """OK held on the clock (any thread): keep quiet for an hour, or end a quiet or sleep. True when Herald is now quiet."""
+        day_sense.activity()
+        quiet = not herald_quiet.silent(herald_quiet.load())
+        self.apply_quiet("quiet" if quiet else "off", 60 if quiet else None)
+        return quiet
+
     def answer_quiet(self, yes: bool) -> None:
         """The silent push's answer: yes keeps quiet another hour, no ends it."""
         herald_quiet.change(herald_quiet.answer, self.now().timestamp(), yes)
@@ -2097,6 +2134,7 @@ class Speaker:
     def on_alarm_ring(self) -> None:
         """desk calls this as a LUMO alarm starts ringing: the night is over."""
         day_sense.activity()
+        self._day_at = 0.0
         try:
             herald_quiet.change(herald_quiet.on_ring, self.now().timestamp())
         except Exception as e:
@@ -2703,15 +2741,32 @@ class Speaker:
     # --- Call etiquette ---
 
     def holding(self) -> bool:
-        """True while a call is on and Herald keeps its own lines back."""
+        """True while a call or a focus session is on and Herald keeps its own lines back."""
         if not get_settings().get("callEtiquette", True):
             return False
-        return bool(self._call_uids) or time.time() < self._call_until
+        return bool(self._call_uids) or time.time() < max(self._call_until, self._focus_until)
+
+    def on_focus(self, until: float, finished: bool) -> None:
+        """desk calls this (on the loop) when a focus session starts, moves or ends (until 0.0): what waited comes as one line."""
+        self._focus_until = until
+        if until or self.holding():               # still focusing, or a call is on: call_over gives what waited
+            return
+        held, self._held = self._held, []
+        if not (self.phone and self.phone.available and self.phone.home):
+            return
+        call_me = get_settings().get("callMe", "")
+        done = herald_extras.focus_done_line(call_me, self._wind_idx) if finished else ""
+        line = " ".join(x for x in (done, herald_extras.replay_line(held, "" if done else call_me, self._wind_idx, focus=True)) if x)
+        self._wind_idx += 1
+        self._note("focus over", "replay" if line else "nothing held")
+        if line:
+            self.say_soon(line, "replay")
 
     def _hold(self, job: dict) -> None:
         meta = job.get("meta") or {}
         kind = meta.get("kind") or job["kind"]
-        self._note(job["kind"], "held", "you're on a call")
+        on_call = self._call_uids or time.time() < self._call_until
+        self._note(job["kind"], "held", "you're on a call" if on_call else "you're focusing")
         if kind == "reaction":
             kind = "message"
         if kind in ("whatsapp", "message", "email", "reminder"):
@@ -2732,6 +2787,7 @@ class Speaker:
             elif event == "missed":
                 self._call_uids.discard(uid)
                 asyncio.ensure_future(self.call_over("missed"))
+            self._moment()
         self.loop.call_soon_threadsafe(apply)
 
     async def call_over(self, why: str = "asked") -> None:
@@ -2739,9 +2795,10 @@ class Speaker:
         was = bool(self._call_uids) or self._call_until > 0
         day_sense.call(0.0)
         self._call_uids, self._call_until = set(), 0.0
-        held, self._held = self._held, []
-        if not was:
+        self._moment()
+        if not was or self.holding():             # a focus session still runs: what waited comes when it ends
             return
+        held, self._held = self._held, []
         settings = get_settings()
         line = herald_extras.replay_line(held, settings.get("callMe", ""), self._wind_idx)
         self._wind_idx += 1
@@ -2963,7 +3020,9 @@ class Speaker:
                 if time.time() - self._day_at >= 60:      # keep Day Sense current, so sleep and wake are learned at the right time
                     self._day_at = time.time()
                     await asyncio.to_thread(self.day_view)
-                if has_output(get_settings()):
+                settings = get_settings()
+                self._moment(settings)                    # sleep, wake, and a call hold that timed out
+                if has_output(settings):
                     await self.tick()
                     if self._call_until and time.time() >= self._call_until:
                         await self.call_over("time")

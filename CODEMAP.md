@@ -178,12 +178,13 @@ Radar, Data and Migration, Server and Reset).
 | --- | --- |
 | `run.py` | Starts the clock from `db_server.py` startup |
 | `link.py` | Clock websocket :8765, pairing, `cmd` out and `evt` in |
-| `desk.py`, `controller.py` | What the clock shows and what buttons do |
+| `desk.py`, `controller.py` | What the clock shows and what buttons do; `Desk.music_tick` turns LUMO to Now playing while Spotify plays on the Pi (`SPOTIFY_STATE`) and to the clock 10 s after it stops (setting `music.auto`, tests: `test_desk_music.py`) |
 | `settings.py`, `alarm_store.py`, `alarms.py`, `tools.py` | Clock settings, alarms, timer and stopwatch |
 | `song.py`, `art.py`, `ambient.py`, `today.py` | Now playing, album art, weather and vitals, Tasks screen |
 | `depth.py`, `gallery.py` | Depth clock face; away gallery and photo frame |
 | `scenes.py`, `complete.py`, `missed.py` | Firmware 2.25: ticking tasks, focus, next event, rain, away, voice, sunrise; finishing a repeating item from the clock; what you missed while out (tests: `test_desk_scenes.py`) |
 | `ota.py` | Firmware updates over Wi-Fi |
+| `together.py` | LUMO with Sage and Herald: night look when asleep, phone cards held, quiet focus, Today after the briefing, hold OK for quiet (setting `herald`; tests `test_desk_together.py`); voice side `Speaker.on_moment`, `on_briefed`, `on_focus`, `toggle_quiet` (tests `test_herald_together.py`) |
 
 Clock protocol: the clock sends `evt` HELLO, READY, STATUS, BTN, TRIAL, OFFLINE,
 DEPTH_NEED. The Pi sends `cmd` such as CLOCK, SCREEN, SHOW_TASKS, ALARMS,
