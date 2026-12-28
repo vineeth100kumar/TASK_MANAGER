@@ -37,6 +37,7 @@ FRESH_SECONDS = 180          # finished longer ago than this is old news (a sync
 BURST = 3                    # more than this finished at once is a bulk sync
 MISSED_WAIT = 30             # seconds home for the phone to hand over what arrived while out
 MISSED_KEEP = 30 * 60
+MISSED_READ_SECONDS = 30     # the missed list has the screen this long before music may take it
 RAIN_SHOWS = 30              # seconds the rain screen stays up
 SUBTITLE_LEN = 110
 WET = ("rain", "storm", "snow")
@@ -70,6 +71,7 @@ class Scenes:
         self.missed_expires = 0.0
         self.missed_due = False                 # to be shown once it can be
         self.seen_live: deque = deque(maxlen=200)   # fingerprints of notifications that came while home
+        self.missed_shown_at = 0.0
         self.back_screen = ""                   # where MISSED or RAIN was opened from
         self.sent_away = False
         self.speaking = False
@@ -413,6 +415,7 @@ class Scenes:
         if self.missed_due and self.mono() >= self.missed_until and not self.busy():
             self.missed_due = False
             await self.link.send({"cmd": "MISSED", "list": missed.summary(self.missed)})
+            self.missed_shown_at = self.mono()
             await self.show_info("MISSED")
 
     # --- Away, voice, sunrise ---

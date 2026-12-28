@@ -70,6 +70,9 @@ DEFAULTS: Dict[str, Any] = {
     # sum up what you missed and show what Sage is saying.
     "lights": {"mode": "AUTO", "brightness": 100,
                "scenes": {"press": True, "next": True, "rain": True, "missed": True, "voice": True}},
+    # auto: turn to the now-playing screen while the phone plays music, and
+    # back when it stops.
+    "music": {"auto": True},
     # Up to three places for the World screen, as time zone names.
     "world": {"zones": []},
     # Between start and end the ring dims, the clock shows `face` ("" keeps
@@ -213,6 +216,11 @@ def merge(current: dict, update: dict) -> dict:
         for name, low, high in (("minutes", 5, 90), ("breakMinutes", 1, 30), ("sessions", 1, 8)):
             if name in focus:
                 out["focus"][name] = _int(focus[name], f"focus.{name}", low, high)
+
+    if "music" in update:
+        music = _section(update["music"], "music")
+        if "auto" in music:
+            out["music"]["auto"] = _bool(music["auto"], "music.auto")
 
     if "world" in update:
         world = _section(update["world"], "world")

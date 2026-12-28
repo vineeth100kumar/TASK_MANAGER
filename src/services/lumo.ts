@@ -162,6 +162,7 @@ export interface LumoSettings {
   clock: { style: string; hour24: boolean; seconds: boolean; secondZone: string };
   alarm: { snoozeMinutes: number; ringMinutes: number; tone: AlarmTone; volume: number; sunriseMinutes?: number };
   lights: { mode: string; brightness: number; scenes?: LumoScenes };   // brightness 0-100 (0-255 on an older Pi)
+  music?: { auto: boolean };   // turn to Now playing while music plays; an older Pi doesn't send it
   world: { zones: string[] };
   night: { enabled: boolean; start: string; end: string; face: string; lightsMode: string; brightness: number; screenBrightness?: number };
   focus?: LumoFocus;

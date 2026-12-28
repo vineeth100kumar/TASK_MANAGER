@@ -12,7 +12,8 @@ The clock only draws and reports button presses; this decides what it shows:
   and Snooze under LEFT, OK and RIGHT. Away from home they go
   to the phone as before (Sage's notifier asks clock_reminder first).
 - The phone's notifications appear as cards, and what it's playing shows on
-  the now-playing screen with its cover, where LEFT, OK and RIGHT are
+  the now-playing screen with its cover (LUMO turns to it by itself while
+  music plays, unless that's switched off), where LEFT, OK and RIGHT are
   previous, play/pause and next. Each song is looked up once (song.py): its
   genre, tempo and a few facts (SONG_INFO), and its lyrics, sent a line at
   a time as the song reaches them (LYRIC).
@@ -49,7 +50,7 @@ import notifier
 from desk import ambient, art, depth, gallery as desk_gallery, settings as desk_settings, song, today
 from desk.alarms import TONE_CYCLE_MS, Alarms, is_alarm
 from desk.ota import ALARM_MARGIN_MINUTES, FirmwareUpdates
-from desk.scenes import INFO_SCREENS, SCENE_ACTIONS, Scenes
+from desk.scenes import INFO_SCREENS, MISSED_READ_SECONDS, SCENE_ACTIONS, Scenes
 from desk.tools import Stopwatch, Timer
 from desk.controller import DeskController, fit
 
@@ -70,6 +71,8 @@ REMINDER_SNOOZE_MINUTES = 60
 # How long a phone notification's card stays up, and an incoming call's.
 NOTE_CARD_SECONDS = 20
 CALL_CARD_SECONDS = 45
+MUSIC_SETTLE_SECONDS = 3     # playing this long before LUMO turns to the now-playing screen
+MUSIC_BACK_SECONDS = 60      # stopped this long before it goes back (a pause or a call is shorter)
 GALLERY_PEEK_SECONDS = 120   # a button press in photo frame mode shows the clock this long
 MEDIA_ACTIONS = {"media_previous": "previous", "media_toggle": "toggle", "media_next": "next"}
 NIGHT_EVERY = 20
@@ -154,6 +157,11 @@ class Desk(Scenes):
         self.lyric_lines: list = []
         self.lyric: str = ""
         self.track_started = 0.0
+        # Turning to the now-playing screen while music plays (music_tick).
+        self.music_since: Optional[float] = None     # when it started
+        self.music_stopped: Optional[float] = None   # when it stopped
+        self.music_turned = False                    # this listen already had its turn
+        self.music_back: Optional[str] = None        # the screen to go back to
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self._refresh_soon = False
         self._tasks: Set[asyncio.Task] = set()
@@ -442,6 +450,51 @@ class Desk(Scenes):
             if self.track == track:
                 await self.send_cover()
 
+    async def music_tick(self) -> None:
+        """Once a second: turn to the now-playing screen when music starts and
+        back when it has stopped. Once per listen, so stepping away with the
+        buttons sticks."""
+        if not self.link.connected:
+            return
+        media = self.phone.media or {}
+        wanted = self.settings["music"]["auto"] and not self.phone_away
+        screen = self.controller.screen
+        if self.music_back and screen != "SPOTIFY" and screen not in INFO_SCREENS:
+            self.music_back = None   # you stepped away
+        if wanted and media.get("playing") and media.get("title"):
+            self.music_stopped = None
+            if self.music_since is None:
+                self.music_since = self.mono()
+            if not self.music_turned and self.mono() - self.music_since >= MUSIC_SETTLE_SECONDS and not self.music_waits():
+                self.music_turned = True
+                if screen == "MISSED":
+                    await self.clear_missed()
+                    screen = self.back_screen
+                if screen != "SPOTIFY" or self.gallery.active:
+                    self.music_back = screen
+                    await self.controller.show_screen("SPOTIFY")
+            return
+        self.music_since = None
+        if not self.music_turned:
+            return
+        if self.music_stopped is None:
+            self.music_stopped = self.mono()
+        if wanted and self.mono() - self.music_stopped < MUSIC_BACK_SECONDS or self.busy() or screen in INFO_SCREENS:
+            return
+        back, self.music_back, self.music_turned, self.music_stopped = self.music_back, None, False, None
+        if back:
+            await self.controller.show_screen(back)
+            if self.gallery.active:
+                await self.gallery.show_current()
+
+    def music_waits(self) -> bool:
+        """Something on the screen that music shouldn't cover yet."""
+        screen = self.controller.screen
+        return (self.busy() or self.timer.state == "done" or screen == "RAIN"
+                or screen == "MISSED" and self.mono() - self.missed_shown_at < MISSED_READ_SECONDS
+                or screen == "TIMER" and self.timer.state == "running"
+                or screen == "STOPWATCH" and self.stopwatch.state == "running")
+
     async def learn_song(self, track: tuple, media: dict) -> None:
         """Look the song up (genre, tempo, facts, lyrics) and, while it's
         still playing, tell the clock and follow the lyrics."""
@@ -603,7 +656,7 @@ class Desk(Scenes):
                 and (remote or not self.settings["buttons"]["locked"]):
             await self.close_info()
             return True
-        if self.gallery.active and not self.phone_away:
+        if self.gallery.active and not self.phone_away and not self.music_back:
             # Photo frame mode: a press brings the clock back for a while.
             peeking = time.time() < self.gallery_peek_until
             self.gallery_peek_until = time.time() + GALLERY_PEEK_SECONDS
@@ -1061,7 +1114,7 @@ class Desk(Scenes):
         a peek at the clock (photo frame mode) holds it."""
         if not self.gallery.active or not self.link.connected:
             return
-        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until \
+        if self.controller.card or self.alarms.ringing or time.time() < self.gallery_peek_until or self.music_back \
                 or self.controller.screen in INFO_SCREENS:
             return
         await self.gallery.advance()
@@ -1079,6 +1132,7 @@ class Desk(Scenes):
             self.depth_minutes(),
             self._every(1, self.ring),
             self._every(1, self.tools_tick),
+            self._every(1, self.music_tick),
             self._every(1, self.scene_tick),
             self._every(NIGHT_EVERY, self.night_tick),
             self._every(WORLD_EVERY, self.send_tool_settings),

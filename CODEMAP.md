@@ -178,7 +178,7 @@ Radar, Data and Migration, Server and Reset).
 | --- | --- |
 | `run.py` | Starts the clock from `db_server.py` startup |
 | `link.py` | Clock websocket :8765, pairing, `cmd` out and `evt` in |
-| `desk.py`, `controller.py` | What the clock shows and what buttons do |
+| `desk.py`, `controller.py` | What the clock shows and what buttons do; `Desk.music_tick` turns LUMO to Now playing while music plays and back 60 s after it stops (setting `music.auto`, tests: `test_desk_music.py`) |
 | `settings.py`, `alarm_store.py`, `alarms.py`, `tools.py` | Clock settings, alarms, timer and stopwatch |
 | `song.py`, `art.py`, `ambient.py`, `today.py` | Now playing, album art, weather and vitals, Tasks screen |
 | `depth.py`, `gallery.py` | Depth clock face; away gallery and photo frame |
