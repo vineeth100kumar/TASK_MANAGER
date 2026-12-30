@@ -65,6 +65,7 @@ Script directly.
 | `components/views/lazyViews.tsx` | Lazy loading and prefetch of heavy views and modals |
 | `components/layout/` | `Sidebar.tsx` (nav, projects, areas, goals), `Header`, `MobileTabBar`, `RingingBanner`, `VoiceAssistant` |
 | `services/api.ts` | The domain store: every create/update/delete, then `persist()` |
+| `components/common/` | Shared UI, look here before writing a new control: `Popover`, `DatePicker`, `TimePicker`, `RepeatSelect`, `SnoozeMenu`, `FilterBar`, `Fold`, `ProgressRing`, `ProjectGroups`, `ContextTag`, `DoseChips`, `CompleteButton`, `ControlCenter`, `SageLoader`; `BootBoundary` and `CrashScreen` handle crashes |
 | `services/db.ts` | IndexedDB tables |
 | `services/syncEngine.ts` | Durable sync queue to the Pi (or Apps Script) |
 | `services/liveStream.ts`, `tabSync.ts` | Pi `/ws` stream; multi-tab leader election |
@@ -162,6 +163,7 @@ Radar, Data and Migration, Server and Reset).
 | `item_shape.py`, `placement.py` | Python copies of `items.ts` and `placement.ts` |
 | `item_actions.py`, `quick_add.py` | One-item changes; quick-add parser |
 | `chat_capture.py`, `canvas_thinker.py`, `voice_command.py`, `voice_assistant.py`, `voice_stt.py` | AI for Chat, Canvas, Siri and voice |
+| `voice_siri.py`, `voice_clock.py` | The Siri shortcut's front door (Talk's blocks first, then tasks); alarm and timer wording, a Python port of `parseVoice` in `voiceCommands.ts` (keep both in step) |
 | `radar.py`, `radar_research.py`, `markets.py`, `prices.py`, `sparks.py`, `industry.py` | Radar (most have their own `router`) |
 | `content_archive.py` | Every 7 days (rolling window saved in `sage_content_archive.json`, started from `db_server` next to `content_schedule.run()`): zips the OUTPUTS of posted posts/reels into `content_archives/sage-content_<start>_to_<end>.zip` (inner names `<date made>_<title-slug>_<Project-Name>`), verifies with `testzip()`, sets `archivedIn`, deletes the originals (keeps thumbs/poster/scripts), emails "compressed" with no link; `sage_health` `contentArchive`; tests `tests/test_zz_content_archive.py` |
 | `posted_cleanup.py` | When a post/reel is marked posted (`posts_posted`, `reels_posted`, `content_link`): keep the finished video/slides, delete working files + unshared stock footage; posts also lose uploaded + shared source pictures (`sage_post_pictures/<id>`, `images/` files listed in `post.pictures`, set from the engine's `PICTURE USED:` line); total freed in `sage_health` `reelMaker.postedCleanup`; tests `tests/test_zz_posted_cleanup.py` |
@@ -170,6 +172,9 @@ Radar, Data and Migration, Server and Reset).
 | `life_mode.py`, `phone_link.py`, `bluetooth_control.py`, `public_link.py` | Modes, iPhone BLE, Bluetooth, public URL |
 | `speaker.py`, `speak_worker.py`, `herald_extras.py`, `herald_journal.py`, `plan_watch.py`, `call_tasks.py` (missed call -> call-back task), `sender_rank.py` (who messages you, learned by counts), `room_music.py`, `spotify.py`, `audio_probe.py` | Herald, music, audio diagnostics |
 | `redact.py` | Blanks API keys and tokens in the log, event registry and diagnostics |
+| `event_registry.py` | Structured event stream (`events` SQLite table) behind the `/events` page and the `sage_registry` tool |
+| `notification_seen.py` | Fingerprints of phone notifications already seen, so a reconnect or restart does not repeat them |
+| `instagram_link.py` | After a post or reel is marked posted, finds it on Instagram and saves its link |
 | `system_health.py`, `logstore.py`, `diagnostics.py`, `uptime.py`, `lowprio.py` | Health report, capped log, blackout probe, "back up" emails, nice/ionice for heavy jobs; `uptime.py` says the spoken "back online" line at most once per `ANNOUNCE_GAP_SECONDS` (300; `lastBackOnlineAt` in `sage_uptime.json`, kept across restarts). Herald's arrival greeting (briefing or welcome) and back-online share one `HERALD_GAP_S` guard; the recap has its own |
 
 ### Desk clock `raspberry_pi/desk/`
@@ -295,7 +300,7 @@ needs adding there and in `db.ts`.
 | `deploy/setup_tunnel.sh`, `cloudflared/` | Cloudflare tunnel |
 | `deploy/set_access_password.sh`, `claude_access.sh` | Outside-access password; Claude token and MCP address |
 | `deploy/install_depth.sh`, `install_reels.sh`, `install_talk.sh` | Depth-face (optional), reel and local speech-to-text packages (`talk` is part of a full run and required for voice; `--only talk` re-runs it) |
-| `deploy/tune_pi_storage.sh`, `migrate_data_to_card.sh` | SD card data and storage tuning |
+| `deploy/tune_pi_storage.sh`, `migrate_data_to_card.sh`, `move_system_to_card.sh` | SD card data and storage tuning; the last moves the checkout, caches and swap off the USB drive |
 | `deploy/alsa/`, `update_server.py`, `update-screen.html` | Surround config; update page while the server swaps |
 
 ## If you want to change X, look at Y
