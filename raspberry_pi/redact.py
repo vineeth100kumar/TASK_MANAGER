@@ -9,6 +9,7 @@ _PATTERNS = [re.compile(p, re.I) for p in (
     r"(--(?:api-key|token|secret|password)[= ])[^\s\"']+",
     r"((?:api_?key|access_token|refresh_token|client_secret|token|password)=)[^\s&\"']+",
     r"(Bearer )[\w.~+/=-]{16,}",
+    r"(/mcp/)[^\s/?#\"']+",                          # the Claude token in the connector address
 )]
 
 

@@ -139,7 +139,7 @@ def request_begin() -> None:
 
 
 def request_end(path: str, ms: int, status: int) -> None:
-    live.end(path, ms, status)
+    live.end(redact(path), ms, status)
 
 
 # --- System readings (all best-effort, never raise) -------------------------

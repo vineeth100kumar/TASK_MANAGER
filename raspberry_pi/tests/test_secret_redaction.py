@@ -26,6 +26,15 @@ class RedactionTest(unittest.TestCase):
                 self.assertNotIn(secret, out, text)
         self.assertEqual(redact("task-list max_tokens=5 hasKey=True"), "task-list max_tokens=5 hasKey=True")
 
+    def test_claude_token_in_the_connector_address(self):
+        token = "0123456789abcdef" * 4
+        self.assertEqual(redact(f"POST /mcp/{token} -> 200 took 900ms"), "POST /mcp/[hidden] -> 200 took 900ms")
+        self.assertEqual(redact({"path": f"/mcp/{token}"}), {"path": "/mcp/[hidden]"})
+        self.assertEqual(redact("GET /api/health"), "GET /api/health")
+        with mock.patch.object(diagnostics, "live") as live:
+            diagnostics.request_end(f"/mcp/{token}", 900, 200)
+        self.assertNotIn(token, str(live.end.call_args))
+
     def test_process_command_line(self):
         with mock.patch.object(diagnostics, "_read", return_value=CMD.replace(" ", "\0")):
             self.assertNotIn("spak_", diagnostics._cmd(1))
