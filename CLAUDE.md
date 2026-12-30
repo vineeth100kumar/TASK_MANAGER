@@ -26,3 +26,4 @@
 - **Voice STT runs locally on the Pi, never a cloud service (never Groq).**
 - **Radar stays off.** Respect the Herald and notification privacy rules in CODEMAP.md.
 - **Local-only context** (paths, notes) is in `CLAUDE.local.md`, not committed.
+- **Models:** small changes Sonnet medium; bigger changes Opus medium/low (user is short on credits).
