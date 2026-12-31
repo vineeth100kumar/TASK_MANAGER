@@ -168,7 +168,7 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
             </h2>
             <div className="relative">
               <button onClick={() => setNewMenu(m => !m)} aria-expanded={newMenu} aria-haspopup="menu"
-                className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-transform active:scale-95 shadow-sm" title="New note or thought map">
+                className="tap p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-transform active:scale-95 shadow-sm" title="New note or thought map" aria-label="New note or thought map">
                 <Plus size={16} />
               </button>
               {newMenu && <button className="fixed inset-0 z-20 cursor-default" aria-label="Close menu" tabIndex={-1} onClick={() => setNewMenu(false)} />}
@@ -198,16 +198,16 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
           <div className="flex p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/[0.06]" role="tablist" aria-label="Show">
             {(['all', 'notes', 'maps'] as Kind[]).map(k => (
               <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
-                className={`flex-1 py-1.5 rounded-[10px] text-xs font-semibold ${kind === k ? 'bg-white dark:bg-[#2c2c2e] text-gray-900 dark:text-white shadow-sm' : 'text-gray-500'}`}>
+                className={`flex-1 py-1.5 max-md:py-2.5 rounded-[10px] text-xs font-semibold ${kind === k ? 'bg-white dark:bg-[#2c2c2e] text-gray-900 dark:text-white shadow-sm' : 'text-gray-500'}`}>
                 {k === 'all' ? 'All' : k === 'notes' ? 'Notes' : 'Maps'}
               </button>
             ))}
           </div>
 
-          <div className="flex items-center px-3 py-1.5 rounded-xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10">
+          <div className="flex items-center px-3 py-1.5 max-md:py-2 rounded-xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10">
             <Search size={14} className="text-gray-400 shrink-0" />
             <input type="text" placeholder="Search notes..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-transparent border-none focus:ring-0 text-xs ml-2 outline-none dark:text-white font-medium" />
+              className="w-full bg-transparent border-none focus:ring-0 text-xs max-md:text-[16px] ml-2 outline-none dark:text-white font-medium" />
           </div>
         </div>
 
@@ -217,7 +217,8 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
             const isSelected = note.id === selectedNoteId;
             return (
               <div key={note.id} onClick={() => { setSelectedNoteId(note.id); setIsEditorOpen(true); }}
-                className={`p-3.5 rounded-2xl cursor-pointer transition-all flex flex-col gap-1 group relative ${isSelected ? 'bg-white dark:bg-[#2c2c2e] shadow-sm border border-black/5 dark:border-white/5' : 'hover:bg-white/60 dark:hover:bg-white/5'}`}>
+                className={`p-3.5 rounded-2xl cursor-pointer transition-all flex flex-col gap-1 group relative ${isSelected ? 'bg-white dark:bg-[#2c2c2e] shadow-md ring-1 ring-blue-500/30' : 'hover:bg-white/60 dark:hover:bg-white/5'}`}>
+                {isSelected && <span className={`absolute left-0 inset-y-3.5 w-[3px] rounded-r-full ${isMap(note) ? 'bg-violet-500' : 'bg-blue-500'}`} aria-hidden />}
                 <div className="flex items-center justify-between">
                   <h4 className={`text-[14px] font-bold truncate pr-6 flex items-center gap-1.5 ${isSelected ? (isMap(note) ? 'text-violet-600 dark:text-violet-400' : 'text-blue-600 dark:text-blue-400') : 'text-gray-900 dark:text-white'}`}>
                     {isMap(note) && <Network size={14} className="shrink-0 text-violet-500" aria-label="Thought map" />}
@@ -225,7 +226,7 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
                     {note.kind === 'code' && <FileCode size={14} className="shrink-0 text-emerald-500" aria-label="Code" />}
                     <span className="truncate">{note.title || 'Untitled Note'}</span>
                   </h4>
-                  <button onClick={(e) => handleDeleteNote(note.id, e)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-opacity p-1" title="Delete note">
+                  <button onClick={(e) => handleDeleteNote(note.id, e)} className="opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-opacity p-1 focus-visible:opacity-100" title="Delete note" aria-label="Delete note">
                     <Trash2 size={13} />
                   </button>
                 </div>
@@ -239,10 +240,10 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
                     <StatusBar thoughts={mine} className="mt-1" />
                   </>;
                 })() : (
-                <p className="text-xs text-gray-500 dark:text-gray-400 truncate line-clamp-1">
+                <p className="text-[13px] leading-snug text-gray-500 dark:text-gray-400 truncate line-clamp-1">
                   {note.content ? note.content.replace(/[\n\r]+/g, ' ') : 'Empty note...'}
                 </p>)}
-                <div className="text-[10px] font-semibold text-gray-400 mt-1">
+                <div className="text-[11px] font-medium text-gray-400 mt-1.5">
                   {formatDisplayDate(note.updatedAt || note.createdAt)}
                 </div>
               </div>
@@ -250,7 +251,8 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
           })}
 
           {filteredNotes.length === 0 && (
-            <div className="p-8 text-center text-gray-400 text-xs font-medium">
+            <div className="px-6 py-10 text-center text-gray-400 text-xs font-medium">
+              <div className="float-soft mx-auto mb-3 w-11 h-11 rounded-full bg-black/[0.04] dark:bg-white/[0.06] grid place-items-center"><FileText size={20} /></div>
               {kind === 'maps' ? <>No thought maps yet. Click <kbd>+</kbd> and pick Thought map.</> : <>No notes found. Click <kbd>+</kbd> to create one.</>}
             </div>
           )}
@@ -262,7 +264,7 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
         {selectedNoteId ? (
           <>
             <div className={`${selectedNote && isMap(selectedNote) ? 'p-3 md:p-4' : 'p-4 md:p-8 pb-3 md:pb-4'} border-b border-gray-100 dark:border-white/5 flex items-center gap-2`}>
-              <button onClick={() => setIsEditorOpen(false)} className="md:hidden -ml-1 p-1.5 rounded-lg text-gray-500 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Back to notes">
+              <button onClick={() => setIsEditorOpen(false)} className="tap md:hidden -ml-1 p-1.5 rounded-lg text-gray-500 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Back to notes">
                 <ChevronLeft size={20} />
               </button>
               <input ref={titleInput} type="text" value={activeTitle} onChange={e => handleTitleChange(e.target.value)} placeholder="Note Title"
@@ -280,7 +282,7 @@ export function NotesView({ lifeContext, openNoteId }: NotesViewProps) {
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8">
-            <FileText size={48} className="mb-4 opacity-30 text-blue-500" />
+            <div className="float-soft mb-4 w-16 h-16 rounded-full bg-blue-50 dark:bg-blue-500/10 grid place-items-center text-blue-500"><FileText size={28} /></div>
             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1">No Note Selected</h3>
             <p className="text-sm text-gray-500 mb-4">Choose a note from the left or create a fresh one.</p>
             <button onClick={() => handleCreateNote(false)} className="px-5 py-2 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-md">

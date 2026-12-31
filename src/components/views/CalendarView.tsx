@@ -80,9 +80,9 @@ export function CalendarView({ tasks, content = [], onSelect }: CalendarViewProp
           {currentMonth.toLocaleString('en-US', { month: 'long' })} <span className="text-gray-400 dark:text-gray-500 font-medium">{currentMonth.getFullYear()}</span>
         </h2>
         <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-gray-100/80 dark:bg-white/5 ring-1 ring-inset ring-black/[0.04] dark:ring-white/5">
-          <button onClick={() => shiftMonth(-1)} className="p-1.5 rounded-[9px] text-gray-500 hover:text-gray-900 hover:bg-white dark:hover:bg-white/10 dark:hover:text-white transition-colors" aria-label="Previous month"><ChevronLeft size={18} /></button>
-          <button onClick={() => { setCurrentMonth(new Date()); setSelectedDay(today); }} className="px-3 py-1 text-[13px] font-semibold text-gray-700 dark:text-gray-200 rounded-[9px] hover:bg-white dark:hover:bg-white/10 transition-colors">Today</button>
-          <button onClick={() => shiftMonth(1)} className="p-1.5 rounded-[9px] text-gray-500 hover:text-gray-900 hover:bg-white dark:hover:bg-white/10 dark:hover:text-white transition-colors" aria-label="Next month"><ChevronRight size={18} /></button>
+          <button onClick={() => shiftMonth(-1)} className="p-1.5 max-md:p-2.5 rounded-[9px] text-gray-500 hover:text-gray-900 hover:bg-white dark:hover:bg-white/10 dark:hover:text-white transition-colors" aria-label="Previous month"><ChevronLeft size={18} /></button>
+          <button onClick={() => { setCurrentMonth(new Date()); setSelectedDay(today); }} className="px-3 py-1 max-md:py-2 text-[13px] font-semibold text-gray-700 dark:text-gray-200 rounded-[9px] hover:bg-white dark:hover:bg-white/10 transition-colors">Today</button>
+          <button onClick={() => shiftMonth(1)} className="p-1.5 max-md:p-2.5 rounded-[9px] text-gray-500 hover:text-gray-900 hover:bg-white dark:hover:bg-white/10 dark:hover:text-white transition-colors" aria-label="Next month"><ChevronRight size={18} /></button>
         </div>
       </div>
 
@@ -96,7 +96,7 @@ export function CalendarView({ tasks, content = [], onSelect }: CalendarViewProp
         </div>
 
         <div className="md:flex-1 md:overflow-y-auto custom-scrollbar">
-          <div key={cells[7]?.dateStr} className="cal-wave grid grid-cols-7 md:auto-rows-fr md:h-full md:min-h-[500px]">
+          <div key={cells[7]?.dateStr} className="cal-wave grid grid-cols-7 md:h-full md:min-h-[500px]">
             {cells.map((cell, i) => {
               const items = dates.get(cell.dateStr) || [];
               const hols = holidays.get(cell.dateStr) || [];
@@ -106,7 +106,7 @@ export function CalendarView({ tasks, content = [], onSelect }: CalendarViewProp
               return (
                 <div key={cell.dateStr} onClick={() => setSelectedDay(cell.dateStr)} style={{ ['--i' as any]: (i % 7) + Math.floor(i / 7) }}
                   className={`relative min-h-[3.25rem] md:min-h-[104px] p-1 md:p-2 border-b border-r border-gray-100 dark:border-white/5 ${(i + 1) % 7 === 0 ? 'border-r-0' : ''} ${i >= cells.length - 7 ? 'border-b-0' : ''}
-                    ${offDay ? 'bg-rose-50/50 dark:bg-rose-500/[0.04]' : cell.weekend ? 'bg-gray-50/60 dark:bg-white/[0.015]' : ''} ${isSel ? 'max-md:bg-blue-50/70 dark:max-md:bg-blue-500/10' : ''}`}>
+                    ${offDay ? 'bg-rose-50/50 dark:bg-rose-500/[0.04]' : cell.weekend ? 'bg-gray-50/60 dark:bg-white/[0.015]' : ''} ${isSel ? 'max-md:bg-blue-50/70 dark:max-md:bg-blue-500/10' : ''} ${isToday ? 'md:!bg-blue-50/70 dark:md:!bg-blue-500/10 md:ring-1 md:ring-inset md:ring-blue-500/30' : ''}`}>
                   <div className={`text-[12px] font-semibold mb-1 w-6 h-6 mx-auto md:mx-0 flex items-center justify-center rounded-full tabular-nums
                     ${isToday ? 'today-pulse bg-blue-600 text-white shadow-sm shadow-blue-600/30' : cell.isCurrentMonth ? 'text-gray-700 dark:text-gray-300' : 'text-gray-300 dark:text-gray-600'}`}>
                     {cell.day}
@@ -163,7 +163,7 @@ export function CalendarView({ tasks, content = [], onSelect }: CalendarViewProp
           <button key={task.id} type="button" onClick={() => pick(task)}
             className="w-full surface-item is-interactive rounded-2xl px-4 py-3 flex items-center gap-3 text-left">
             <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor(task)}`} />
-            <span className={`flex-1 min-w-0 truncate text-[14px] font-semibold ${task.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>{task.title}</span>
+            <span className={`flex-1 min-w-0 line-clamp-2 leading-snug text-[14px] font-semibold ${task.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>{task.title}</span>
             {timeOf(task) && <span className="text-[12px] font-medium text-gray-400 tabular-nums">{formatTime(timeOf(task))}</span>}
           </button>
         ))}

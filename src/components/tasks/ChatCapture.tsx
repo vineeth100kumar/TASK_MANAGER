@@ -560,10 +560,10 @@ export function ChatCapture({ lifeContext, projects, areas, onChanged, onOpenFor
         <div className="flex items-end gap-2 rounded-2xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/[0.03] pl-3.5 pr-1.5 py-1.5 focus-within:ring-2 focus-within:ring-blue-500/40">
           <textarea ref={inputRef} rows={1} value={input} onChange={e => setInput(e.target.value)} onKeyDown={onKey}
             aria-label="Tell Sage what to add" placeholder="Tell Sage what's on your mind…"
-            className="flex-1 resize-none bg-transparent outline-none text-[14px] py-2 max-h-32 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+            className="flex-1 resize-none bg-transparent outline-none text-[14px] max-md:text-[16px] py-2 max-h-32 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
             style={{ fieldSizing: 'content' } as any} />
           <button type="button" onClick={send} disabled={!input.trim() || busy} aria-label="Send"
-            className="h-9 w-9 shrink-0 rounded-xl bg-blue-600 text-white grid place-items-center disabled:opacity-40 active:scale-95 transition">
+            className="h-9 w-9 max-md:h-10 max-md:w-10 shrink-0 rounded-xl bg-blue-600 text-white grid place-items-center disabled:opacity-40 active:scale-95 transition">
             {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={17} />}
           </button>
         </div>
@@ -695,7 +695,7 @@ function CardView({ card: c, projects, areas, locked, onChange }: {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
           <button type="button" disabled={locked} onClick={() => onChange({ kind: nextKind })} title={`Make it a ${nextKind}`}
-            className="text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-blue-600 shrink-0">{c.kind}</button>
+            className="text-[11px] font-bold uppercase tracking-wider text-gray-400 hover:text-blue-600 shrink-0">{c.kind}</button>
           {editing ? (
             <input autoFocus defaultValue={c.title} onBlur={e => { onChange({ title: e.target.value.trim() || c.title }); setEditing(false); }}
               onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(false); }}
@@ -759,7 +759,7 @@ function CardView({ card: c, projects, areas, locked, onChange }: {
             <span className="ml-auto flex rounded-lg bg-white/60 dark:bg-black/20 p-0.5 gap-0.5 shrink-0">
               {[{ v: true, l: c.match.isInbox ? 'Schedule it' : 'Update it' }, { v: false, l: 'New item' }].map(o => (
                 <button key={o.l} type="button" disabled={locked} onClick={() => onChange({ useMatch: o.v })}
-                  className={`px-2 py-0.5 rounded-md text-[10.5px] whitespace-nowrap ${c.useMatch === o.v ? 'bg-white dark:bg-[#3a3a3c] text-gray-900 dark:text-white shadow-sm' : ''}`}>{o.l}</button>
+                  className={`px-2 py-0.5 rounded-md text-[11px] whitespace-nowrap ${c.useMatch === o.v ? 'bg-white dark:bg-[#3a3a3c] text-gray-900 dark:text-white shadow-sm' : ''}`}>{o.l}</button>
               ))}
             </span>
           </div>
@@ -773,7 +773,7 @@ function CardView({ card: c, projects, areas, locked, onChange }: {
         )}
         {c.kind === 'habit' && <p className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">Saves as a habit, {timesPerWeek(c.repeatRule)}× a week.</p>}
         {c.unsure && <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">Not sure where this goes. Pick a place, or it lands in your {personal ? 'list' : 'Inbox'}.</p>}
-        {c.why.length > 0 && <p className="mt-1.5 text-[10.5px] text-gray-400 truncate">{c.why.join(' · ')}</p>}
+        {c.why.length > 0 && <p className="mt-1.5 text-[11px] text-gray-400 truncate">{c.why.join(' · ')}</p>}
       </div>
     </motion.div>
   );

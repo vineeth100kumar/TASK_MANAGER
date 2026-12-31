@@ -34,7 +34,7 @@ export function PresenceCard() {
           <span className="w-16 shrink-0 text-right">{d.known ? hm(d.homeMin) : '-'}</span>
         </div>
       ))}
-      <p className="text-[10px] text-gray-400">Blue is time at home, grey is time out. It starts when Herald first saw you leave.</p>
+      <p className="text-[11px] text-gray-400">Blue is time at home, grey is time out. It starts when Herald first saw you leave.</p>
     </div>
   );
 }

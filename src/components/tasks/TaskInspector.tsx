@@ -237,38 +237,38 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
         initial={{ x: '100%', boxShadow: '-20px 0 50px rgba(0,0,0,0)' }} animate={{ x: 0, boxShadow: '-20px 0 50px rgba(0,0,0,0.1)' }} exit={{ x: '100%' }} transition={{ type: "spring", damping: 30, stiffness: 300 }}
         className="fixed inset-y-0 right-0 z-50 w-full md:w-[560px] lg:w-[600px] xl:shadow-none bg-white dark:bg-[#1c1c1e] border-l border-gray-200 dark:border-white/10 flex flex-col shadow-2xl"
       >
-        <div className="h-16 flex items-center justify-between gap-2 px-4 sm:px-6 border-b border-gray-100 dark:border-white/5 bg-white/80 dark:bg-[#1c1c1e]/80 backdrop-blur-xl sticky top-0 z-10 shrink-0">
+        <div className="h-16 flex items-center justify-between gap-2 px-3 sm:px-6 border-b border-gray-100 dark:border-white/5 bg-white/80 dark:bg-[#1c1c1e]/80 backdrop-blur-xl sticky top-0 z-10 shrink-0">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <span className="text-[13px] font-bold tracking-widest uppercase text-gray-500 whitespace-nowrap">{task.key}</span>
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${(WORK_ITEM_TYPES as any)[task.type]?.color || 'bg-gray-100 text-gray-700'}`}>
+            <span className="text-[13px] font-bold sm:tracking-widest uppercase text-gray-500 truncate">{task.key}</span>
+            <div title={(WORK_ITEM_TYPES as any)[task.type]?.label || task.type} className={`shrink-0 flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-semibold ${(WORK_ITEM_TYPES as any)[task.type]?.color || 'bg-gray-100 text-gray-700'}`}>
               {(() => {
                 const TypeIcon = (WORK_ITEM_TYPES as any)[task.type]?.icon || FileText;
                 return <TypeIcon size={12} strokeWidth={3} />;
               })()}
-              <span>{(WORK_ITEM_TYPES as any)[task.type]?.label || task.type}</span>
+              <span className="max-sm:sr-only">{(WORK_ITEM_TYPES as any)[task.type]?.label || task.type}</span>
             </div>
           </div>
           <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
             {task.status === 'done' && (
-              <button onClick={() => handleStatusChange('todo')} className="px-2.5 py-1.5 rounded-xl text-[12px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1" title="Open it again as To do">
-                <RotateCcw size={13} /> Reopen
+              <button onClick={() => handleStatusChange('todo')} className="px-2.5 py-1.5 max-sm:px-2 max-sm:h-10 rounded-xl text-[12px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1" title="Open it again as To do">
+                <RotateCcw size={13} className="max-sm:size-[17px]" /> <span className="max-sm:sr-only">Reopen</span>
               </button>
             )}
             {task.status !== 'done' && task.entityType === 'task' && (
-              <button onClick={() => handleStatusChange('incomplete')} className="px-2.5 py-1.5 rounded-xl text-[12px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1" title="Could not be done: close it without finishing">
-                <XCircle size={13} /> Incomplete
+              <button onClick={() => handleStatusChange('incomplete')} className="px-2.5 py-1.5 max-sm:px-2 max-sm:h-10 rounded-xl text-[12px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1" title="Could not be done: close it without finishing">
+                <XCircle size={13} className="max-sm:size-[17px]" /> <span className="max-sm:sr-only">Incomplete</span>
               </button>
             )}
             {task.status !== 'done' && <SnoozeMenu itemId={task.id} onSnoozed={() => loadData()} />}
-            <button onClick={() => { downloadTaskImage(task, task.project); showToast('Task picture (.png) downloaded!'); }} className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors" title="Download Task Picture (PNG)"><Camera size={17} /></button>
-            <button onClick={handleToggleHidden} className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
+            <button onClick={() => { downloadTaskImage(task, task.project); showToast('Task picture (.png) downloaded!'); }} className="p-2 max-sm:px-1.5 max-sm:h-10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors" title="Download Task Picture (PNG)"><Camera size={17} /></button>
+            <button onClick={handleToggleHidden} className="p-2 max-sm:px-1.5 max-sm:h-10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
               title={task.isHidden ? 'Unhide: show it in your lists again' : 'Hide: only the locked Hidden page shows it'} aria-pressed={!!task.isHidden}>
               {task.isHidden ? <Eye size={17} /> : <EyeOff size={17} />}
             </button>
-            <button onClick={handleDuplicate} className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors" title="Duplicate Item"><Copy size={17} /></button>
-            <button onClick={() => { if(window.confirm("Move item to trash?")) { onDelete(task.id); onClose(); } }} className="p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500" aria-label="Delete item"><Trash2 size={18} /></button>
-            <div className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-1"></div>
-            <button onClick={onClose} className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300" aria-label="Close panel"><X size={20} /></button>
+            <button onClick={handleDuplicate} className="p-2 max-sm:px-1.5 max-sm:h-10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors" title="Duplicate Item"><Copy size={17} /></button>
+            <button onClick={() => { if(window.confirm("Move item to trash?")) { onDelete(task.id); onClose(); } }} className="p-2 max-sm:px-1.5 max-sm:h-10 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500" aria-label="Delete item"><Trash2 size={18} /></button>
+            <div className="w-px h-5 bg-gray-200 dark:bg-white/10 mx-1 max-sm:hidden"></div>
+            <button onClick={onClose} className="p-2 max-sm:px-1.5 max-sm:h-10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300" aria-label="Close panel"><X size={20} /></button>
           </div>
         </div>
 
@@ -562,22 +562,27 @@ export function TaskInspector({ taskId, onClose, onTransition, onUpdateDetails, 
                      <h4 className="text-[12px] font-semibold uppercase tracking-wider text-gray-400">Notes & Description</h4>
                      {isSavingDesc && <span className="text-[12px] font-medium text-gray-400 flex items-center gap-1"><Loader2 size={12} className="animate-spin"/> Saving...</span>}
                   </div>
-                  <textarea className="w-full bg-white dark:bg-white/5 rounded-3xl border border-gray-200 dark:border-white/10 p-6 shadow-sm min-h-[120px] text-[15px] font-medium outline-none resize-y custom-scrollbar focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  <textarea className="w-full bg-white dark:bg-white/5 rounded-3xl border border-gray-200 dark:border-white/10 p-6 shadow-sm min-h-[120px] text-[15px] max-md:text-[16px] font-medium outline-none resize-y custom-scrollbar focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                     value={editDesc} onChange={(e) => setEditDesc(e.target.value)} onBlur={submitDesc} placeholder="Add personal notes, instructions, links..." />
                 </div>
 
                 <div>
                   <h4 className="text-[12px] font-semibold uppercase tracking-wider text-gray-400 mb-3">Checklist ({subtasks.filter(s=>s.completed).length}/{subtasks.length})</h4>
+                  {subtasks.length > 0 && (
+                    <div className="h-1.5 mb-3 rounded-full bg-gray-100 dark:bg-white/10 overflow-hidden" aria-hidden>
+                      <div className="grow-in h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${(subtasks.filter(s=>s.completed).length / subtasks.length) * 100}%` }} />
+                    </div>
+                  )}
                   <div className="bg-white dark:bg-white/5 rounded-3xl border border-gray-200 dark:border-white/10 shadow-sm overflow-hidden">
                     {subtasks.map((st, idx) => (
                       <div key={st.id} className={`flex items-center gap-4 p-4 hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer ${idx !== subtasks.length - 1 ? 'border-b border-gray-100 dark:border-white/5' : ''}`} onClick={() => handleToggleSubtask(st.id, st.completed)}>
-                        <button className={`flex-shrink-0 transition-transform ${st.completed ? 'text-blue-500' : 'text-gray-300 dark:text-gray-600'}`}>{st.completed ? <CheckCircle size={22} /> : <Circle size={22} />}</button>
+                        <button aria-label={st.title} aria-pressed={!!st.completed} className={`flex-shrink-0 transition-transform ${st.completed ? 'text-emerald-500' : 'text-gray-300 dark:text-gray-600'}`}>{st.completed ? <CheckCircle size={22} /> : <Circle size={22} />}</button>
                         <span className={`text-[15px] font-medium transition-all ${st.completed ? 'text-gray-400 line-through' : 'text-gray-900 dark:text-white'}`}>{st.title}</span>
                       </div>
                     ))}
                     <form onSubmit={handleAddSubtask} className={`p-4 flex items-center gap-4 bg-gray-50/50 dark:bg-white/5 focus-within:bg-white dark:focus-within:bg-white/10 ${subtasks.length > 0 ? 'border-t border-gray-100 dark:border-white/5' : ''}`}>
                       <Plus size={22} className="text-gray-400" />
-                      <input type="text" placeholder="Add a checklist item..." value={newSubtask} onChange={e=>setNewSubtask(e.target.value)} className="bg-transparent border-none outline-none flex-1 text-[15px] font-medium" />
+                      <input type="text" placeholder="Add a checklist item..." value={newSubtask} onChange={e=>setNewSubtask(e.target.value)} className="bg-transparent border-none outline-none flex-1 min-w-0 text-[15px] max-md:text-[16px] font-medium" />
                     </form>
                   </div>
                 </div>

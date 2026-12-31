@@ -283,7 +283,7 @@ export function SettingsModal({ onClose, lifeContext, onDataChanged, initialTab 
         initial={{ opacity: 0, scale: 0.95, y: 15 }} 
         animate={{ opacity: 1, scale: 1, y: 0 }} 
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="bg-white dark:bg-[#1c1c1e] w-full max-w-[46rem] rounded-3xl shadow-2xl p-6 md:p-8 relative z-10 border border-gray-100 dark:border-white/10 space-y-6 max-h-[90vh] overflow-y-auto custom-scrollbar"
+        className="bg-white dark:bg-[#1c1c1e] w-full max-w-[46rem] rounded-3xl shadow-2xl p-6 md:p-8 relative z-10 border border-gray-100 dark:border-white/10 space-y-6 md:min-h-[min(640px,90vh)] max-h-[90vh] overflow-y-auto custom-scrollbar"
       >
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2.5 text-[18px] font-semibold tracking-tight text-gray-900 dark:text-white">
@@ -296,7 +296,7 @@ export function SettingsModal({ onClose, lifeContext, onDataChanged, initialTab 
         {/* Four groups, then the sections inside the chosen group. */}
         {(() => {
           const group = SETTINGS_GROUPS.find(g => (g.tabs as readonly string[]).includes(activeTab)) || SETTINGS_GROUPS[0];
-          const seg = (active: boolean) => `flex-1 whitespace-nowrap px-3 py-2 text-xs font-semibold rounded-xl transition-all ${active ? 'bg-white dark:bg-[#2c2c2e] text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`;
+          const seg = (active: boolean) => `flex-1 whitespace-nowrap px-3 py-2 max-md:py-3 max-md:px-2 text-xs font-semibold rounded-xl transition-all ${active ? 'bg-white dark:bg-[#2c2c2e] text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`;
           return (
             <div className="space-y-2">
               <div role="tablist" aria-label="Settings groups" className="flex gap-0.5 bg-gray-100 dark:bg-white/5 p-1 rounded-2xl">
@@ -307,10 +307,10 @@ export function SettingsModal({ onClose, lifeContext, onDataChanged, initialTab 
                 ))}
               </div>
               {group.tabs.length > 1 && (
-                <div role="tablist" aria-label="Settings sections" className="flex gap-1.5">
+                <div role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-1.5">
                   {group.tabs.map(id => (
                     <button key={id} role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)}
-                      className={`px-3 py-1.5 text-[12px] font-semibold rounded-full transition-colors ${activeTab === id ? 'bg-blue-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5'}`}>
+                      className={`px-3 py-1.5 max-md:h-10 max-md:px-3.5 whitespace-nowrap text-[12px] font-semibold rounded-full transition-colors ${activeTab === id ? 'bg-blue-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5'}`}>
                       {SETTINGS_TABS.find(t => t.id === id)?.label}
                     </button>
                   ))}
@@ -340,9 +340,9 @@ export function SettingsModal({ onClose, lifeContext, onDataChanged, initialTab 
                   <button
                     key={days}
                     onClick={() => handleSetResurfacingDays(days)}
-                    className={`py-2 text-xs font-semibold rounded-xl transition-all ${
+                    className={`py-2 max-md:py-3 text-xs font-semibold rounded-xl transition-all ${
                       resurfacingDays === days 
-                        ? 'bg-amber-500 text-white shadow-sm' 
+                        ? 'bg-amber-700 text-white shadow-sm' 
                         : 'bg-white dark:bg-white/5 border border-black/5 dark:border-white/5 text-gray-600 dark:text-gray-300'
                     }`}
                   >

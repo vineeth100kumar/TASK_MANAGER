@@ -105,7 +105,7 @@ export function ProjectBranchesView({ items, lifeContext, activeWorkspace, onSel
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Project">
             {projects.map(p => (
               <button key={p.id} role="tab" aria-selected={p.id === project?.id} onClick={() => setPickedId(p.id)}
-                className={`px-3 py-1.5 rounded-xl text-[13px] font-semibold transition-colors ${p.id === project?.id ? 'bg-gray-900 text-white dark:bg-white dark:text-black' : 'surface-item text-gray-600 dark:text-gray-300'}`}>
+                className={`px-3 py-1.5 max-md:h-10 rounded-xl text-[13px] font-semibold transition-colors ${p.id === project?.id ? 'bg-gray-900 text-white dark:bg-white dark:text-black' : 'surface-item text-gray-600 dark:text-gray-300'}`}>
                 {p.name}
               </button>
             ))}
@@ -115,7 +115,7 @@ export function ProjectBranchesView({ items, lifeContext, activeWorkspace, onSel
         )}
         <span className="flex-1" />
         <button onClick={() => setIsAdding(v => !v)}
-          className="flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[13.5px] font-semibold shadow-sm shadow-violet-600/25 active:scale-[0.97] transition-all">
+          className="flex items-center gap-1.5 h-9 max-md:h-10 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[13.5px] font-semibold shadow-sm shadow-violet-600/25 active:scale-[0.97] transition-all">
           <GitBranch size={15} /> New branch
         </button>
       </div>
@@ -266,12 +266,12 @@ function RowContent({ row, lineName, branches, onSelectTask, onMove, onTransitio
         <button type="button" onClick={() => onTransition(item, done ? 'todo' : 'done')}
           aria-pressed={done} aria-label={done ? `Reopen ${item.title}` : `Mark ${item.title} done`}
           title={done ? 'Reopen' : 'Mark done'}
-          className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-gray-300 dark:border-gray-600 text-transparent hover:border-emerald-500 hover:text-emerald-500'}`}>
+          className={`tap shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-gray-300 dark:border-gray-600 text-transparent hover:border-emerald-500 hover:text-emerald-500'}`}>
           <Check size={11} strokeWidth={3} />
         </button>
       )}
       <button onClick={() => onSelectTask(item.id)} className="min-w-0 flex-1 text-left">
-        <div className={`text-[14px] font-medium truncate ${done && !milestone ? 'text-gray-400 line-through decoration-gray-300 dark:decoration-gray-600' : 'text-gray-900 dark:text-white'}`}>{item.title}</div>
+        <div className={`text-[14px] font-medium truncate max-md:whitespace-normal max-md:line-clamp-2 max-md:leading-tight ${done && !milestone ? 'text-gray-400 line-through decoration-gray-300 dark:decoration-gray-600' : 'text-gray-900 dark:text-white'}`}>{item.title}</div>
         <div className="text-[11.5px] text-gray-400 truncate">
           {when}{item.status === 'blocked' && <span className="text-red-500 font-semibold"> · Blocked</span>}
           {item.status === 'in_progress' && <span className="text-blue-500 font-semibold"> · In progress</span>}
@@ -295,9 +295,9 @@ function LineChip({ name, color, count, merged, onMenu }: { name: string; color:
       <span className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />
       <span className="font-semibold text-gray-800 dark:text-gray-100">{name}</span>
       <span className="text-gray-400 tabular-nums">{count}</span>
-      {merged && <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 flex items-center gap-0.5"><GitMerge size={11} />Merged</span>}
+      {merged && <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400 flex items-center gap-0.5"><GitMerge size={11} />Merged</span>}
       {onMenu ? (
-        <button onClick={onMenu} aria-label={`${name} options`} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"><MoreHorizontal size={15} /></button>
+        <button onClick={onMenu} aria-label={`${name} options`} className="tap p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"><MoreHorizontal size={15} /></button>
       ) : <span className="w-1.5" />}
     </div>
   );
@@ -319,7 +319,7 @@ function NewBranchForm({ project, today, onCancel, onCreate }: {
   const [parentId, setParentId] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [color, setColor] = useState(BRANCH_COLORS[branches.length % BRANCH_COLORS.length]);
-  const field = 'h-9 rounded-xl px-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-[13.5px] font-medium text-gray-900 dark:text-white outline-none focus:border-violet-500 dark:[color-scheme:dark]';
+  const field = 'h-9 max-md:h-10 max-md:text-[16px] rounded-xl px-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-[13.5px] font-medium text-gray-900 dark:text-white outline-none focus:border-violet-500 dark:[color-scheme:dark]';
   return (
     <form onSubmit={e => { e.preventDefault(); if (name.trim()) onCreate({ name: name.trim(), parentId: parentId || null, startDate, color, mergedAt: null }); }}
       className="p-4 rounded-2xl surface border border-black/5 dark:border-white/5 flex flex-wrap items-end gap-3">
@@ -343,13 +343,13 @@ function NewBranchForm({ project, today, onCancel, onCreate }: {
         <div className="flex gap-1.5 h-9 items-center">
           {BRANCH_COLORS.map(c => (
             <button key={c} type="button" onClick={() => setColor(c)} aria-label={`Colour ${c}`} aria-pressed={color === c}
-              className={`w-5 h-5 rounded-full ${color === c ? 'ring-2 ring-offset-2 ring-gray-900 dark:ring-white dark:ring-offset-[#1c1c1e]' : ''}`} style={{ background: c }} />
+              className={`w-5 h-5 max-md:w-7 max-md:h-7 rounded-full ${color === c ? 'ring-2 ring-offset-2 ring-gray-900 dark:ring-white dark:ring-offset-[#1c1c1e]' : ''}`} style={{ background: c }} />
           ))}
         </div>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={onCancel} aria-label="Cancel" className="h-9 px-3 rounded-xl text-[13.5px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10"><X size={16} /></button>
-        <button type="submit" className="h-9 px-4 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-black text-[13.5px] font-semibold">Create</button>
+        <button type="button" onClick={onCancel} aria-label="Cancel" className="h-9 max-md:h-10 px-3 rounded-xl text-[13.5px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10"><X size={16} /></button>
+        <button type="submit" className="h-9 max-md:h-10 px-4 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-black text-[13.5px] font-semibold">Create</button>
       </div>
     </form>
   );
@@ -361,7 +361,7 @@ function AddItemBar({ project, branches, today, lifeContext, onAdded }: {
   const [title, setTitle] = useState('');
   const [branchId, setBranchId] = useState('');
   const [date, setDate] = useState(today);
-  const field = 'h-9 rounded-xl px-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-[13.5px] font-medium text-gray-900 dark:text-white outline-none focus:border-blue-500 dark:[color-scheme:dark]';
+  const field = 'h-9 max-md:h-10 max-md:text-[16px] rounded-xl px-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-[13.5px] font-medium text-gray-900 dark:text-white outline-none focus:border-blue-500 dark:[color-scheme:dark]';
   return (
     <form className="flex flex-wrap gap-2" onSubmit={async e => {
       e.preventDefault();
@@ -376,16 +376,17 @@ function AddItemBar({ project, branches, today, lifeContext, onAdded }: {
         {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
       </Select>
       <DatePicker value={date} onChange={v => setDate(v)} aria-label="Date" className={field} />
-      <button type="submit" className="h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[13.5px] font-semibold flex items-center gap-1"><Plus size={15} /> Add</button>
+      <button type="submit" className="h-9 max-md:h-10 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[13.5px] font-semibold flex items-center gap-1"><Plus size={15} /> Add</button>
     </form>
   );
 }
 
 function EmptyState({ text }: { text: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center text-gray-400">
-      <GitBranch size={36} className="mb-3 opacity-40" />
-      <p className="text-[14px]">{text}</p>
+    <div className="flex flex-col items-center justify-center py-10 px-6 text-center">
+      <div className="float-soft w-14 h-14 mb-3 rounded-full bg-gray-100 dark:bg-white/5 flex items-center justify-center text-gray-400"><GitBranch size={24} /></div>
+      <p className="font-semibold text-[15px] text-gray-900 dark:text-white">No branches yet</p>
+      <p className="mt-1 max-w-[18rem] text-[13px] text-gray-500">{text}</p>
     </div>
   );
 }

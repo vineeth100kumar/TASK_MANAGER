@@ -307,10 +307,10 @@ export function PostPage({ postId, onBack, onEdit, onDeleted }: Props) {
                 <div className="flex items-center justify-center gap-2 mt-1 text-[11px] text-gray-400 tabular-nums">
                   {i + 1}
                   {files[i]
-                    ? <button onClick={() => saveSlides([files[i]], [i + 1])} aria-label={`Save slide ${i + 1} to photos`} className="inline-flex items-center gap-1 font-semibold text-purple-600 dark:text-purple-300"><ImageDown size={13} /> Save</button>
+                    ? <button onClick={() => saveSlides([files[i]], [i + 1])} aria-label={`Save slide ${i + 1} to photos`} className="tap inline-flex items-center gap-1 font-semibold text-purple-600 dark:text-purple-300"><ImageDown size={13} /> Save</button>
                     : phoneCanShare()
                       ? (prep === 'loading' ? <LoaderCircle size={13} className="animate-spin" /> : null)
-                      : <a href={mediaUrl(post, 'full', i + 1, fileName(post, i + 1, 'jpg'))} download={fileName(post, i + 1, 'jpg')} aria-label={`Download slide ${i + 1}`} className="inline-flex items-center gap-1 font-semibold text-purple-600 dark:text-purple-300"><Download size={13} /> Download</a>}
+                      : <a href={mediaUrl(post, 'full', i + 1, fileName(post, i + 1, 'jpg'))} download={fileName(post, i + 1, 'jpg')} aria-label={`Download slide ${i + 1}`} className="tap inline-flex items-center gap-1 font-semibold text-purple-600 dark:text-purple-300"><Download size={13} /> Download</a>}
                 </div>
               </div>
             ))}
@@ -319,7 +319,7 @@ export function PostPage({ postId, onBack, onEdit, onDeleted }: Props) {
           <div className="surface rounded-3xl border border-black/5 dark:border-white/5 p-4 mt-3">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-[12px] font-semibold uppercase tracking-wider text-gray-400">Caption</h3>
-              <button onClick={copyCaption} className="flex items-center gap-1 text-[12.5px] font-semibold text-purple-600 dark:text-purple-300"><Copy size={13} /> Copy</button>
+              <button onClick={copyCaption} className="tap flex items-center gap-1 text-[12.5px] font-semibold text-purple-600 dark:text-purple-300"><Copy size={13} /> Copy</button>
             </div>
             <p className="text-[14px] leading-relaxed whitespace-pre-wrap text-gray-800 dark:text-gray-100 select-text">{post.caption || 'No caption in this script.'}</p>
           </div>
@@ -410,7 +410,7 @@ function clickDownload(url: string): void {
 
 function Back({ onBack }: { onBack: () => void }) {
   return (
-    <button onClick={onBack} className="flex items-center gap-1.5 mb-3 text-[13px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white">
+    <button onClick={onBack} className="tap flex items-center gap-1.5 mb-3 text-[13px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white">
       <ArrowLeft size={15} /> Posts
     </button>
   );

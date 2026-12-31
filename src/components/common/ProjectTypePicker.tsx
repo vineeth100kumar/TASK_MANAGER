@@ -44,7 +44,7 @@ export function ProjectTypePicker({ value, onChange, projects }: { value: string
             <span className={`shrink-0 w-8 h-8 rounded-lg grid place-items-center ${t.chip}`}><Icon size={16} /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-semibold text-gray-900 dark:text-white truncate">{t.label}</span>
-              <span className="block text-[11px] text-gray-500 truncate">{t.hint}</span>
+              <span className="block text-[11px] leading-tight text-gray-500 line-clamp-2">{t.hint}</span>
             </span>
             {on && <Check size={14} className="shrink-0 text-blue-600 dark:text-blue-400" />}
           </button>

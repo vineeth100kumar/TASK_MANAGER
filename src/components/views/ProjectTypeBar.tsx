@@ -59,12 +59,12 @@ export function ProjectTypeBar({ projectId, lifeContext, stage, onStage }: { pro
         <ProjectTypeMenu project={project} projects={data.projects} onChange={changeType} />
         <span className="text-[12.5px] text-gray-500 tabular-nums whitespace-nowrap">{open} open · {done} done</span>
         <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('sage:edit-project', { detail: project.id }))}
-          className="flex items-center gap-1 h-7 px-2 rounded-full text-[12px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition-colors"
+          className="flex items-center gap-1 h-7 max-md:h-10 px-2 rounded-full text-[12px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition-colors"
           title="Edit name, key, colour and type">
           <Pencil size={12} /> Edit
         </button>
         <button type="button" onClick={toggleComplete}
-          className={`flex items-center gap-1 h-7 px-2 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors ${project.completedAt ? 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300 hover:opacity-80' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5'}`}
+          className={`flex items-center gap-1 h-7 max-md:h-10 px-2 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors ${project.completedAt ? 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300 hover:opacity-80' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5'}`}
           title={project.completedAt ? 'Reopen this project' : 'Mark this project complete'}>
           {project.completedAt ? <><RotateCcw size={12} /> Reopen</> : <><CheckCircle2 size={12} /> Mark complete</>}
         </button>
@@ -78,7 +78,7 @@ export function ProjectTypeBar({ projectId, lifeContext, stage, onStage }: { pro
               {i > 0 && <span className="w-2.5 h-px bg-gray-300 dark:bg-white/15" aria-hidden />}
               <button type="button" onClick={() => onStage(on ? '' : st.id)} aria-pressed={on}
                 title={on ? 'Show every status' : `Show only ${st.label}`}
-                className={`flex items-center gap-1.5 h-7 pl-2.5 pr-2 rounded-full text-[12.5px] font-semibold transition-colors ${on
+                className={`flex items-center gap-1.5 h-7 max-md:h-10 pl-2.5 pr-2 rounded-full text-[12.5px] font-semibold transition-colors ${on
                   ? type.chip + ' ring-1 ring-inset ring-current/25'
                   : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-white/10'}`}>
                 <st.icon size={13} strokeWidth={2.2} className={on ? '' : st.tint} aria-hidden />

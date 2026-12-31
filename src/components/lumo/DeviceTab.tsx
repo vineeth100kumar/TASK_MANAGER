@@ -416,7 +416,7 @@ function OverTheAir({ updates: u, firmware, auto, setAuto, when, setWhen, act }:
             })}
           </ul>
           {builds.length > shown.length || showAll ? (
-            <button onClick={() => setShowAll(v => !v)} className="text-[12.5px] font-semibold text-blue-600 dark:text-blue-400">
+            <button onClick={() => setShowAll(v => !v)} className="tap text-[12.5px] font-semibold text-blue-600 dark:text-blue-400">
               {showAll ? 'Show fewer' : `Show all ${builds.length}`}
             </button>
           ) : null}

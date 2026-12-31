@@ -334,11 +334,11 @@ export function ThinkPanel({ boardId, selectedCount, boardTitle, getSnapshot, de
         <Sparkles size={16} className="text-violet-500" />
         <span className="text-[14px] font-semibold flex-1">Think with me</span>
         {turns.length > 0 && (
-          <button onClick={() => { setTurns([]); setError(null); setSource(null); }} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200" aria-label="Start over" title="Start over">
+          <button onClick={() => { setTurns([]); setError(null); setSource(null); }} className="tap p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200" aria-label="Start over" title="Start over">
             <RotateCcw size={15} />
           </button>
         )}
-        <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200" aria-label="Close">
+        <button onClick={onClose} className="tap p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200" aria-label="Close">
           <X size={16} />
         </button>
       </div>
@@ -478,7 +478,7 @@ export function ThinkPanel({ boardId, selectedCount, boardTitle, getSnapshot, de
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               rows={2}
               placeholder={attached ? 'Say what to do, or just send' : scoped ? 'What should change in the selection?' : 'Ask, or tell me what to change…'}
-              className="field flex-1 resize-none max-h-32 h-10 md:h-auto"
+              className="field flex-1 resize-none max-h-32 h-10 md:h-auto max-md:text-[16px]"
             />
             <button onClick={send} disabled={busy || (!input.trim() && !attached)} aria-label="Send" className="h-10 w-10 shrink-0 flex items-center justify-center rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
               <ArrowUp size={17} />

@@ -88,10 +88,11 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
             {!loaded ? '\u00a0' : focusItems.length === 0 && doneToday > 0 ? `${doneToday} done today. Nice work.` : `${doneToday > 0 ? `${doneToday} done today. ` : ''}A small working set. Finish what's here before adding more.`}
           </p>
           {/* The slot limit, shown rather than told. */}
-          <div className="flex items-center gap-1.5 mt-3" aria-label={`${focusItems.length} of ${FOCUS_SLOTS} focus slots used`}>
+          <div className="flex items-center gap-1.5 mt-3" role="img" aria-label={`${focusItems.length} of ${FOCUS_SLOTS} focus slots used`}>
             {Array.from({ length: FOCUS_SLOTS }, (_, i) => (
               <span key={i} style={{ ['--i' as any]: i }} className={`grow-in h-1.5 w-6 rounded-full transition-colors duration-300 ${i < focusItems.length ? 'bg-amber-500' : 'bg-black/[0.08] dark:bg-white/[0.1]'}`} />
             ))}
+            <span className="ml-1 text-[12px] font-medium text-gray-500 dark:text-gray-400 tabular-nums">{focusItems.length} of {FOCUS_SLOTS} slots</span>
           </div>
         </div>
 
@@ -100,7 +101,7 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
             const event = new KeyboardEvent('keydown', { key: 'n' });
             window.dispatchEvent(event);
           }}
-          className="sheen px-4 py-2.5 bg-gradient-to-b from-amber-400 to-amber-500 hover:to-amber-600 text-white font-semibold text-[12.5px] rounded-xl shadow-sm shadow-amber-600/25 ring-1 ring-inset ring-white/20 hidden md:flex items-center gap-2 active:scale-[0.97] transition-all"
+          className="sheen px-4 py-2.5 bg-gradient-to-b from-amber-600 to-amber-700 hover:to-amber-800 text-white font-semibold text-[13px] rounded-xl shadow-sm shadow-amber-600/25 ring-1 ring-inset ring-white/20 hidden md:flex items-center gap-2 active:scale-[0.97] transition-all"
         >
           <Plus size={14} /> Add item <kbd className="hidden md:inline-flex kbd !bg-white/20 !text-white !border-white/20">N</kbd>
         </button>
@@ -108,7 +109,7 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
 
       {/* Focus Items */}
       {!loaded ? null : focusItems.length === 0 && doneToday > 0 ? (
-        <div className="text-center py-16 surface rounded-3xl border border-black/5 dark:border-white/5 flex flex-col items-center gap-3">
+        <div className="text-center px-6 py-10 surface rounded-3xl border border-black/5 dark:border-white/5 flex flex-col items-center gap-3">
           <Celebrate distance={40}>
             <div className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 flex items-center justify-center ring-8 ring-emerald-500/[0.06]">
               <Trophy size={26} />
@@ -120,12 +121,12 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
           </p>
         </div>
       ) : focusItems.length === 0 ? (
-        <div className="text-center py-20 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
+        <div className="text-center px-6 py-10 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
           <div className="float-soft w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-950/30 text-amber-500 mx-auto flex items-center justify-center">
             <Sparkles size={24} />
           </div>
           <h3 className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white">No items in Focus</h3>
-          <p className="text-xs text-gray-400 max-w-sm mx-auto">
+          <p className="text-[13px] text-gray-500 dark:text-gray-400 max-w-[18rem] sm:max-w-sm mx-auto">
             Choose 3 to 5 things from your Inbox, Today view, or Projects to focus on right now.
           </p>
         </div>
@@ -135,17 +136,17 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
           {focusItems.map((item, index) => (
             <Fold key={item.id} gap={12}>
             <div
-              className={`p-4 md:p-5 rounded-2xl surface-item is-interactive hover:!border-amber-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 group ${index === 0 ? 'ring-1 ring-amber-400/30 dark:ring-amber-400/20' : ''} ${isCompleting(item.id) ? 'is-completing' : ''}`}
+              className={`p-4 md:p-5 rounded-2xl surface-item is-interactive hover:!border-amber-400/40 flex items-center justify-between gap-2 sm:gap-4 group ${index === 0 ? 'ring-1 ring-amber-400/30 dark:ring-amber-400/20' : ''} ${isCompleting(item.id) ? 'is-completing' : ''}`}
             >
               <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-                <span className="w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-semibold text-xs flex items-center justify-center shrink-0">
+                <span className="max-sm:hidden w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-semibold text-xs flex items-center justify-center shrink-0">
                   {index + 1}
                 </span>
 
                 <CompleteButton size="lg" checked={isCompleting(item.id)} saving={isSaving(item.id)} onComplete={() => complete(item)} />
 
                 <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onSelectTask(item.id)}>
-                  {index === 0 && <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-0.5">Up next</span>}
+                  {index === 0 && <span className="block text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-0.5">Up next</span>}
                   <h4 className="row-title inline font-semibold text-[15px] tracking-[-0.01em] text-gray-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors leading-snug">
                     {item.title}
                   </h4>
@@ -163,20 +164,22 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
               </div>
 
               {/* Controls */}
-              <div className="flex items-center gap-1 shrink-0 self-end sm:self-center -mr-1.5 sm:mr-0">
+              <div className="grid grid-cols-2 place-items-center gap-3 sm:flex sm:gap-1 shrink-0">
                 <button 
                   disabled={index === 0}
                   onClick={() => handleMove(index, 'up')} 
-                  className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
+                  className="tap p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
                   title="Move Up"
+                  aria-label="Move Up"
                 >
                   <ArrowUp size={14} />
                 </button>
                 <button 
                   disabled={index === focusItems.length - 1}
                   onClick={() => handleMove(index, 'down')} 
-                  className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
+                  className="tap p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 rounded-lg hover:bg-black/5 dark:hover:bg-white/5"
                   title="Move Down"
+                  aria-label="Move Down"
                 >
                   <ArrowDown size={14} />
                 </button>
@@ -185,8 +188,9 @@ export function FocusView({ lifeContext, onSelectTask }: FocusViewProps) {
 
                 <button 
                   onClick={(e) => handleRemoveFocus(item.id, e)}
-                  className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="tap p-1.5 text-gray-400 hover:text-red-500 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                   title="Remove from Focus"
+                  aria-label="Remove from Focus"
                 >
                   <X size={15} />
                 </button>

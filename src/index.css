@@ -80,6 +80,14 @@
   50% { opacity: 1; }
 }
 
+/* Quiet text still has to be readable: on white, the stock gray-400 is about
+   2.6:1. These two pass 4.5:1 and keep their order. Dark mode keeps the stock greys. */
+:root:not(.dark) {
+  --color-gray-400: oklch(0.55 0.023 261);
+  --color-gray-500: oklch(0.485 0.026 261);
+}
+.dark { --color-gray-500: oklch(0.62 0.022 261); }
+
 @layer base {
   html {
     color-scheme: light;
@@ -381,15 +389,42 @@
 
   /* Floating layer: menus, popovers, dialogs. */
   .surface-float {
-    background-color: rgb(255 255 255 / 0.96);
+    background-color: rgb(255 255 255 / 0.985);
     border: 1px solid rgb(0 0 0 / 0.06);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 4px 8px -2px rgb(16 24 40 / 0.06), 0 24px 48px -12px rgb(16 24 40 / 0.22);
     backdrop-filter: blur(20px) saturate(1.6);
   }
   .dark .surface-float {
-    background-color: rgb(28 28 31 / 0.96);
+    background-color: rgb(28 28 31 / 0.985);
     border-color: rgb(255 255 255 / 0.09);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 24px 56px -12px rgb(0 0 0 / 0.75);
+  }
+
+  /* The one thing to do next: lifted off the page, with a soft accent wash. */
+  .surface-next {
+    background: radial-gradient(60% 120% at 0% 0%, rgb(59 130 246 / 0.08), transparent 70%), white;
+    border: 1px solid rgb(59 130 246 / 0.18);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 14px 32px -20px rgb(37 99 235 / 0.35);
+  }
+  .dark .surface-next {
+    background: radial-gradient(60% 120% at 0% 0%, rgb(59 130 246 / 0.14), transparent 70%), rgb(255 255 255 / 0.045);
+    border-color: rgb(96 165 250 / 0.22);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+  [data-context="personal"] .surface-next {
+    background: radial-gradient(60% 120% at 0% 0%, rgb(249 115 22 / 0.09), transparent 70%), white;
+    border-color: rgb(249 115 22 / 0.2);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 14px 32px -20px rgb(234 88 12 / 0.35);
+  }
+  .dark [data-context="personal"] .surface-next {
+    background: radial-gradient(60% 120% at 0% 0%, rgb(249 115 22 / 0.14), transparent 70%), rgb(255 255 255 / 0.045);
+  }
+
+  /* Small icon buttons: on touch screens the area that takes the tap grows
+     by 8px on each side; the drawn button stays the same. */
+  @media (pointer: coarse) {
+    .tap { position: relative; }
+    .tap::before { content: ""; position: absolute; inset: -8px; border-radius: 0.75rem; }
   }
 
   /* Dimmed layer behind dialogs. */
@@ -739,6 +774,13 @@
     opacity: 0.75;
     transition: opacity 300ms;
   }
+  /* A green light sweeps the row as the tick lands. */
+  .surface-item.is-completing, .surface-next.is-completing {
+    background-image: linear-gradient(90deg, rgb(16 185 129 / 0.16), rgb(16 185 129 / 0.04)) !important;  /* over the hover light */
+    background-repeat: no-repeat;
+    animation: done-sweep 620ms var(--ease-out-expo) backwards;
+  }
+  @keyframes done-sweep { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
 
   /* Small celebration: a badge that springs in with a ring of dots flying out.
      Used when Focus or the inbox is cleared. */
@@ -790,6 +832,8 @@
   .progress-ring circle {
     transition: stroke-dashoffset 700ms var(--ease-out-expo), stroke 300ms;
   }
+  /* Everything done: the ring glows. */
+  .progress-ring[data-done] { filter: drop-shadow(0 0 10px rgb(16 185 129 / 0.45)); transition: filter 600ms; }
 
   /* Shared form control used by the Add Item form and small dialogs. */
   .field {

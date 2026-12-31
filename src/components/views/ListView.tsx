@@ -53,7 +53,7 @@ export function ListView({ tasks, onSelect, selectedId, onTransition, statuses =
   const renderGroup = (title: string, groupTasks: any[], colorDot?: string, stage?: StatusStage) => {
     if (groupTasks.length === 0) return null;
     return (
-      <div key={title} className="mb-10">
+      <div key={title} className="mb-8">
         <div className="flex items-center gap-2 mb-3 px-2">
           {stage ? <stage.icon size={15} strokeWidth={2.2} className={stage.tint} aria-hidden /> : colorDot && <div className={`w-2.5 h-2.5 rounded-full ${colorDot}`} />}
           <h4 className="font-semibold text-[13.5px] tracking-[-0.01em] text-gray-900 dark:text-white capitalize">{title}</h4>
@@ -79,7 +79,7 @@ export function ListView({ tasks, onSelect, selectedId, onTransition, statuses =
                       {task.status !== 'done' && (
                         <CompleteButton checked={pressed.has(task.id)} saving={spinning.has(task.id)} onComplete={() => completeSoon(task)} />
                       )}
-                      {task.status === 'done' && task.stage === 'incomplete' && <button onClick={(e) => { e.stopPropagation(); onTransition(task, 'todo'); }} title="Could not be done. Press to reopen" aria-label="Incomplete, reopen" className="w-[22px] h-[22px] rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"><XCircle size={20} /></button>}
+                      {task.status === 'done' && task.stage === 'incomplete' && <button onClick={(e) => { e.stopPropagation(); onTransition(task, 'todo'); }} title="Could not be done. Press to reopen" aria-label="Incomplete, reopen" className="tap w-[22px] h-[22px] rounded-full flex items-center justify-center text-red-500 hover:bg-red-500/10"><XCircle size={20} /></button>}
                       {task.status === 'done' && task.stage !== 'incomplete' && <CompleteButton checked onComplete={() => {}} onUndo={() => onTransition(task, 'todo')} />}
                     </>
                   ) : task.entityType === 'event' ? (
@@ -137,7 +137,7 @@ export function ListView({ tasks, onSelect, selectedId, onTransition, statuses =
                 
                 {task.entityType === 'event' && (
                   <div className="flex items-center gap-4 min-w-0">
-                    <span className="text-[12px] sm:text-[13px] font-semibold text-gray-500 flex items-center gap-1.5"><CalendarIcon size={14}/> {task.startAt ? formatWhen(task.startAt) : 'No time set'}</span>
+                    <span className="text-[12px] sm:text-[13px] font-semibold text-gray-500 flex items-center gap-1.5"><CalendarIcon size={14}/> {task.startAt ? formatWhen(task.startAt) : dateStr || 'No time set'}</span>
                   </div>
                 )}
 
@@ -149,7 +149,7 @@ export function ListView({ tasks, onSelect, selectedId, onTransition, statuses =
 
                 {task.entityType === 'reminder' && (
                   <div className="flex items-center gap-4 min-w-0">
-                    <span className="text-[12px] sm:text-[13px] font-semibold text-gray-500 flex items-center gap-1.5"><CalendarIcon size={14}/> {task.remindAt ? formatWhen(task.remindAt) : 'No time set'}</span>
+                    <span className="text-[12px] sm:text-[13px] font-semibold text-gray-500 flex items-center gap-1.5"><CalendarIcon size={14}/> {task.remindAt ? formatWhen(task.remindAt) : dateStr || 'No time set'}</span>
                   </div>
                 )}
                 </div>

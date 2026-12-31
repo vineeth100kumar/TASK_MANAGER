@@ -40,39 +40,41 @@ export function ContentHub({ tab, onTab, scope, onScope, side, onSide, postsFocu
   const options = useMemo(() => projects.map(p => ({ id: p.id, name: p.name })), [projects.map(p => p.id + p.name).join('|')]);
 
   return (
-    <div className="max-w-6xl mx-auto">
-      <div className="flex items-center gap-1 p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/10 w-fit mb-3" role="tablist" aria-label="Personal or commercial">
+    <div className="max-w-6xl mx-auto max-md:flex max-md:flex-wrap max-md:items-start max-md:content-start max-md:gap-x-2">
+      <div className="flex items-center gap-1 p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/10 w-fit mb-3 max-md:mb-2" role="tablist" aria-label="Personal or commercial">
         {(['personal', 'commercial'] as const).map(s => (
           <button key={s} type="button" role="tab" aria-selected={side === s} onClick={() => onSide(s)}
-            className={`h-9 px-4 rounded-[10px] text-[13px] font-semibold capitalize ${side === s ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+            className={`h-9 px-4 max-md:px-3 rounded-[10px] text-[13px] font-semibold capitalize ${side === s ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500'}`}>
             {s}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/10 w-fit" role="tablist" aria-label="Content">
+      <div className="flex flex-wrap items-center gap-2 mb-4 max-md:contents">
+        <div className="flex items-center gap-1 p-0.5 rounded-xl bg-black/[0.05] dark:bg-white/10 w-fit max-md:order-2 max-md:mb-3" role="tablist" aria-label="Content">
           {tabs.map(t => (
             <button key={t.id} type="button" role="tab" aria-selected={shownTab === t.id} onClick={() => onTab(t.id)}
-              className={`flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] text-[13px] font-semibold ${shownTab === t.id ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500'}`}>
-              <t.icon size={15} /> {t.label}
+              className={`flex items-center gap-1.5 h-9 px-3.5 max-md:px-3 rounded-[10px] text-[13px] font-semibold ${shownTab === t.id ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500'}`}>
+              <t.icon size={15} className="max-sm:hidden" /> {t.label}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 ml-auto">
-          <Select value={scope} onChange={onScope} className="field !h-9 !py-0 text-[13px]" aria-label="Project">
+        <div className="flex items-center gap-2 ml-auto max-md:contents">
+          <Select value={scope} onChange={onScope} className="field !h-9 !py-0 text-[13px] max-md:order-1 max-md:ml-auto max-md:max-w-[40%] max-md:!h-[38px]" aria-label="Project">
             <option value="">All projects</option>
             {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
             {side === 'personal' && <option value={NO_PROJECT}>No project</option>}
           </Select>
           <button type="button" onClick={() => openAddContent(scopeProjectId(scope), side === 'commercial' ? 'post' : undefined)}
-            className="flex items-center gap-1.5 h-9 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[13.5px] font-semibold active:scale-95 transition">
+            className="flex items-center gap-1.5 h-9 max-md:h-10 max-md:order-3 max-md:ml-auto max-md:mb-3 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[13.5px] font-semibold active:scale-95 transition">
             <Plus size={15} /> Add
           </button>
         </div>
       </div>
+      <div className="w-full order-4">
       {shownTab === 'contentweek' && <ContentDashboard scope={scope} onScope={onScope} side={side} />}
       {shownTab === 'posts' && <PostsView projectId={scope} side={side} focus={postsFocus} />}
       {shownTab === 'reels' && <ReelsView projectId={scope} side={side} focus={reelsFocus} />}
+      </div>
     </div>
   );
 }

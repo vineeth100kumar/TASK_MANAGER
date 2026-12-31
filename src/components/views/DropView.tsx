@@ -285,10 +285,10 @@ export function DropView() {
 
   if (!dropAvailable()) {
     return (
-      <div className="max-w-md mx-auto text-center py-20 space-y-3">
-        <div className="surface-item p-4 rounded-2xl inline-flex text-gray-500"><Server size={28} /></div>
+      <div className="max-w-md mx-auto text-center py-10 md:py-16 px-4 space-y-3">
+        <div className="float-soft mx-auto grid place-items-center w-16 h-16 rounded-full bg-black/[0.04] dark:bg-white/10 text-gray-500 dark:text-gray-400"><Server size={28} /></div>
         <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">Drop runs on the Pi</h3>
-        <p className="text-[14px] text-gray-500">Links are served by Sage's Pi server, so Drop works when the app is opened from the Pi.</p>
+        <p className="mx-auto max-w-[18rem] sm:max-w-sm text-[14px] text-gray-500">Links are served by Sage's Pi server, so Drop works when the app is opened from the Pi.</p>
       </div>
     );
   }
@@ -363,7 +363,7 @@ export function DropView() {
             <span className="min-w-0 flex-1">{status.text}</span>
             {(status.stage === 'uploading') && <span className="tabular-nums text-gray-500">{status.percent}%</span>}
             {(status.stage === 'error' || status.stage === 'warning' || status.stage === 'done') && (
-              <button onClick={() => setStatus(null)} className="text-[12px] font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">Dismiss</button>
+              <button onClick={() => setStatus(null)} className="tap text-[12px] font-semibold text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">Dismiss</button>
             )}
           </div>
           {status.stage !== 'error' && status.stage !== 'warning' && (
@@ -424,10 +424,10 @@ export function DropView() {
                 <li key={img.id} className="relative aspect-square rounded-xl overflow-hidden ring-1 ring-black/10 dark:ring-white/10 bg-black/[0.04] dark:bg-white/5 group" title={`${img.name} · ${sizeText(img.file.size)}`}>
                   <img src={img.url} alt={img.name} className="w-full h-full object-cover"
                     onError={e => { (e.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />
-                  <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 text-[10px] font-medium text-white bg-gradient-to-t from-black/60 to-transparent truncate">{sizeText(img.file.size)}</span>
+                  <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 text-[11px] font-medium text-white bg-gradient-to-t from-black/60 to-transparent truncate">{sizeText(img.file.size)}</span>
                   {!clipBusy && (
                     <button onClick={() => removeClipImage(img.id)} aria-label={`Remove ${img.name}`}
-                      className="absolute top-1 right-1 grid place-items-center w-6 h-6 rounded-full bg-black/60 text-white hover:bg-black/80 transition sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100">
+                      className="absolute top-1 right-1 grid place-items-center w-6 h-6 max-md:w-8 max-md:h-8 rounded-full bg-black/60 text-white hover:bg-black/80 transition sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100">
                       <X size={13} />
                     </button>
                   )}
@@ -512,8 +512,8 @@ export function DropView() {
                   <div className="min-w-0 flex-1 basis-[calc(100%-3.25rem)] sm:basis-auto">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="text-[14.5px] font-semibold text-gray-900 dark:text-white truncate">{d.name}</span>
-                      {d.permanent && <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"><InfinityIcon size={11} /> Permanent</span>}
-                      {d.disabled && <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold bg-gray-500/15 text-gray-600 dark:text-gray-300">Off</span>}
+                      {d.permanent && <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"><InfinityIcon size={11} /> Permanent</span>}
+                      {d.disabled && <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-gray-500/15 text-gray-600 dark:text-gray-300">Off</span>}
                     </div>
                     <div className="text-[12.5px] text-gray-500 flex items-center gap-x-3 gap-y-0.5 flex-wrap">
                       {d.permanent ? (

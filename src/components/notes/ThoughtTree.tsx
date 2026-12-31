@@ -163,7 +163,7 @@ function BoxView({ box, closed, onToggle, Icon, onOpen, onCycle, className = '' 
       <div className={`flex items-center gap-2 px-3 py-2 rounded-xl text-white shadow-sm ${className}`} style={{ background: box.color }}>
         <span className="flex-1 min-w-0">
           <span className="block text-[13.5px] font-bold truncate">{box.label}</span>
-          <span className="block text-[10.5px] font-semibold opacity-85">{box.settled} settled</span>
+          <span className="block text-[11px] font-semibold opacity-85">{box.settled} settled</span>
         </span>
         {hasKids && (
           <button onClick={e => { e.stopPropagation(); onToggle(); }} aria-expanded={!closed}

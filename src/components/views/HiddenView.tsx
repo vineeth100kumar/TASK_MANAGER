@@ -80,7 +80,7 @@ export function HiddenView({ onSelectTask }: HiddenViewProps) {
         ? <CompleteButton checked={isCompleting(item.id)} saving={isSaving(item.id)} onComplete={(e) => { e.stopPropagation(); complete(item); }} />
         : <CompleteButton checked onComplete={() => {}} onUndo={() => reopen(item)} />}
       <button className="min-w-0 flex-1 text-left" onClick={() => onSelectTask(item.id)}>
-        <span className={`block font-semibold text-sm leading-snug truncate ${item.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>{item.title}</span>
+        <span className={`block font-semibold text-sm leading-snug line-clamp-2 ${item.status === 'done' ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>{item.title}</span>
         {(item.dueDate || item.project) && (
           <span className="flex items-center gap-2 mt-0.5 text-[11.5px] text-gray-500 dark:text-gray-400">
             {item.dueDate && <span className="flex items-center gap-1"><Calendar size={11} />{item.dueDate}{item.dueTime ? ` ${item.dueTime}` : ''}</span>}
@@ -89,7 +89,7 @@ export function HiddenView({ onSelectTask }: HiddenViewProps) {
         )}
       </button>
       <button onClick={() => unhide(item)} title="Show it in your lists again"
-        className="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 transition-colors">
+        className="shrink-0 px-3 py-1.5 max-md:py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 transition-colors">
         <Eye size={13} /> Unhide
       </button>
     </motion.div>
@@ -111,7 +111,7 @@ export function HiddenView({ onSelectTask }: HiddenViewProps) {
         <form onSubmit={add} className="mt-4 flex gap-2">
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Add a hidden task"
             aria-label="New hidden task"
-            className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-white/80 dark:bg-white/5 border border-black/5 dark:border-white/10 text-sm outline-none focus:ring-[3px] focus:ring-gray-900/10 dark:focus:ring-white/20" />
+            className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-white/80 dark:bg-white/5 border border-black/5 dark:border-white/10 text-sm max-md:text-[16px] outline-none focus:ring-[3px] focus:ring-gray-900/10 dark:focus:ring-white/20" />
           <button type="submit" disabled={!title.trim()}
             className="h-10 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-gray-900 text-white dark:bg-white dark:text-black disabled:opacity-50">
             <Plus size={14} /> Add
@@ -120,9 +120,12 @@ export function HiddenView({ onSelectTask }: HiddenViewProps) {
       </div>
 
       {loaded && items.length === 0 ? (
-        <div className="text-center py-16 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-2">
+        <div className="text-center px-6 py-10 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
+          <div className="float-soft w-12 h-12 rounded-full bg-slate-200/70 dark:bg-white/5 text-slate-500 dark:text-slate-300 mx-auto flex items-center justify-center">
+            <EyeOff size={22} />
+          </div>
           <h3 className="text-base font-bold text-gray-900 dark:text-white">No hidden tasks</h3>
-          <p className="text-xs text-gray-400 max-w-sm mx-auto">
+          <p className="text-[13px] text-gray-500 dark:text-gray-400 max-w-[18rem] sm:max-w-sm mx-auto">
             Open any task and press the eye button to hide it here, or add one above.
           </p>
         </div>

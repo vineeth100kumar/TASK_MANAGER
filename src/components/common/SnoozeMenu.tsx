@@ -74,7 +74,7 @@ export function SnoozeMenu({ itemId, onSnoozed, className = '' }: SnoozeMenuProp
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-haspopup="menu"
-        className="p-1.5 rounded-lg text-gray-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+        className="tap p-1.5 rounded-lg text-gray-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
         title="Snooze item"
         aria-label="Snooze item"
       >

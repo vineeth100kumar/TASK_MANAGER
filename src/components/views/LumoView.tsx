@@ -80,10 +80,10 @@ export function LumoView() {
 
   if (!lumoAvailable()) {
     return (
-      <div className="max-w-md mx-auto text-center py-20 space-y-3">
-        <div className="surface-item p-4 rounded-2xl inline-flex text-gray-500"><Server size={28} /></div>
+      <div className="max-w-md mx-auto text-center py-10 md:py-16 px-4 space-y-3">
+        <div className="float-soft mx-auto grid place-items-center w-16 h-16 rounded-full bg-black/[0.04] dark:bg-white/10 text-gray-500 dark:text-gray-400"><Server size={28} /></div>
         <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">LUMO talks to the Pi</h3>
-        <p className="text-[14px] text-gray-500">The desk clock is run by Sage's Pi server, so its controls show when the app is opened from the Pi.</p>
+        <p className="mx-auto max-w-[18rem] sm:max-w-sm text-[14px] text-gray-500">The desk clock is run by Sage's Pi server, so its controls show when the app is opened from the Pi.</p>
       </div>
     );
   }

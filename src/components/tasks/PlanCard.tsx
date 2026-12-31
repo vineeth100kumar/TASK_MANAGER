@@ -110,7 +110,7 @@ export function PlanCard({ state, busy, projectName, onChange, onSave, onAsItems
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className="h-2 w-2 rounded-full shrink-0" style={{ background: PHASE_COLORS[p % PHASE_COLORS.length] }} />
                     <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 truncate">{phase}</span>
-                    {live.length > 0 && !steps && <span className="ml-auto text-[10.5px] text-gray-400 shrink-0">{range(live[0].startDate, live[live.length - 1].dueDate)}</span>}
+                    {live.length > 0 && !steps && <span className="ml-auto text-[11px] text-gray-400 shrink-0">{range(live[0].startDate, live[live.length - 1].dueDate)}</span>}
                   </div>
                 )}
                 <ol className="space-y-1">
@@ -155,7 +155,7 @@ function TaskRow({ task: t, n, locked, steps, dates, onChange }: {
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 min-w-0">
           <div className="flex items-baseline gap-1.5 min-w-0 flex-1 basis-56">
-            <span className="text-[10.5px] font-bold text-gray-400 tabular-nums shrink-0 w-4 text-right">{n}</span>
+            <span className="text-[11px] font-bold text-gray-400 tabular-nums shrink-0 w-4 text-right">{n}</span>
             {editing ? (
               <input autoFocus defaultValue={t.title} aria-label="Task title"
                 onBlur={e => { onChange({ title: e.target.value.trim() || t.title }); setEditing(false); }}
@@ -167,7 +167,7 @@ function TaskRow({ task: t, n, locked, steps, dates, onChange }: {
             )}
           </div>
           <div className="flex items-center gap-1 pl-[22px] sm:pl-0 sm:ml-auto shrink-0">
-            {!steps && dates && <span className="text-[10.5px] text-gray-400 mr-0.5 whitespace-nowrap">{dates}</span>}
+            {!steps && dates && <span className="text-[11px] text-gray-400 mr-0.5 whitespace-nowrap">{dates}</span>}
             {!steps && (
               <button type="button" disabled={locked} onClick={() => onChange({ days: nextDays })} title="How long it takes" className={chipGray}>
                 {t.days === 1 ? '1 day' : `${t.days} days`}

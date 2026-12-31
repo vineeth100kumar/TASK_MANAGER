@@ -77,7 +77,7 @@ function SoundPicker({ value, onPick, onPlay, canPlay, soundsSupported, defaultN
             </button>
             <button type="button" onClick={() => onPlay(t.id)} disabled={!canPlay || old} title={canPlay ? 'Play once on LUMO' : 'LUMO is not connected'}
               aria-label={`Play ${t.name} once on LUMO`}
-              className="absolute top-2 right-2 p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-500/10 disabled:opacity-40 disabled:pointer-events-none">
+              className="absolute top-2 right-2 p-1.5 max-md:top-1 max-md:right-1 max-md:p-3 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-500/10 disabled:opacity-40 disabled:pointer-events-none">
               <Play size={13} />
             </button>
           </div>

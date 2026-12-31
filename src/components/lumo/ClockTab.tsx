@@ -136,8 +136,8 @@ export function ClockTab({ settings, save, toolsSupported, depthSupported, fitSu
                   <div className="min-w-0">
                     <div className="text-[14px] font-medium text-gray-900 dark:text-white flex items-center gap-2">
                       {s.name}
-                      {settings.homeScreen === s.id && <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-md text-blue-600 bg-blue-500/10">Home</span>}
-                      {s.needs28 && !toolsSupported && <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-md text-amber-700 dark:text-amber-400 bg-amber-500/10">FW 2.8</span>}
+                      {settings.homeScreen === s.id && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-blue-600 bg-blue-500/10">Home</span>}
+                      {s.needs28 && !toolsSupported && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-amber-700 dark:text-amber-400 bg-amber-500/10">FW 2.8</span>}
                     </div>
                     <div className="text-[12px] text-gray-500 dark:text-gray-400 truncate">{s.hint}</div>
                   </div>
