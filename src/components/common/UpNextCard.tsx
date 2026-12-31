@@ -25,10 +25,10 @@ export function UpNextCard({ item, completing, saving, onComplete, onOpen, onCha
   const overdue = isOverdue(item, getTodayString());
   const when = item.dueDate ? withTime(formatDateRange(null, item.dueDate), item.dueTime) : null;
   return (
-    <section aria-label="Up next" className={`surface rounded-3xl p-5 md:p-6 border border-black/5 dark:border-white/5 ${completing ? 'is-completing' : ''}`}>
-      <p className="eyebrow text-gray-400 mb-2">Up next</p>
+    <section aria-label="Up next" className={`surface-next rounded-3xl p-5 md:p-6 ${completing ? 'is-completing' : ''}`}>
+      <p className="eyebrow text-blue-600 dark:text-blue-400 [[data-context=personal]_&]:text-orange-600 dark:[[data-context=personal]_&]:text-orange-400 mb-2">Up next</p>
       <div className="flex items-center gap-4">
-        <CompleteButton checked={completing} saving={saving} onComplete={onComplete} />
+        <CompleteButton size="lg" checked={completing} saving={saving} onComplete={onComplete} />
         <button onClick={onOpen} className="min-w-0 flex-1 text-left">
           <p className="text-[19px] md:text-[22px] font-semibold tracking-tight text-gray-900 dark:text-white leading-snug">{item.title || 'Untitled'}</p>
           {(when || home || mins) && (

@@ -97,7 +97,7 @@ export function CanvasView({ lifeContext, isDarkMode }: CanvasViewProps) {
               onDoubleClick={() => { setRenamingId(board.id); setRenameValue(board.title); }}
               role="button"
               title="Double-click to rename"
-              className={`group shrink-0 flex items-center gap-1.5 h-9 pl-3 pr-1.5 rounded-xl text-[13px] font-semibold transition-colors ${isActive ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900 shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200/80 dark:bg-white/5 dark:text-gray-400 dark:hover:bg-white/10'}`}
+              className={`group shrink-0 flex items-center gap-1.5 h-9 max-md:h-10 pl-3 pr-1.5 rounded-xl text-[13px] font-semibold transition-colors ${isActive ? 'bg-gray-900 text-white dark:bg-white dark:text-gray-900 shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200/80 dark:bg-white/5 dark:text-gray-400 dark:hover:bg-white/10'}`}
             >
               <PenLine size={14} className="shrink-0 opacity-70" />
               {renamingId === board.id ? (
@@ -128,9 +128,9 @@ export function CanvasView({ lifeContext, isDarkMode }: CanvasViewProps) {
         <button
           onClick={handleCreate}
           aria-label="New board"
-          className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] font-semibold text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10 transition-colors"
+          className="shrink-0 flex items-center gap-1.5 h-9 max-md:h-10 px-3 rounded-xl text-[13px] font-semibold text-blue-600 ring-1 ring-inset ring-blue-600/20 hover:bg-blue-50 dark:text-blue-400 dark:ring-blue-400/25 dark:hover:bg-blue-500/10 transition-colors"
         >
-          <Plus size={15} /> <span className="hidden sm:inline">New board</span>
+          <Plus size={15} /> New board
         </button>
       </div>
         {active && saveState && (
@@ -143,7 +143,7 @@ export function CanvasView({ lifeContext, isDarkMode }: CanvasViewProps) {
             onClick={() => setFocusMode(f => !f)}
             aria-label={focusMode ? 'Exit full screen' : 'Full screen'}
             title={focusMode ? 'Exit full screen (Esc)' : 'Full screen'}
-            className={`shrink-0 h-9 w-9 flex items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors`}
+            className={`shrink-0 h-9 w-9 max-md:h-10 max-md:w-10 flex items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors`}
           >
             {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
@@ -153,7 +153,7 @@ export function CanvasView({ lifeContext, isDarkMode }: CanvasViewProps) {
             onClick={() => setThinkOpen(open => !open)}
             aria-pressed={thinkOpen}
             title="Think with me (Ctrl+J)"
-            className={`shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] font-semibold transition-colors ${thinkOpen ? 'bg-violet-600 text-white shadow-sm' : 'text-violet-600 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-500/10'}`}
+            className={`shrink-0 flex items-center gap-1.5 h-9 max-md:h-10 px-3 rounded-xl text-[13px] font-semibold transition-colors ${thinkOpen ? 'bg-violet-600 text-white shadow-sm' : 'text-violet-600 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-500/10'}`}
           >
             <Sparkles size={15} /> Think<span className="hidden sm:inline"> with me</span>
           </button>

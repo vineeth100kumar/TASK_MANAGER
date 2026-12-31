@@ -26,8 +26,8 @@ export const STATUSES = {
 };
 
 export const PRIORITIES = {
-  low: { id: 'low', label: 'Low', color: 'text-gray-500' },
-  medium: { id: 'medium', label: 'Medium', color: 'text-blue-500' },
+  low: { id: 'low', label: 'Low', color: 'text-gray-300 dark:text-gray-600' },
+  medium: { id: 'medium', label: 'Medium', color: 'text-gray-400' },
   high: { id: 'high', label: 'High', color: 'text-orange-500' },
   urgent: { id: 'urgent', label: 'Urgent', color: 'text-red-500' },
 };

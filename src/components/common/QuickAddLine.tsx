@@ -45,14 +45,16 @@ export function QuickAddLine({ lifeContext, onAdded }: Props) {
   };
 
   return (
-    <form onSubmit={e => { e.preventDefault(); save(); }} className="surface rounded-2xl border border-black/5 dark:border-white/5 flex items-center gap-2 px-4 py-2.5">
-      <Plus size={16} className="text-gray-400 shrink-0" />
+    <form onSubmit={e => { e.preventDefault(); save(); }} className="group surface-item rounded-2xl flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 focus-within:border-blue-500/50 focus-within:ring-4 focus-within:ring-blue-500/10">
+      <Plus size={16} className="text-gray-400 group-focus-within:text-blue-600 dark:group-focus-within:text-blue-400 group-focus-within:rotate-90 transition-[color,transform] duration-300 shrink-0" />
       <input value={text} onChange={e => setText(e.target.value)} disabled={busy}
-        placeholder="Add a task… e.g. call mum tomorrow 6pm"
+        placeholder="Add a task, like “call mum 6pm”"
         aria-label="Add a task in one line"
         onKeyDown={e => e.stopPropagation()}
-        className="flex-1 min-w-0 bg-transparent outline-none text-[14px] text-gray-900 dark:text-white placeholder:text-gray-400" />
-      {hint && <span className="hidden sm:inline text-[12px] text-blue-600 dark:text-blue-400 shrink-0">{hint}</span>}
+        className="flex-1 min-w-0 bg-transparent outline-none text-[14px] max-md:text-[16px] text-gray-900 dark:text-white placeholder:text-gray-400" />
+      {/* What Sage understood, on its own line on a phone. */}
+      {hint && <span key={hint} className="count-badge max-sm:order-last max-sm:basis-full max-sm:pl-6 text-[12px] font-medium text-blue-600 dark:text-blue-400 shrink-0">{hint}</span>}
+      {parsed && <button type="submit" disabled={busy} className="tap shrink-0 text-[12px] font-semibold px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60">Add</button>}
     </form>
   );
 }

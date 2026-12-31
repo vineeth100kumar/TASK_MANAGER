@@ -122,7 +122,7 @@ export function TimelineView({ tasks, onSelect }: TimelineViewProps) {
                   </span>
                   {(holidays.get(dateStr) || []).map(h => <HolidayTag key={h.name} holiday={h} size="xs" className="self-center" />)}
                   {isToday && (
-                    <span className="bg-blue-600 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    <span className="bg-blue-600 text-white text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">
                       Today
                     </span>
                   )}
@@ -133,7 +133,7 @@ export function TimelineView({ tasks, onSelect }: TimelineViewProps) {
                     const isDone = item.status === 'done';
                     return (
                       <div key={item.id} onClick={() => onSelect(item.id)}
-                        className={`p-4 rounded-2xl bg-white dark:bg-[#1c1c1e] border border-black/5 dark:border-white/5 hover:border-blue-200 dark:hover:border-white/20 shadow-sm cursor-pointer transition-all flex items-center justify-between gap-4 group/card`}>
+                        className={`p-4 max-md:p-3 rounded-2xl bg-white dark:bg-[#1c1c1e] border border-black/5 dark:border-white/5 hover:border-blue-200 dark:hover:border-white/20 shadow-sm cursor-pointer transition-all flex items-center justify-between gap-4 max-md:gap-2 group/card`}>
                         
                         <div className="flex items-center gap-3.5 min-w-0">
                           <div className="shrink-0 text-gray-400">
@@ -157,12 +157,12 @@ export function TimelineView({ tasks, onSelect }: TimelineViewProps) {
                           </div>
 
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 mb-0.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-0.5">
                               <span className="text-[11px] font-semibold text-gray-400 uppercase">{item.key}</span>
                               {item.project?.name && <span className="text-[11px] font-semibold text-gray-400 bg-gray-100 dark:bg-white/5 px-2 py-0.2 rounded">{item.project.name}</span>}
                               {item.area?.name && <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-950/30 px-2 py-0.2 rounded">{item.area.name}</span>}
                             </div>
-                            <h4 className={`text-[15px] font-semibold truncate ${isDone ? 'text-gray-400 line-through' : 'text-gray-900 dark:text-white'}`}>
+                            <h4 className={`text-[15px] max-md:text-[14px] leading-snug font-semibold break-words line-clamp-2 md:line-clamp-1 ${isDone ? 'text-gray-400 line-through' : 'text-gray-900 dark:text-white'}`}>
                               {item.title}
                             </h4>
                           </div>
@@ -187,7 +187,7 @@ export function TimelineView({ tasks, onSelect }: TimelineViewProps) {
                           {item.priority && item.entityType === 'task' && (
                             <Flag size={14} className={(PRIORITIES as any)[item.priority]?.color} />
                           )}
-                          <ChevronRight size={16} className="text-gray-300 dark:text-gray-600 group-hover/card:translate-x-0.5 transition-transform" />
+                          <ChevronRight size={16} className="max-md:hidden text-gray-300 dark:text-gray-600 group-hover/card:translate-x-0.5 transition-transform" />
                         </div>
                       </div>
                     );
@@ -198,8 +198,10 @@ export function TimelineView({ tasks, onSelect }: TimelineViewProps) {
           })}
 
           {sortedDates.length === 0 && (
-            <div className="py-12 text-center text-gray-400 font-medium">
-              No scheduled dates or milestones found. Set due dates on tasks to visualize your roadmap!
+            <div className="py-10 px-6 flex flex-col items-center text-center">
+              <div className="float-soft w-14 h-14 mb-3 rounded-full bg-gray-100 dark:bg-white/5 flex items-center justify-center text-gray-400"><Clock size={24} /></div>
+              <p className="font-semibold text-[15px] text-gray-900 dark:text-white">Nothing scheduled yet</p>
+              <p className="mt-1 max-w-[18rem] text-[13px] text-gray-500">Give a task a due date to see it here.</p>
             </div>
           )}
         </div>

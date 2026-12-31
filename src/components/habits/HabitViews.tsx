@@ -19,8 +19,8 @@ const cellClass = (state: HabitDay) => ({
   partial: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
   missed: 'bg-red-50 text-red-500 dark:bg-red-500/15 dark:text-red-400',
   open: 'bg-transparent text-emerald-600 dark:text-emerald-400 border-2 border-dashed border-emerald-400/70',
-  future: 'bg-gray-50 text-gray-300 dark:bg-white/[0.03] dark:text-gray-600',
-  before: 'bg-gray-50 text-gray-300 dark:bg-white/[0.03] dark:text-gray-600',
+  future: 'bg-gray-50 text-gray-400 dark:bg-white/[0.03] dark:text-gray-600',
+  before: 'bg-gray-100 text-gray-500 dark:bg-white/[0.06] dark:text-gray-400',
 }[state]);
 
 const weekdayLetter = (date: string) => DAY_LETTERS[(new Date(`${date}T00:00`).getDay() + 6) % 7];
@@ -70,23 +70,26 @@ export function HabitTodayCard({ habits, today, onToggle, onToggleDose }: TodayP
                 onClick={tick}
                 aria-pressed={isDone}
                 aria-label={`${habit.name}, today`}
-                className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-90 ${
+                className={`shrink-0 w-8 h-8 max-sm:w-10 max-sm:h-10 rounded-full flex items-center justify-center transition-all active:scale-90 ${
                   isDone ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30' : 'border-2 border-gray-300 dark:border-white/20 hover:border-emerald-400 text-transparent hover:text-emerald-400'
                 }`}>
-                <Check size={16} strokeWidth={3} />
+                <span className={isDone ? 'count-badge' : undefined}><Check size={16} strokeWidth={3} className="block" /></span>
               </button>
               <div className="min-w-0 flex-1">
                 <div className={`text-[14px] font-semibold truncate ${isDone ? 'text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'}`}>{habit.name}</div>
                 <div className="text-[11.5px] text-gray-400 flex items-center gap-1.5">
                   {streak > 0 && <span className="inline-flex items-center gap-0.5 text-orange-500 font-semibold"><Flame size={11} />{streak}</span>}
-                  <span>{doneThisWeek(habit.history, today)} of {Math.min(7, habit.targetCount || 7)} this week</span>
+                  <span className={doneThisWeek(habit.history, today) >= Math.min(7, habit.targetCount || 7) ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : undefined}>{doneThisWeek(habit.history, today)} of {Math.min(7, habit.targetCount || 7)} this week</span>
+                  <span className="h-1 w-12 rounded-full bg-gray-200 dark:bg-white/10 overflow-hidden" aria-hidden>
+                    <span className="grow-in block h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${Math.min(1, doneThisWeek(habit.history, today) / Math.min(7, habit.targetCount || 7)) * 100}%` }} />
+                  </span>
                 </div>
                 {doses.length > 1 && onToggleDose && (
                   <DoseChips className="mt-1.5" times={doses} ticked={ticked} label={habit.name}
                     onToggle={t => onToggleDose(habit.id, today, t)} />
                 )}
               </div>
-              <div className="flex gap-1 w-full sm:w-auto pl-11 sm:pl-0" aria-label={`${habit.name}, last 7 days`}>
+              <div className="flex gap-1 w-full sm:w-auto pl-[3.25rem] sm:pl-0" aria-label={`${habit.name}, last 7 days`}>
                 {week.map(date => {
                   const state = habitDay(habit, date, today);
                   return (
@@ -94,8 +97,8 @@ export function HabitTodayCard({ habits, today, onToggle, onToggleDose }: TodayP
                       onClick={() => onToggle(habit.id, date)}
                       title={`${formatShortDate(date)}: ${STATE_LABEL[state]}`}
                       aria-label={`${habit.name}, ${formatShortDate(date)}, ${STATE_LABEL[state]}`}
-                      className={`w-6 h-6 rounded-md text-[9.5px] font-bold flex items-center justify-center transition-colors ${cellClass(state)}`}>
-                      {state === 'done' ? <Check size={11} strokeWidth={3} /> : state === 'missed' ? <X size={11} strokeWidth={3} /> : state === 'partial' ? doseFraction(habit, date) : weekdayLetter(date)}
+                      className={`w-6 h-6 max-sm:flex-1 max-sm:h-8 rounded-md text-[11px] font-bold flex items-center justify-center transition-colors ${cellClass(state)}`}>
+                      {state === 'done' ? <span className="count-badge"><Check size={12} strokeWidth={3} /></span> : state === 'missed' ? <X size={11} strokeWidth={3} /> : state === 'partial' ? doseFraction(habit, date) : weekdayLetter(date)}
                     </button>
                   );
                 })}
@@ -139,7 +142,7 @@ export function HabitHistory({ habit, today, onToggle, onUpdate, onDelete }: His
           className="shrink-0 bg-white dark:bg-white/10 border border-gray-200 dark:border-white/10 rounded-lg px-2 py-1 text-[12px] font-semibold text-gray-600 dark:text-gray-300 outline-none dark:[color-scheme:dark]">
           {[7, 6, 5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{targetLabel(n)}</option>)}
         </Select>
-        <button onClick={onDelete} className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg transition-colors" title="Delete habit">
+        <button onClick={onDelete} className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg transition-colors" title="Delete habit" aria-label="Delete habit">
           <Trash2 size={15} />
         </button>
       </div>
@@ -153,7 +156,7 @@ export function HabitHistory({ habit, today, onToggle, onUpdate, onDelete }: His
         ].map(([label, value]) => (
           <div key={label} className="rounded-xl bg-white dark:bg-white/5 px-1.5 py-2">
             <div className="text-[13px] font-bold text-gray-900 dark:text-white leading-tight">{value}</div>
-            <div className="text-[10.5px] font-medium text-gray-400 mt-0.5">{label}</div>
+            <div className="text-[11px] font-medium text-gray-400 mt-0.5">{label}</div>
           </div>
         ))}
       </div>
@@ -170,7 +173,7 @@ export function HabitHistory({ habit, today, onToggle, onUpdate, onDelete }: His
 
       <div role="grid" aria-label={`${habit.name}, last six weeks`} className="space-y-1">
         <div role="row" className="grid grid-cols-7 gap-1">
-          {DAY_LETTERS.map((l, i) => <div key={i} role="columnheader" className="text-[10px] font-semibold text-gray-400 text-center">{l}</div>)}
+          {DAY_LETTERS.map((l, i) => <div key={i} role="columnheader" className="text-[11px] font-semibold text-gray-400 text-center">{l}</div>)}
         </div>
         {weeks.map(week => (
           <div key={week[0]} role="row" className="grid grid-cols-7 gap-1">

@@ -58,7 +58,7 @@ export function RingingBanner() {
           <div className="flex-1 min-w-[8rem] text-[15px] font-semibold text-gray-900 dark:text-white">{live?.timer.label || 'Timer'} is done</div>
           <div className="flex gap-2">
             <button disabled={busy} onClick={() => run(() => lumoApi.timer('add', 300))} className={`${btn} surface-item text-gray-800 dark:text-gray-100`}><Plus size={16} /> 5 min</button>
-            <button disabled={busy} onClick={() => run(() => lumoApi.timer('cancel'))} className={`${btn} bg-amber-500 text-white`}><BellOff size={16} /> Stop</button>
+            <button disabled={busy} onClick={() => run(() => lumoApi.timer('cancel'))} className={`${btn} bg-amber-700 text-white`}><BellOff size={16} /> Stop</button>
           </div>
         </div>
       )}

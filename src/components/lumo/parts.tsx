@@ -76,7 +76,7 @@ export function Slider({ value, min, max, onCommit, label, format }: {
 }
 
 export const selectCls = 'px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-white/5 border border-black/5 dark:border-white/10 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40';
-export const btn = 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-[13.5px] font-semibold transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none';
+export const btn = 'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 max-md:min-h-[40px] rounded-xl text-[13.5px] font-semibold transition-all active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none';
 export const btnPrimary = `${btn} bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/25`;
 export const btnQuiet = `${btn} surface-item text-gray-700 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white`;
 export const btnDanger = `${btn} text-red-600 hover:bg-red-500/10`;

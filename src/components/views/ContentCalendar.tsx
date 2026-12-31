@@ -126,7 +126,7 @@ export function ContentCalendar({ projectId = '', side }: { projectId?: string; 
         onDragStart={e => { setDragged(p); e.dataTransfer.setData('text/plain', p.id); }} onDragEnd={() => { setDragged(null); setOver(''); }}
         className={`surface-item p-2.5 rounded-xl ${p.posted ? 'opacity-50' : 'cursor-grab active:cursor-grabbing'}`}>
         <button type="button" onClick={() => open(p)} className="block text-left w-full">
-          <span className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">
+          <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
             <Icon size={11} /> {p.kind}{p.scheduledFor ? ` · ${timeText(p.scheduledFor)}` : ''}{p.posted ? ' · posted' : ''}
           </span>
           <span className="block mt-1 text-[13px] font-semibold leading-snug line-clamp-2">{p.title}</span>
@@ -149,7 +149,7 @@ export function ContentCalendar({ projectId = '', side }: { projectId?: string; 
     const tint = p.kind === 'post' ? 'text-pink-600 dark:text-pink-300' : 'text-rose-600 dark:text-rose-300';
     return (
       <button key={p.kind + p.id} type="button" onClick={() => open(p)} title={`${p.title}${p.scheduledFor ? ' · ' + timeText(p.scheduledFor) : ''}`}
-        className={`w-full flex items-center gap-1 text-left text-[10.5px] font-semibold px-1 py-[2px] rounded truncate ${p.posted ? 'text-gray-400 line-through' : tint}`}>
+        className={`w-full flex items-center gap-1 text-left text-[11px] font-semibold px-1 py-[2px] rounded truncate ${p.posted ? 'text-gray-400 line-through' : tint}`}>
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.kind === 'post' ? 'bg-pink-500' : 'bg-rose-500'} ${p.posted ? 'opacity-40' : ''}`} />
         <span className="truncate">{p.title}</span>
       </button>
@@ -158,7 +158,7 @@ export function ContentCalendar({ projectId = '', side }: { projectId?: string; 
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2 mb-4">
+      <div className="flex flex-wrap items-center gap-2 mb-3 md:mb-4">
         {view === 'week' ? (<>
           <button type="button" aria-label="Previous week" onClick={() => setStart(s => { const d = new Date(s); d.setDate(d.getDate() - 7); return d; })} className="h-9 w-9 rounded-xl bg-black/[0.05] dark:bg-white/10 flex items-center justify-center"><ChevronLeft size={16} /></button>
           <button type="button" onClick={() => setStart(weekStart(new Date()))} className="h-9 px-3 rounded-xl bg-black/[0.05] dark:bg-white/10 text-[13px] font-semibold">This week</button>
@@ -175,7 +175,7 @@ export function ContentCalendar({ projectId = '', side }: { projectId?: string; 
         <div className="flex rounded-xl bg-black/[0.05] dark:bg-white/10 p-0.5 ml-auto" role="group" aria-label="Calendar view">
           {(['week', 'month'] as const).map(v => (
             <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v}
-              className={`h-8 px-3 rounded-[10px] text-[12.5px] font-semibold capitalize ${view === v ? 'bg-white dark:bg-[#2c2c2e] shadow-sm' : 'text-gray-500'}`}>{v}</button>
+              className={`h-8 max-md:h-9 px-3 rounded-[10px] text-[12.5px] font-semibold capitalize ${view === v ? 'bg-white dark:bg-[#2c2c2e] shadow-sm' : 'text-gray-500'}`}>{v}</button>
           ))}
         </div>
       </div>
@@ -188,8 +188,8 @@ export function ContentCalendar({ projectId = '', side }: { projectId?: string; 
             const list = byDay.get(k) || [];
             return (
               <div key={k} onDragOver={e => { if (dragged) { e.preventDefault(); setOver(k); } }} onDrop={e => { e.preventDefault(); drop(d); }}
-                className={`rounded-2xl p-2 min-h-[120px] md:min-h-[260px] surface border ${over === k ? 'border-blue-400 bg-blue-50/50 dark:bg-blue-900/10' : k === today ? 'border-sky-300 dark:border-sky-500/50' : 'border-black/5 dark:border-white/5'}`}>
-                <p className={`text-[12px] font-semibold mb-2 px-1 ${k === today ? 'text-sky-600 dark:text-sky-400' : 'text-gray-500'}`}>
+                className={`rounded-2xl p-2 ${list.length ? 'min-h-[120px]' : 'min-h-[44px] max-md:flex max-md:items-center'} md:min-h-[260px] surface border ${over === k ? 'border-blue-400 bg-blue-50/50 dark:bg-blue-900/10' : k === today ? 'border-sky-300 dark:border-sky-500/50' : 'border-black/5 dark:border-white/5'}`}>
+                <p className={`text-[12px] font-semibold px-1 ${list.length ? 'mb-2' : 'md:mb-2'} ${k === today ? 'text-sky-600 dark:text-sky-400' : 'text-gray-500'}`}>
                   {d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}
                 </p>
                 <div className="flex flex-col gap-2">{list.map(card)}</div>

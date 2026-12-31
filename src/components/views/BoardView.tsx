@@ -38,13 +38,13 @@ export function BoardView({ tasks, onSelect, onTransition, statuses = DEFAULT_ST
   };
 
   return (
-    <div className="stagger flex gap-4 overflow-x-auto pb-12 min-h-[75vh] items-start snap-x">
+    <div className="stagger flex gap-3 overflow-x-auto pb-12 min-h-[75vh] items-start snap-x max-md:snap-mandatory">
       {statuses.map(status => {
         const columnTasks = tasks.filter(t => stageOf(t, statuses).id === status.id);
         const isValidDrop = !!draggedTask;
 
         return (
-          <div key={status.id} className={`flex flex-col ${statuses.length > 4 ? 'w-[272px] shrink-0' : 'w-[300px] shrink-0 lg:w-auto lg:flex-1 lg:min-w-[240px] lg:max-w-[380px] lg:shrink'} snap-start`} onDragOver={(e) => { handleDragOver(e); if (draggedTask && overColumn !== status.id) setOverColumn(status.id); }} onDrop={(e) => handleDrop(e, status.id)}>
+          <div key={status.id} className={`flex flex-col w-[84vw] shrink-0 md:w-auto md:flex-1 md:min-w-[200px] md:max-w-[380px] snap-start`} onDragOver={(e) => { handleDragOver(e); if (draggedTask && overColumn !== status.id) setOverColumn(status.id); }} onDrop={(e) => handleDrop(e, status.id)}>
             <div className="flex items-center gap-2 mb-2 px-2 sticky top-0 py-2 z-10">
               <div className={`p-1.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] ${status.tint}`}><status.icon size={14} strokeWidth={2.2} aria-hidden /></div>
               <h3 className="font-semibold text-[14px] tracking-[-0.01em]">{status.label}</h3>
@@ -57,7 +57,7 @@ export function BoardView({ tasks, onSelect, onTransition, statuses = DEFAULT_ST
                 // done column with a flag, and can't be ticked open or dragged.
                 const milestone = task.entityType === 'milestone';
                 const home = hideHome ? '' : (task.project?.name || task.area?.name || '');
-                const hasFooter = !!home || (task.subtaskCount ?? 0) > 0 || (task.commentCount ?? 0) > 0;
+                const hasMeta = !!dateText || !!home || (task.subtaskCount ?? 0) > 0 || (task.commentCount ?? 0) > 0;
                 return (
                   <div key={task.id} draggable={!milestone} onDragStart={(e) => handleDragStart(e, task)} onDragEnd={endDrag} onClick={() => onSelect(task.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onSelect(task.id)}
                     className={`surface-item is-interactive p-3.5 rounded-2xl ${draggedTask?.id === task.id ? 'is-dragging' : ''} ${milestone ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'} group outline-none focus:ring-2 focus:ring-blue-500/50`}>
@@ -65,35 +65,32 @@ export function BoardView({ tasks, onSelect, onTransition, statuses = DEFAULT_ST
                       <div className="flex items-center gap-2">
                         {milestone ? <Flag size={14} className="text-emerald-500" aria-label="Milestone reached" /> : <button 
                           onClick={(e) => { e.stopPropagation(); onTransition(task, task.status === 'done' ? 'todo' : 'done'); }}
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${task.status === 'done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-gray-300 dark:border-gray-600 hover:border-blue-500'}`}
+                          aria-label={task.status === 'done' ? 'Mark as To Do' : 'Mark as Done'}
+                          className={`tap w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${task.status === 'done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-gray-300 dark:border-gray-600 hover:border-blue-500'}`}
                           title={task.status === 'done' ? 'Mark as To Do' : 'Mark as Done'}>
                           {task.status === 'done' && <Check size={10} strokeWidth={3} />}
                         </button>}
                         <span className="text-[11px] font-semibold tracking-wide text-gray-400 uppercase">{task.key}</span>
-                        {task.entityType !== 'task' && <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 bg-black/[0.04] dark:bg-white/[0.06] px-1.5 py-0.5 rounded-md">{KIND_LABEL[task.entityType] || task.entityType}</span>}
+                        {task.entityType !== 'task' && <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400 bg-black/[0.04] dark:bg-white/[0.06] px-1.5 py-0.5 rounded-md">{KIND_LABEL[task.entityType] || task.entityType}</span>}
                       </div>
                       {!milestone && <Flag size={14} className={(PRIORITIES as any)[task.priority]?.color} />}
                     </div>
                     <h4 className="text-[14.5px] font-semibold tracking-[-0.01em] leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">{task.title}</h4>
                     
-                    {dateText && (
-                      <div className={`flex items-center gap-1.5 mt-2 text-[11px] font-semibold ${task.status !== 'done' && task.dueDate && task.dueDate < getTodayString() ? 'text-red-500' : 'text-gray-400'}`}>
-                        <CalendarIcon size={12}/>
-                        <span>{dateText}</span>
-                      </div>
-                    )}
-
-                    {hasFooter && <div className="flex justify-between items-center gap-3 mt-2">
-                      <div className="flex gap-3 text-[12px] font-semibold text-gray-400">
-                        {(task.subtaskCount ?? 0) > 0 && <span className="flex items-center gap-1" title={`${task.completedSubtaskCount} of ${task.subtaskCount} subtasks`}><CheckSquare size={13}/> {task.completedSubtaskCount}/{task.subtaskCount}</span>}
-                        {(task.commentCount ?? 0) > 0 && <span className="flex items-center gap-1" title={`${task.commentCount} notes`}><MessageSquare size={13}/> {task.commentCount}</span>}
-                      </div>
-                      <span className="text-[11px] font-semibold text-gray-400 truncate">{home}</span>
+                    {hasMeta && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] font-semibold text-gray-400">
+                      {dateText && (
+                        <span className={`flex items-center gap-1.5 ${task.status !== 'done' && task.dueDate && task.dueDate < getTodayString() ? 'text-red-500' : ''}`}>
+                          <CalendarIcon size={12}/> {dateText}
+                        </span>
+                      )}
+                      {(task.subtaskCount ?? 0) > 0 && <span className="flex items-center gap-1" title={`${task.completedSubtaskCount} of ${task.subtaskCount} subtasks`}><CheckSquare size={12}/> {task.completedSubtaskCount}/{task.subtaskCount}</span>}
+                      {(task.commentCount ?? 0) > 0 && <span className="flex items-center gap-1" title={`${task.commentCount} notes`}><MessageSquare size={12}/> {task.commentCount}</span>}
+                      {home && <span className="ml-auto min-w-0 truncate">{home}</span>}
                     </div>}
                   </div>
                 );
               })}
-              {columnTasks.length === 0 && <div className="h-20 border-2 border-dashed border-gray-300 dark:border-white/10 rounded-2xl flex items-center justify-center text-[13px] font-medium text-gray-400 pointer-events-none">Drop here</div>}
+              {columnTasks.length === 0 && <div className="h-20 border border-dashed border-gray-300/80 dark:border-white/10 rounded-2xl flex items-center justify-center text-[12.5px] font-medium text-gray-400 pointer-events-none"><span className="max-md:hidden">Drop here</span><span className="md:hidden">Nothing here</span></div>}
             </div>
           </div>
         );

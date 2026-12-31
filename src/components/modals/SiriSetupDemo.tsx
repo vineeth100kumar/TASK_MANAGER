@@ -110,7 +110,7 @@ function Talk({ phrase, tick }: { phrase: (typeof PHRASES)[number]; tick: number
       )}
       {tick >= 2 && (
         <div className="ml-9 flex flex-wrap gap-1" style={{ animation: 'fade-in 0.35s ease-out' }}>
-          <span className="text-[10px] uppercase tracking-wider text-gray-400 self-center mr-1">Sage read</span>
+          <span className="text-[11px] uppercase tracking-wider text-gray-400 self-center mr-1">Sage read</span>
           {phrase.chips.map(c => <Chip key={c}>{c}</Chip>)}
         </div>
       )}

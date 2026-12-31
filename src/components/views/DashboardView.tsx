@@ -146,7 +146,8 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
     <div className="max-w-4xl mx-auto space-y-4 md:space-y-6 pb-20 font-sans stagger">
 
       {/* Greeting and today's progress */}
-      <div className={`hero ${lifeContext === 'personal' ? 'hero-personal' : ''} px-5 py-4 md:p-8 rounded-3xl`}>
+      <div className={`hero ${lifeContext === 'personal' ? 'hero-personal' : ''} px-5 py-4 md:p-8 rounded-3xl`}
+        style={allDone ? { '--hero-a': 'rgb(16 185 129 / 0.24)', '--hero-b': 'rgb(20 184 166 / 0.12)' } as React.CSSProperties : undefined}>
         <div className="flex items-center justify-between gap-5">
           <div className="flex-1 min-w-0">
             <div className="eyebrow text-gray-500 dark:text-gray-400 mb-1.5 md:mb-3">
@@ -180,7 +181,7 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
             {/* Weekend: the weekly review is one tap away. */}
             {(time.getDay() === 0 || time.getDay() === 6) && (
               <button onClick={() => window.dispatchEvent(new CustomEvent('sage:ritual', { detail: 'weekly' }))}
-                className="mt-2 text-[13px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                className="mt-2 max-md:py-2 text-[13px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
                 Do the weekly review
               </button>
             )}
@@ -225,6 +226,7 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
       {/* The one list */}
       {(rest.length > 0 || snoozed.length > 0 || !upNext) && (
       <section className="relative has-[[aria-expanded=true]]:z-30 surface p-4 md:p-6 rounded-3xl border border-black/5 dark:border-white/5 space-y-3" aria-label="Today's tasks">
+        {(rest.length > 0 || upNext) && (
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <CalendarCheck size={18} className="text-blue-500" />
@@ -233,21 +235,23 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
           </div>
           {minutes > 0 && (
             <span className="text-[12px] text-gray-400" title={unknown ? `${unknown} without an estimate` : undefined}>
-              About {formatMinutes(minutes)}{unknown ? ' + more' : ''}
+              {unknown ? 'At least' : 'About'} {formatMinutes(minutes)}
             </span>
           )}
         </div>
+        )}
 
         {rest.length === 0 && !upNext ? (
-          <div className="flex flex-col items-center text-center py-8 gap-2">
-            {doneToday > 0 ? (
-              <Celebrate><div className="w-11 h-11 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 flex items-center justify-center"><Check size={20} strokeWidth={3} /></div></Celebrate>
-            ) : (
-              <div className="float-soft w-11 h-11 rounded-full bg-gray-100 dark:bg-white/5 text-gray-400 flex items-center justify-center"><CalendarCheck size={20} /></div>
+          /* Day finished: the hero celebrates, so this stays one quiet line. */
+          <div className={`flex flex-col items-center text-center gap-2 ${allDone ? '' : 'py-6'}`}>
+            {!allDone && (
+              <>
+                <div className="float-soft w-11 h-11 rounded-full bg-gray-100 dark:bg-white/5 text-gray-400 flex items-center justify-center"><CalendarCheck size={20} /></div>
+                <p className="text-[14px] font-semibold text-gray-900 dark:text-white">Nothing due today</p>
+              </>
             )}
-            <p className="text-[14px] font-semibold text-gray-900 dark:text-white">{doneToday > 0 ? 'Today is clear' : 'Nothing due today'}</p>
             {onNavigateView && (
-              <button onClick={() => onNavigateView('inbox')} className="text-[13px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1">
+              <button onClick={() => onNavigateView('inbox')} className="max-md:min-h-10 text-[13px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1.5">
                 <InboxIcon size={13} /> See all tasks in the Inbox
               </button>
             )}
@@ -274,7 +278,7 @@ export function DashboardView({ onSelectTask, lifeContext, onNavigateView, conte
         {/* Snoozed items for today stay one tap away instead of vanishing. */}
         {snoozed.length > 0 && (
           <div className="pt-1">
-            <button onClick={() => setShowSnoozed(s => !s)} className="flex items-center gap-1.5 text-[12.5px] font-semibold text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-expanded={showSnoozed}>
+            <button onClick={() => setShowSnoozed(s => !s)} className="flex items-center gap-1.5 max-md:min-h-10 text-[12.5px] font-semibold text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-expanded={showSnoozed}>
               <Moon size={13} /> {snoozed.length} snoozed for later
               <ChevronDown size={13} className={`transition-transform ${showSnoozed ? 'rotate-180' : ''}`} />
             </button>

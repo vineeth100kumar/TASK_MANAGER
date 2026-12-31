@@ -213,9 +213,9 @@ export function RichNoteEditor({ noteId, html, onChange }: RichNoteEditorProps) 
 
   // Toolbar buttons keep the editor's selection by not taking focus.
   const keep = (e: React.MouseEvent) => e.preventDefault();
-  const btn = 'shrink-0 p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors';
+  const btn = 'shrink-0 p-1.5 max-md:p-2.5 max-md:min-h-10 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors';
   const sep = <span className="shrink-0 w-px h-5 bg-black/10 dark:bg-white/10 mx-0.5" />;
-  const selectCls = 'shrink-0 !gap-1 h-8 rounded-lg bg-transparent hover:bg-black/5 dark:hover:bg-white/10 data-[open]:bg-black/5 dark:data-[open]:bg-white/10 text-[13px] font-medium text-gray-700 dark:text-gray-200 px-2 outline-none';
+  const selectCls = 'shrink-0 !gap-1 h-8 max-md:h-10 rounded-lg bg-transparent hover:bg-black/5 dark:hover:bg-white/10 data-[open]:bg-black/5 dark:data-[open]:bg-white/10 text-[13px] font-medium text-gray-700 dark:text-gray-200 px-2 outline-none';
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">

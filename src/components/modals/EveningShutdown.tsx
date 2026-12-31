@@ -6,6 +6,7 @@ import { WorkItem } from '../../services/types';
 import { useToast } from '../../context/ToastContext';
 import { useCompletion } from '../../hooks/useCompletion';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { Celebrate } from '../common/Celebrate';
 
 type Action = 'done' | 'tomorrow' | 'snooze' | null;
 
@@ -18,12 +19,15 @@ export function EveningShutdown({ onClose }: Props) {
   const [items, setItems] = useState<WorkItem[]>([]);
   const [actions, setActions] = useState<Record<string, Action>>({});
   const [saving, setSaving] = useState(false);
+  // Not celebrating an empty list before it has loaded.
+  const [loaded, setLoaded] = useState(false);
   const { showToast } = useToast();
 
   const reload = useCallback(async () => {
     const summary = await api.attention.getTodayAttention();
     const open = (summary.dueToday || []).filter((i: WorkItem) => i.status !== 'done' && i.entityType !== 'event');
     setItems(open);
+    setLoaded(true);
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
@@ -67,6 +71,8 @@ export function EveningShutdown({ onClose }: Props) {
     { action: 'snooze', icon: <Clock className="w-3.5 h-3.5" />, label: 'Later' },
   ];
 
+  const decided = items.filter(i => actions[i.id]).length;
+
   return (
     <AnimatePresence>
       <motion.div
@@ -86,25 +92,39 @@ export function EveningShutdown({ onClose }: Props) {
             </div>
             <div>
               <h2 className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white">Shutdown</h2>
-              <p className="text-sm text-gray-500">Clear today's slate before tomorrow.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Clear today's slate before tomorrow.</p>
             </div>
           </div>
 
+          {items.length > 0 && (
+            <div className="px-6 pb-2">
+              <div className="h-1 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                <div className="h-full w-full origin-left bg-emerald-500 transition-transform duration-300" style={{ transform: `scaleX(${decided / items.length})` }} />
+              </div>
+              <p className="mt-1.5 text-[12px] font-medium text-gray-500 dark:text-gray-400 tabular-nums">{decided} of {items.length} decided</p>
+            </div>
+          )}
+
           <div className="px-6 pb-2 max-h-[50vh] overflow-y-auto">
-            {items.length === 0 && (
-              <p className="text-sm text-gray-400 py-8 text-center">Everything's done — great day.</p>
+            {loaded && items.length === 0 && (
+              <div className="py-8 text-center space-y-3">
+                <Celebrate><div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 flex items-center justify-center"><Check size={22} strokeWidth={3} /></div></Celebrate>
+                <p className="text-[15px] font-semibold text-gray-900 dark:text-white">Nothing left for today</p>
+                <p className="text-[13px] text-gray-500 dark:text-gray-400">Rest well. Tomorrow is a fresh list.</p>
+              </div>
             )}
             {items.map(item => {
               const chosen = actions[item.id];
               return (
                 <div key={item.id} className="py-3 border-b border-gray-100 dark:border-white/5 last:border-0">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white mb-2 truncate">{item.title}</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white mb-2 line-clamp-2">{item.title}</p>
                   <div className="flex gap-2">
                     {buttons.map(b => (
                       <button
                         key={b.action}
                         onClick={() => setAction(item.id, chosen === b.action ? null : b.action)}
-                        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                        aria-pressed={chosen === b.action}
+                        className={`flex items-center justify-center gap-1 max-sm:flex-1 max-md:min-h-10 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                           chosen === b.action
                             ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
                             : 'bg-gray-100 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'
@@ -120,13 +140,13 @@ export function EveningShutdown({ onClose }: Props) {
           </div>
 
           <div className="px-6 py-4 border-t border-gray-100 dark:border-white/5 flex items-center justify-between">
-            <button onClick={onClose} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+            <button onClick={onClose} className="max-md:min-h-10 px-2 -ml-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">
               Skip
             </button>
             <button
               onClick={apply}
               disabled={saving}
-              className="px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/25 disabled:opacity-40 font-semibold transition-colors"
+              className="max-md:min-h-10 px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/25 disabled:opacity-40 font-semibold transition-colors"
             >
               {saving ? 'Saving…' : items.length === 0 ? 'Done' : 'Wrap up'}
             </button>

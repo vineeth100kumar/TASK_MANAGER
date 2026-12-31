@@ -6,6 +6,7 @@ import { WorkItem } from '../../services/types';
 import { useToast } from '../../context/ToastContext';
 import { useCompletion } from '../../hooks/useCompletion';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { Celebrate } from '../common/Celebrate';
 import { getTodayString } from '../../utils/dateUtils';
 import { isOverdue, isSnoozedNow } from '../../utils/taskLists';
 
@@ -66,13 +67,13 @@ export function WeeklyReview({ onClose, onNavigateView }: Props) {
   const row = (item: WorkItem, actions: React.ReactNode) => (
     <div key={item.id} className="py-2.5 flex items-center gap-3 border-b border-gray-100 dark:border-white/5 last:border-0">
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{item.title || 'Untitled'}</p>
+        <p className="text-sm font-medium text-gray-900 dark:text-white line-clamp-2">{item.title || 'Untitled'}</p>
         {(item.project?.name || item.area?.name) && <p className="text-[11.5px] text-gray-400 truncate">{item.project?.name || item.area?.name}</p>}
       </div>
       {actions}
     </div>
   );
-  const btn = 'shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-gray-100 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10';
+  const btn = 'shrink-0 flex items-center gap-1 px-2.5 py-1.5 max-md:min-h-10 rounded-lg text-xs font-medium bg-gray-100 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10';
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="fixed inset-0 z-50 flex items-end sm:items-center justify-center scrim" onClick={onClose}>
@@ -88,15 +89,25 @@ export function WeeklyReview({ onClose, onNavigateView }: Props) {
             {step ? STEP_TITLE[step] : 'All clear'}
             {step === 'wins' && <span className="text-gray-400 font-normal"> · {data.wins.length}</span>}
           </h2>
+          {steps.length > 1 && (
+            <div className="mt-3 h-1 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+              <div className="h-full w-full origin-left bg-blue-600 transition-transform duration-300" style={{ transform: `scaleX(${(Math.min(at, steps.length - 1) + 1) / steps.length})` }} />
+            </div>
+          )}
         </div>
 
         <div className="px-6 pb-2 max-h-[50vh] overflow-y-auto">
-          {!step && <p className="text-sm text-gray-400 py-8 text-center">Nothing to review. Enjoy your Sunday.</p>}
+          {!step && (
+            <div className="py-8 text-center space-y-3">
+              <Celebrate><div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 flex items-center justify-center"><Check size={22} strokeWidth={3} /></div></Celebrate>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Nothing to review. Enjoy your Sunday.</p>
+            </div>
+          )}
           {step === 'wins' && data.wins.slice(0, 30).map(i => row(i, <Check size={15} className="text-emerald-500 shrink-0" />))}
           {step === 'inbox' && (
             <div className="py-4 text-sm text-gray-600 dark:text-gray-300">
               {data.inbox.length} new {data.inbox.length === 1 ? 'item needs' : 'items need'} a home.
-              {onNavigateView && <button className="ml-2 text-blue-600 dark:text-blue-400 font-semibold" onClick={() => { onNavigateView('inbox'); onClose(); }}>Open Inbox</button>}
+              {onNavigateView && <button className="tap ml-2 text-blue-600 dark:text-blue-400 font-semibold" onClick={() => { onNavigateView('inbox'); onClose(); }}>Open Inbox</button>}
             </div>
           )}
           {(step === 'late' || step === 'stuck') && data[step].map(i => row(i, <>
@@ -110,9 +121,9 @@ export function WeeklyReview({ onClose, onNavigateView }: Props) {
         </div>
 
         <div className="px-6 py-4 border-t border-gray-100 dark:border-white/5 flex items-center justify-between">
-          <button onClick={onClose} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Close</button>
+          <button onClick={onClose} className="max-md:min-h-10 px-2 -ml-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">Close</button>
           <button onClick={() => (last || !step) ? onClose() : setAt(a => a + 1)}
-            className="px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 font-semibold">
+            className="max-md:min-h-10 px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 font-semibold">
             {(last || !step) ? 'Finish' : 'Next'}
           </button>
         </div>

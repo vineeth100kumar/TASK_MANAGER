@@ -7,6 +7,7 @@ import { WorkItem } from '../../services/types';
 import { useToast } from '../../context/ToastContext';
 import { formatDateRange, getTodayString } from '../../utils/dateUtils';
 import { DatePicker } from '../common/DatePicker';
+import { Celebrate } from '../common/Celebrate';
 
 interface InboxTriageProps {
   items: WorkItem[];
@@ -159,22 +160,24 @@ export function InboxTriage({ items, onClose, onChanged }: InboxTriageProps) {
           <span className="text-[12px] font-semibold uppercase tracking-wider text-gray-400 tabular-nums">
             {finished ? 'Inbox processed' : `Item ${index + 1} of ${queue.length}`}
           </span>
-          <button onClick={onClose} className="p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18} /></button>
+          <button onClick={onClose} className="tap p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18} /></button>
         </div>
 
         <AnimatePresence mode="wait">
           {finished ? (
             <motion.div key="done" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="px-6 pt-6 pb-8 text-center space-y-3">
-              <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <PartyPopper size={26} />
-              </div>
+              <Celebrate distance={40}>
+                <div className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 ring-8 ring-emerald-500/[0.06] flex items-center justify-center">
+                  <PartyPopper size={26} />
+                </div>
+              </Celebrate>
               <h3 className="text-xl font-semibold tracking-tight text-gray-900 dark:text-white">
                 {cleared === queue.length ? 'Inbox zero' : `${cleared} of ${queue.length} cleared`}
               </h3>
               <p className="text-[14px] text-gray-500">
                 {cleared === queue.length ? 'Everything has a place now.' : 'The items you kept are still in your inbox.'}
               </p>
-              <button onClick={onClose} className="mt-2 px-5 py-2 rounded-xl text-[14px] font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors">Back to Inbox</button>
+              <button onClick={onClose} className="mt-2 px-5 py-2 max-md:py-2.5 rounded-xl text-[14px] font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors">Back to Inbox</button>
             </motion.div>
           ) : (
             <motion.div key={item.id} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.18 }} className="px-6 pt-3 pb-6">
@@ -218,9 +221,9 @@ export function InboxTriage({ items, onClose, onChanged }: InboxTriageProps) {
                   <div className="flex gap-2">
                     <DatePicker className="field" value={customDate} onChange={v => setCustomDate(v)} aria-label="Pick a date" />
                     <button onClick={() => customDate && doSchedule(customDate)} disabled={!customDate || busy}
-                      className="px-4 rounded-xl text-[14px] font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors">Set</button>
+                      className="px-4 min-h-10 rounded-xl text-[14px] font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors">Set</button>
                   </div>
-                  <button onClick={() => setStep('choose')} className="text-[13px] font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">← Back</button>
+                  <button onClick={() => setStep('choose')} className="max-md:py-2.5 text-[13px] font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">← Back</button>
                 </div>
               )}
 
@@ -235,8 +238,8 @@ export function InboxTriage({ items, onClose, onChanged }: InboxTriageProps) {
                     <DatePicker id="triage-follow" className="field" value={followUp} onChange={v => setFollowUp(v)} />
                   </div>
                   <div className="flex items-center justify-between pt-1">
-                    <button type="button" onClick={() => setStep('choose')} className="text-[13px] font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">← Back</button>
-                    <button type="submit" disabled={!who.trim() || busy} className="px-5 py-2 rounded-xl text-[14px] font-semibold bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 transition-colors">Delegate</button>
+                    <button type="button" onClick={() => setStep('choose')} className="max-md:py-2.5 text-[13px] font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200">← Back</button>
+                    <button type="submit" disabled={!who.trim() || busy} className="px-5 py-2 max-md:py-2.5 rounded-xl text-[14px] font-semibold bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 transition-colors">Delegate</button>
                   </div>
                 </form>
               )}

@@ -166,7 +166,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
         {unsorted.length > 0 && (
           <button
             onClick={() => setIsTriaging(true)}
-            className="px-4 py-2.5 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-gray-800 dark:text-gray-100 font-semibold text-[12.5px] rounded-xl shadow-sm shadow-black/5 ring-1 ring-inset ring-black/[0.08] dark:ring-white/10 flex items-center gap-2 active:scale-[0.97] transition-all"
+            className="sheen max-md:min-h-10 px-4 py-2.5 bg-gradient-to-b from-blue-500 to-blue-600 hover:to-blue-700 text-white font-semibold text-[13px] rounded-xl shadow-sm shadow-blue-600/25 ring-1 ring-inset ring-white/15 flex items-center gap-2 active:scale-[0.97] transition-all"
           >
             <Play size={13} className="fill-current" /> Sort {unsorted.length} new
           </button>
@@ -176,9 +176,11 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
             const event = new KeyboardEvent('keydown', { key: 'n' });
             window.dispatchEvent(event);
           }}
-          className="sheen px-4 py-2.5 bg-gradient-to-b from-blue-500 to-blue-600 hover:from-blue-500 hover:to-blue-700 text-white font-semibold text-[12.5px] rounded-xl shadow-sm shadow-blue-600/25 ring-1 ring-inset ring-white/15 hidden md:flex items-center gap-2 active:scale-[0.97] transition-all"
+          className={`px-4 py-2.5 font-semibold text-[13px] rounded-xl ring-1 ring-inset hidden md:flex items-center gap-2 active:scale-[0.97] transition-all ${unsorted.length > 0
+            ? 'bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-gray-800 dark:text-gray-100 shadow-sm shadow-black/5 ring-black/[0.08] dark:ring-white/10'
+            : 'sheen bg-gradient-to-b from-blue-500 to-blue-600 hover:to-blue-700 text-white shadow-sm shadow-blue-600/25 ring-white/15'}`}
         >
-          <Plus size={14} /> Add item <kbd className="ml-0.5 px-1.5 rounded-md bg-white/20 text-[10.5px] font-semibold leading-[18px]">N</kbd>
+          <Plus size={14} /> Add item <kbd className={`ml-0.5 px-1.5 rounded-md text-[11px] font-semibold leading-[18px] ${unsorted.length > 0 ? 'bg-black/[0.06] dark:bg-white/10' : 'bg-white/20'}`}>N</kbd>
         </button>
         </div>
       </div>
@@ -191,7 +193,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
         <div className="flex items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-white/5 w-fit text-[12.5px] font-semibold" role="tablist">
           {[{ id: false, label: `Open ${items.length}` }, { id: true, label: `Done ${done.length}` }].map(t => (
             <button key={String(t.id)} role="tab" aria-selected={showDone === t.id} onClick={() => setShowDone(t.id)}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${showDone === t.id ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+              className={`px-3 py-1.5 max-md:min-h-10 max-md:px-4 rounded-lg transition-colors ${showDone === t.id ? 'bg-white dark:bg-[#2c2c2e] shadow-sm text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}>
               {t.label}
             </button>
           ))}
@@ -200,17 +202,20 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
 
       {!loaded ? null : showDone ? (
         done.length === 0 ? (
-          <p className="text-center py-12 text-[13px] text-gray-400">Nothing finished yet.</p>
+          <div className="text-center px-6 py-10 space-y-3">
+            <div className="float-soft w-12 h-12 rounded-full bg-gray-100 dark:bg-white/5 text-gray-400 mx-auto flex items-center justify-center"><CheckCircle2 size={24} /></div>
+            <p className="text-[13px] text-gray-500 dark:text-gray-400">Nothing finished yet.</p>
+          </div>
         ) : (
           <div className="space-y-2">
             {done.slice(0, 100).map(item => (
               <div key={item.id} className="px-4 py-3 rounded-2xl surface-item flex items-center gap-3">
                 {item.stage === 'incomplete' ? <XCircle size={18} className="text-red-500 shrink-0" aria-label="Could not be done" /> : <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />}
                 <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onSelectTask(item.id)}>
-                  <p className="text-[13.5px] font-medium text-gray-500 line-through truncate">{item.title || 'Untitled'}</p>
+                  <p className="text-[13.5px] font-medium text-gray-500 line-through line-clamp-2">{item.title || 'Untitled'}</p>
                   <p className="text-[11px] text-gray-400">{item.project?.name || item.area?.name || 'No project'}{item.stage === 'incomplete' ? ' · incomplete, could not be done' : item.completedAt ? ` · done ${timeAgo(item.completedAt)}` : ''}</p>
                 </div>
-                <button onClick={() => handleReopen(item)} className="px-2.5 py-1.5 rounded-lg text-[12px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1">
+                <button onClick={() => handleReopen(item)} className="tap px-2.5 py-1.5 rounded-lg text-[12px] font-semibold text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1">
                   <RotateCcw size={12} /> Reopen
                 </button>
               </div>
@@ -219,7 +224,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
           </div>
         )
       ) : items.length === 0 ? (
-        <div className="text-center py-20 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
+        <div className="text-center px-6 py-10 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
           {hadItems.current ? (
             <Celebrate className="mx-auto">
               <div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950/30 text-emerald-500 flex items-center justify-center ring-8 ring-emerald-500/[0.06]">
@@ -232,7 +237,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
             </div>
           )}
           <h3 className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white">Your head is clear</h3>
-          <p className="text-xs text-gray-400 max-w-sm mx-auto">
+          <p className="text-[13px] text-gray-500 dark:text-gray-400 max-w-[18rem] mx-auto">
             Press <strong>N</strong> anywhere to capture the next thought.
           </p>
         </div>
@@ -251,7 +256,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                 onStar={() => handleStar(item)} onSnoozed={loadInbox}
                 extra={unsortedIds.has(item.id) ? (
                   <button onClick={(e) => { e.stopPropagation(); startClarify(item); }}
-                    className="shrink-0 px-2.5 py-1 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 font-semibold text-[11.5px] rounded-lg flex items-center gap-0.5 transition-colors">
+                    className="tap shrink-0 px-2.5 py-1 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 font-semibold text-[11.5px] rounded-lg flex items-center gap-0.5 transition-colors">
                     New <ChevronRight size={12} />
                   </button>
                 ) : null}
@@ -309,7 +314,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                   <Sparkles size={15} />
                   <span>Quick Clarify</span>
                 </div>
-                <button type="button" onClick={() => setClarifyingItem(null)} className="p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18}/></button>
+                <button type="button" onClick={() => setClarifyingItem(null)} className="tap p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18}/></button>
               </div>
 
               <div>
@@ -330,7 +335,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                         type="button"
                         key={t.id}
                         onClick={() => setTargetType(t.id)}
-                        className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+                        className={`py-2 max-md:py-3 rounded-xl text-xs font-semibold transition-all ${
                           targetType === t.id 
                             ? 'bg-blue-600 text-white shadow-sm' 
                             : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-200'
@@ -358,7 +363,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                           setTargetProjectId('');
                         }
                       }}
-                      className="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs font-semibold outline-none dark:text-white"
+                      className="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs max-md:text-[16px] font-semibold outline-none dark:text-white"
                     >
                       <option value="">No Project (General)</option>
                       <optgroup label="Projects">
@@ -375,7 +380,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                     <DatePicker
                       value={targetDueDate}
                       onChange={v => setTargetDueDate(v)}
-                      className="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs font-semibold outline-none dark:text-white"
+                      className="w-full px-3 py-2 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs max-md:text-[16px] font-semibold outline-none dark:text-white"
                     />
                   </div>
                 </div>
@@ -384,7 +389,7 @@ export function InboxView({ lifeContext, onSelectTask }: InboxViewProps) {
                   <button
                     type="button"
                     onClick={() => setClarifyingItem(null)}
-                    className="px-4 py-2 text-xs font-semibold text-gray-500 hover:text-gray-700"
+                    className="px-4 py-2 max-md:py-3 text-xs font-semibold text-gray-500 hover:text-gray-700"
                   >
                     Keep in Inbox
                   </button>

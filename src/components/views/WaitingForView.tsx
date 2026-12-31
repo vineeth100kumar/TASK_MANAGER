@@ -111,7 +111,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
 
         <button 
           onClick={() => setIsAddOpen(true)}
-          className="sheen px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs rounded-xl shadow-md flex items-center gap-2 active:scale-95 transition-transform"
+          className="sheen max-md:min-h-10 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-[13px] rounded-xl shadow-md flex items-center gap-2 active:scale-95 transition-transform"
         >
           <Plus size={14} /> New Follow-Up
         </button>
@@ -119,13 +119,13 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
 
       {/* Waiting Items List */}
       {!loaded ? null : items.length === 0 ? (
-        <div className="text-center py-20 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
+        <div className="text-center px-6 py-10 surface rounded-3xl border border-black/5 dark:border-white/5 space-y-3 stagger">
           <div className="float-soft w-12 h-12 rounded-full bg-purple-50 dark:bg-purple-950/30 text-purple-500 mx-auto flex items-center justify-center">
             <UserCheck size={24} />
           </div>
           <h3 className="text-base font-bold text-gray-900 dark:text-white">Nobody owes you a reply</h3>
-          <p className="text-xs text-gray-400 max-w-sm mx-auto">
-            When you email a professor, ask a colleague for a quote, or wait on a friend, track it here with an expected follow-up date.
+          <p className="text-[13px] text-gray-500 dark:text-gray-400 max-w-[18rem] sm:max-w-sm mx-auto">
+            Waiting on an email, a quote or a friend? Track it here with a date to follow up.
           </p>
         </div>
       ) : (
@@ -170,7 +170,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                       const label = late ? `Follow-up was due ${formatDisplayDate(wf.followUpDate)}. Time to chase`
                         : wf.followUpDate === today ? 'Follow up today' : `Follow up by ${formatDisplayDate(wf.followUpDate)}`;
                       return (
-                        <div className={`flex items-center gap-1.5 mt-2 text-[11px] font-semibold ${late ? 'text-red-500' : wf.followUpDate === today ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
+                        <div className={`flex items-center gap-1.5 mt-2 text-[12px] font-semibold ${late ? 'text-red-500' : wf.followUpDate === today ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
                           <Calendar size={12} className={late ? '' : 'text-purple-500'} />
                           <span>{label}</span>
                         </div>
@@ -183,7 +183,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                 <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
                   <button
                     onClick={() => handleResolve(item)}
-                    className="px-3.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
+                    className="px-3.5 py-1.5 max-md:py-2.5 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
                     title="Response received; clear waiting status"
                   >
                     <Check size={13} />
@@ -192,7 +192,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
 
                   <button
                     onClick={() => handleComplete(item)}
-                    className="px-3.5 py-1.5 bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200 font-semibold text-xs rounded-xl transition-colors"
+                    className="px-3.5 py-1.5 max-md:py-2.5 bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200 font-semibold text-xs rounded-xl transition-colors"
                   >
                     Mark Done
                   </button>
@@ -221,7 +221,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                   <Hourglass size={16} />
                   <span>Track Delegated Item</span>
                 </div>
-                <button type="button" onClick={() => setIsAddOpen(false)} className="p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18} /></button>
+                <button type="button" onClick={() => setIsAddOpen(false)} className="tap p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" aria-label="Close"><X size={18} /></button>
               </div>
 
               <form onSubmit={handleCreateWaiting} className="space-y-4">
@@ -232,7 +232,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                     placeholder="e.g. Professor Smith, PCB Supplier, Sarah" 
                     value={who} 
                     onChange={e => setWho(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs font-semibold outline-none dark:text-white"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs max-md:text-[16px] font-semibold outline-none dark:text-white"
                     autoFocus
                   />
                 </div>
@@ -244,7 +244,7 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                     placeholder="e.g. Attendance confirmation letter, Quotation" 
                     value={about} 
                     onChange={e => setAbout(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs font-semibold outline-none dark:text-white"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs max-md:text-[16px] font-semibold outline-none dark:text-white"
                   />
                 </div>
 
@@ -253,12 +253,12 @@ export function WaitingForView({ lifeContext, onSelectTask }: WaitingForViewProp
                   <DatePicker 
                     value={followUpDate} 
                     onChange={v => setFollowUpDate(v)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs font-semibold outline-none dark:text-white"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-100 dark:bg-white/5 border border-transparent dark:border-white/10 text-xs max-md:text-[16px] font-semibold outline-none dark:text-white"
                   />
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2">
-                  <button type="button" onClick={() => setIsAddOpen(false)} className="px-4 py-2 text-xs font-semibold text-gray-500">Cancel</button>
+                  <button type="button" onClick={() => setIsAddOpen(false)} className="px-4 py-2 max-md:py-3 text-xs font-semibold text-gray-500">Cancel</button>
                   <button type="submit" disabled={!who.trim() || !about.trim()} className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-md">
                     Track Item
                   </button>

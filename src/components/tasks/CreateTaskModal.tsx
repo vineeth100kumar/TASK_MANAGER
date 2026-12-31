@@ -224,13 +224,13 @@ export function CreateTaskModal({ onClose, onCreate, workspaceId, lifeContext: f
             {mode === 'form' && <div className="flex p-0.5 rounded-lg bg-gray-100 dark:bg-white/5" role="group" aria-label="Work or personal">
               {(['work', 'personal'] as const).map(c => (
                 <button key={c} type="button" aria-pressed={lifeContext === c} onClick={() => setLifeContext(c)}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-semibold transition-colors ${lifeContext === c ? (c === 'personal' ? 'bg-white dark:bg-[#3a3a3c] text-orange-600 dark:text-orange-400 shadow-sm' : 'bg-white dark:bg-[#3a3a3c] text-gray-900 dark:text-white shadow-sm') : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}>
+                  className={`flex items-center gap-1 px-2.5 py-1 max-sm:py-2 rounded-md text-[12px] font-semibold transition-colors ${lifeContext === c ? (c === 'personal' ? 'bg-white dark:bg-[#3a3a3c] text-orange-600 dark:text-orange-400 shadow-sm' : 'bg-white dark:bg-[#3a3a3c] text-gray-900 dark:text-white shadow-sm') : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}>
                   {c === 'work' ? <Briefcase size={12} /> : <Sun size={12} />} {c === 'work' ? 'Work' : 'Personal'}
                 </button>
               ))}
             </div>}
           </div>
-          <button onClick={() => !isSubmitting && onClose()} className="p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" disabled={isSubmitting} aria-label="Close"><X size={18}/></button>
+          <button onClick={() => !isSubmitting && onClose()} className="tap p-1.5 -mr-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors" disabled={isSubmitting} aria-label="Close"><X size={18}/></button>
         </div>
 
         {mode === 'chat' ? (
@@ -240,7 +240,7 @@ export function CreateTaskModal({ onClose, onCreate, workspaceId, lifeContext: f
         <div className="px-6 pt-5 pb-2 shrink-0">
           <div className="flex p-1 gap-1 rounded-xl bg-gray-100 dark:bg-white/5">
              {Object.entries(ENTITY_TYPES).map(([k, v]) => (
-                <label key={k} className={`relative flex-1 flex items-center justify-center py-1.5 px-3 rounded-lg cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500/60 ${entityType === v ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'}`}>
+                <label key={k} className={`relative flex-1 flex items-center justify-center py-1.5 max-sm:py-2.5 px-3 rounded-lg cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500/60 ${entityType === v ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'}`}>
                    {entityType === v && <motion.span layoutId="entity-thumb" transition={{ type: 'spring', stiffness: 500, damping: 38 }} className="absolute inset-0 rounded-lg bg-white dark:bg-[#3a3a3c] shadow-sm ring-1 ring-black/5 dark:ring-white/5" />}
                    <input type="radio" name="entityType" value={v} checked={entityType === v} onChange={(e) => setEntityType(e.target.value)} className="sr-only" />
                    <span className="relative text-[13px] capitalize font-semibold">{v}</span>
@@ -324,7 +324,7 @@ function SmartTitle({ smart, disabled, placeholder = "Title" }: { smart: SmartTi
 
 const SharedDesc = ({ desc, setDesc, disabled }: any) => (
   <textarea placeholder="Add details, links, or notes..." rows={3} disabled={disabled}
-    className="w-full text-[14px] font-medium bg-transparent outline-none placeholder-gray-400 dark:placeholder-gray-600 text-gray-700 dark:text-gray-300 resize-none mb-4"
+    className="w-full text-[14px] max-md:text-[16px] font-medium bg-transparent outline-none placeholder-gray-400 dark:placeholder-gray-600 text-gray-700 dark:text-gray-300 resize-none mb-4"
     value={desc} onChange={e => setDesc(e.target.value)} />
 );
 
@@ -395,9 +395,9 @@ const FooterActions = ({ isSubmitting, onCancel, label = 'Create Item', disabled
     ) : (
       <span className="mr-auto hidden sm:flex items-center gap-1.5 text-[12px] text-gray-400"><kbd className="kbd">Esc</kbd> to close</span>
     )}
-    <button type="button" onClick={onCancel} disabled={isSubmitting} className="px-4 py-2 rounded-xl text-[14px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors">Cancel</button>
+    <button type="button" onClick={onCancel} disabled={isSubmitting} className="px-4 py-2 max-sm:py-2.5 rounded-xl text-[14px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors">Cancel</button>
     <button type="submit" disabled={isSubmitting || disabled} aria-busy={isSubmitting || undefined}
-      className={`px-5 py-2 min-w-[7.5rem] justify-center rounded-xl text-[14px] font-semibold text-white active:scale-[0.98] disabled:active:scale-100 flex items-center gap-2 shadow-sm transition-all ${saved ? 'bg-emerald-500 shadow-emerald-500/25' : 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/25'} ${isSubmitting ? '' : 'disabled:opacity-50'}`}>
+      className={`px-5 py-2 max-sm:py-2.5 min-w-[7.5rem] justify-center rounded-xl text-[14px] font-semibold text-white active:scale-[0.98] disabled:active:scale-100 flex items-center gap-2 shadow-sm transition-all ${saved ? 'bg-emerald-500 shadow-emerald-500/25' : 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/25'} ${isSubmitting ? '' : 'disabled:bg-gray-100 disabled:text-gray-500 disabled:shadow-none dark:disabled:bg-white/10 dark:disabled:text-gray-400'}`}>
       {isSubmitting ? <><SpinnerCheck done={saved} /><span className="sr-only">{saved ? 'Added' : 'Saving'}</span></> : label}
     </button>
   </div>
@@ -426,7 +426,7 @@ const PRIORITY_STYLE: Record<string, string> = {
   urgent: 'text-red-600 dark:text-red-400 bg-red-500/10 ring-red-500/30',
 };
 
-const chipBase = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12.5px] font-semibold ring-1 ring-inset transition-colors active:scale-[0.97]';
+const chipBase = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 h-8 max-sm:h-10 px-3 rounded-full text-[12.5px] font-semibold ring-1 ring-inset transition-colors active:scale-[0.97]';
 const chipOff = 'ring-black/[0.08] dark:ring-white/10 text-gray-600 dark:text-gray-300 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]';
 const chipOn = 'bg-blue-600 text-white ring-blue-600 dark:bg-blue-500 dark:ring-blue-500';
 
@@ -544,7 +544,7 @@ function TaskForm({ smart, onSubmit, isSubmitting, onCancel, workspaceId, lifeCo
       )}
 
       {/* The common choices, one tap each. */}
-      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 mb-4 -mx-6 px-6 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar" role="group" aria-label="When">
+      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 mb-4 -mx-6 px-6 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]" role="group" aria-label="When">
         {options.map(o => {
           const on = payload.dueDate === o.value;
           return (

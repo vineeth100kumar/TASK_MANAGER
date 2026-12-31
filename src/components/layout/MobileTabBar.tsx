@@ -58,7 +58,7 @@ export function MobileTabBar({ activeView, activeWorkspace, lifeContext, onNavig
               <span className={`relative ${active ? 'tab-hop' : ''}`}>
                 <tab.icon size={22} strokeWidth={active ? 2.25 : 1.75} />
                 {tab.id === 'inbox' && inboxCount > 0 && (
-                  <span className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full ${lifeContext === 'personal' ? 'bg-orange-500' : 'bg-blue-600'} text-white text-[10px] font-semibold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141416]`}>
+                  <span className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full ${lifeContext === 'personal' ? 'bg-orange-600' : 'bg-blue-600'} text-white text-[10px] font-semibold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141416]`}>
                     {inboxCount > 99 ? '99+' : inboxCount}
                   </span>
                 )}

@@ -89,13 +89,21 @@ export function MorningPickThree({ onClose, onNavigateView }: Props) {
             </div>
             <div>
               <h2 className="text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white">Pick your 3</h2>
-              <p className="text-sm text-gray-500">What matters most today?</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">What matters most today?</p>
             </div>
+          </div>
+
+          {/* Slots fill as you pick. */}
+          <div className="px-6 pb-3 flex items-center gap-1.5">
+            {Array.from({ length: FOCUS_LIMIT }, (_, i) => (
+              <span key={i} className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${i < picked.size ? 'bg-amber-500' : 'bg-black/[0.08] dark:bg-white/[0.1]'}`} />
+            ))}
+            <span className="ml-1 text-[12px] font-medium text-gray-500 dark:text-gray-400 tabular-nums" aria-live="polite">{picked.size} of {FOCUS_LIMIT}</span>
           </div>
 
           <div className="px-6 pb-2 max-h-[50vh] overflow-y-auto">
             {candidates.length === 0 && (
-              <p className="text-sm text-gray-400 py-8 text-center">Nothing due today — enjoy the space.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 py-8 text-center">Nothing due today. Enjoy the space.</p>
             )}
             {candidates.map(item => {
               const selected = picked.has(item.id);
@@ -103,6 +111,7 @@ export function MorningPickThree({ onClose, onNavigateView }: Props) {
                 <button
                   key={item.id}
                   onClick={() => toggle(item.id)}
+                  aria-pressed={selected}
                   className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl mb-1 text-left transition-colors ${
                     selected
                       ? 'bg-blue-50 dark:bg-blue-500/10 ring-1 ring-blue-300 dark:ring-blue-500/40'
@@ -115,7 +124,7 @@ export function MorningPickThree({ onClose, onNavigateView }: Props) {
                     {selected && <Check className="w-4 h-4" />}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{item.title}</p>
+                    <p className="text-sm font-medium text-gray-900 dark:text-white line-clamp-2">{item.title}</p>
                     {item.dueDate && (
                       <p className="text-xs text-gray-400 mt-0.5">
                         {withTime(formatDateRange(null, item.dueDate), item.dueTime)}
@@ -129,13 +138,13 @@ export function MorningPickThree({ onClose, onNavigateView }: Props) {
           </div>
 
           <div className="px-6 py-4 border-t border-gray-100 dark:border-white/5 flex items-center justify-between">
-            <button onClick={onClose} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+            <button onClick={onClose} className="max-md:min-h-10 px-2 -ml-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">
               Skip
             </button>
             <button
               onClick={confirm}
               disabled={saving || picked.size === 0}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/25 disabled:opacity-40 font-semibold transition-colors"
+              className="flex items-center gap-1.5 max-md:min-h-10 px-4 py-2 rounded-xl text-sm bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/25 disabled:opacity-40 font-semibold transition-colors"
             >
               {saving ? 'Saving…' : `Focus on ${picked.size}`}
               <ChevronRight className="w-4 h-4" />
